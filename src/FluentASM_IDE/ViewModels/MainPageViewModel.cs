@@ -22,7 +22,8 @@ namespace FluentASM_IDE.ViewModels;
 /// </summary>
 public partial class MainPageViewModel : UiThreadRecipient,
     IRecipient<PaletteCommandExecutedMessage>,
-    IRecipient<DocumentDirtyChangedMessage>
+    IRecipient<DocumentDirtyChangedMessage>,
+    IRecipient<OpenIncidentsPaletteMessage>
 {
     public const string WindowTitle = "FluentASM IDE";
 
@@ -169,6 +170,17 @@ public partial class MainPageViewModel : UiThreadRecipient,
     {
         CommandPalette.Close();
         IncidentsPalette.Open();
+        IncidentsPaletteOpened?.Invoke();
+    }
+
+    /// <summary>
+    /// Abre la paleta de incidencias filtrada por una de sus dos listas. La
+    /// usan los contadores del dock de estado.
+    /// </summary>
+    public void OpenIncidentsPalette(IncidentSection section)
+    {
+        CommandPalette.Close();
+        IncidentsPalette.Open(section);
         IncidentsPaletteOpened?.Invoke();
     }
 
@@ -422,6 +434,12 @@ public partial class MainPageViewModel : UiThreadRecipient,
     {
         ArgumentNullException.ThrowIfNull(message);
         RunOnUiThread(UpdateDocumentTitle);
+    }
+
+    void IRecipient<OpenIncidentsPaletteMessage>.Receive(OpenIncidentsPaletteMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RunOnUiThread(() => OpenIncidentsPalette(message.Section));
     }
 
     /// <summary>

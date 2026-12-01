@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
 using Windows.UI.Core;
+using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
 
 namespace FluentASM_IDE;
 
@@ -48,6 +49,9 @@ public sealed partial class MainPage : Page
         ViewModel.SaveRequested += OnSaveRequested;
         ViewModel.PaletteOpened += OnPaletteOpened;
         ViewModel.IncidentsPaletteOpened += OnIncidentsPaletteOpened;
+
+        EditorControl.SafeZoneAnchorInversionRequested += OnSafeZoneAnchorInversionRequested;
+        IncidentsPaletteControl.CoveredBandChanged += OnIncidentsPaletteBandChanged;
 
         ActualThemeChanged += OnActualThemeChanged;
         Loaded += MainPage_Loaded;
@@ -278,17 +282,61 @@ public sealed partial class MainPage : Page
     }
 
     /// <summary>
-    /// Al cerrarse la paleta de incidencias el foco vuelve al editor.
+    /// Al cerrarse la paleta de incidencias el foco vuelve al editor y la
+    /// banda reservada se libera.
     /// </summary>
     private void OnIncidentsPaletteClosed(object sender, EventArgs e)
     {
         ViewModel.CloseIncidentsPalette();
+        ApplyIncidentsPaletteBand();
         ViewModel.Editor.RequestFocus();
     }
 
     private void OnPaletteOpened() => CommandPaletteControl.FocusInput();
 
-    private void OnIncidentsPaletteOpened() => IncidentsPaletteControl.FocusInput();
+    private void OnIncidentsPaletteOpened()
+    {
+        ApplyIncidentsPaletteBand();
+        IncidentsPaletteControl.FocusInput();
+    }
+
+    /// <summary>
+    /// La banda que cubre la caja flotante de la paleta de incidencias se
+    /// reserva en el editor: las líneas inspeccionadas nunca deben quedar
+    /// debajo.
+    /// </summary>
+    private void ApplyIncidentsPaletteBand()
+    {
+        EditorControl.ReservedTopHeight = IncidentsPaletteControl.CoveredTopHeight;
+        EditorControl.ReservedBottomHeight = IncidentsPaletteControl.CoveredBottomHeight;
+    }
+
+    private void OnIncidentsPaletteBandChanged(object? sender, EventArgs e)
+        => ApplyIncidentsPaletteBand();
+
+    /// <summary>
+    /// El editor no ha podido colocar la línea inspeccionada en la zona
+    /// segura: la paleta de incidencias invierte su anclaje (de arriba abajo o
+    /// al revés) y la línea se revela de nuevo con la banda nueva.
+    /// </summary>
+    private void OnSafeZoneAnchorInversionRequested(DiagnosticItem diagnostic)
+    {
+        if (!IncidentsPaletteControl.InvertAnchor())
+        {
+            return;
+        }
+
+        ApplyIncidentsPaletteBand();
+
+        DispatcherQueue? queue = DispatcherQueue;
+        if (queue is null)
+        {
+            EditorControl.RevealDiagnostic(diagnostic);
+            return;
+        }
+
+        queue.TryEnqueue(() => EditorControl.RevealDiagnostic(diagnostic));
+    }
 
     /// <summary>
     /// Atiende los atajos que deben ganar al control con foco. <c>Ctrl+B</c>

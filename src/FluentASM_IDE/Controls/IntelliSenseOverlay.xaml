@@ -68,6 +68,7 @@
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                             <FontIcon Glyph="{Binding IconGlyph}"
+                                                      FontFamily="{StaticResource FluentIconFontFamily}"
                                                       FontSize="13"
                                                       Foreground="{Binding IconBrush}"
                                                       VerticalAlignment="Center" />

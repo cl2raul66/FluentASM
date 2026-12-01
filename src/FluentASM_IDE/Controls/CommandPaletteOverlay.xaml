@@ -118,6 +118,7 @@
                                                 Spacing="10">
                                                 <FontIcon
                                                     VerticalAlignment="Center"
+                                                    FontFamily="{StaticResource FluentIconFontFamily}"
                                                     FontSize="14"
                                                     Foreground="{Binding IconBrush}"
                                                     Glyph="{Binding IconGlyph}" />

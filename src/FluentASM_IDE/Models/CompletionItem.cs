@@ -25,7 +25,7 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
     public string Modifies { get; set; } = string.Empty;
     public string Returns { get; set; } = string.Empty;
     public string FlagsAffected { get; set; } = "Ninguna";
-    public string IconGlyph { get; set; } = "\uE756";
+    public string IconGlyph { get; set; } = FluentIcon.Code;
     public string IconColorHex { get; set; } = "#60CDFF";
     public string Category { get; set; } = "Methods";
     public bool HasDocumentation { get; set; }
@@ -44,13 +44,13 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
     {
         string glyph = lsp.Kind switch
         {
-            FluentASM.Lsp.Protocol.CompletionItemKind.Method => "\uE756",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Variable => "\uE713",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Field => "\uE805",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Function => "\uE8EE",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Keyword => "\uE8D4",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Reference => "\uE8EC",
-            _ => "\uE756"
+            FluentASM.Lsp.Protocol.CompletionItemKind.Method => FluentIcon.Code,
+            FluentASM.Lsp.Protocol.CompletionItemKind.Variable => FluentIcon.Variable,
+            FluentASM.Lsp.Protocol.CompletionItemKind.Field => FluentIcon.Field,
+            FluentASM.Lsp.Protocol.CompletionItemKind.Function => FluentIcon.Symbols,
+            FluentASM.Lsp.Protocol.CompletionItemKind.Keyword => FluentIcon.Keyword,
+            FluentASM.Lsp.Protocol.CompletionItemKind.Reference => FluentIcon.Reference,
+            _ => FluentIcon.Code
         };
 
         string colorHex = lsp.Kind switch

@@ -213,6 +213,15 @@
 
             <FontFamily x:Key="CodeFontFamily">Cascadia Code, Cascadia Mono, Consolas, Courier New</FontFamily>
             <FontFamily x:Key="UIFontFamily">Segoe UI Variable, Segoe UI, sans-serif</FontFamily>
+
+            <!--
+                Familia de los iconos de Fluent System Icons (Microsoft, MIT).
+                La ruta «ms-appx:///» vale para el paquete MSIX; en las
+                publicaciones desempaquetadas la sustituye Services.FluentIconFont
+                por la ruta real del archivo. «Segoe Fluent Icons» queda como
+                familia de respaldo.
+            -->
+            <FontFamily x:Key="FluentIconFontFamily">ms-appx:///Assets/Fonts/FluentSystemIcons-Regular.ttf#FluentSystemIcons-Regular, Segoe Fluent Icons</FontFamily>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -20,7 +20,7 @@ public sealed partial class IncidentsPaletteItem : ObservableObject
     public string Location { get; set; } = string.Empty;
 
     /// <summary>Glifo del icono de Fluent.</summary>
-    public string IconGlyph { get; set; } = "\uE783";
+    public string IconGlyph { get; set; } = FluentIcon.Error;
 
     /// <summary>Color hexadecimal del icono.</summary>
     public string IconColorHex { get; set; } = "#FFB4AB";

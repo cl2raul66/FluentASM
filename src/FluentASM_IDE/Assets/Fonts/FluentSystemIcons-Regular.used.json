@@ -1,0 +1,34 @@
+﻿{
+  "source": {
+    "repository": "microsoft/fluentui-system-icons",
+    "commit": "a3de63245b4fa49c30e20d9838593a105affe774",
+    "file": "fonts/FluentSystemIcons-Regular.json",
+    "font": "fonts/FluentSystemIcons-Regular.ttf",
+    "license": "MIT"
+  },
+  "icons": {
+    "ic_fluent_error_circle_20_regular": "U+F3F1",
+    "ic_fluent_warning_20_regular": "U+F869",
+    "ic_fluent_info_20_regular": "U+F4A3",
+    "ic_fluent_text_clear_formatting_20_regular": "U+F7BC",
+    "ic_fluent_code_20_regular": "U+F2EF",
+    "ic_fluent_folder_open_20_regular": "U+F42E",
+    "ic_fluent_save_20_regular": "U+F67F",
+    "ic_fluent_play_20_regular": "U+F605",
+    "ic_fluent_document_20_regular": "U+F378",
+    "ic_fluent_document_edit_20_regular": "U+F386",
+    "ic_fluent_list_20_regular": "U+F4ED",
+    "ic_fluent_symbols_20_regular": "U+EBE1",
+    "ic_fluent_key_20_regular": "U+F4B6",
+    "ic_fluent_link_20_regular": "U+F4E4",
+    "ic_fluent_braces_variable_20_regular": "U+E1D7",
+    "ic_fluent_text_field_20_regular": "U+F7DF",
+    "ic_fluent_arrow_sync_20_regular": "U+F190",
+    "ic_fluent_timeline_20_regular": "U+ED83",
+    "ic_fluent_flag_20_regular": "U+F40B",
+    "ic_fluent_branch_20_regular": "U+E1D9",
+    "ic_fluent_database_20_regular": "U+E466",
+    "ic_fluent_grid_20_regular": "U+F462",
+    "ic_fluent_checkmark_circle_20_regular": "U+F298"
+  }
+}

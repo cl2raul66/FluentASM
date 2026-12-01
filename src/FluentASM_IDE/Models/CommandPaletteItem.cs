@@ -27,7 +27,7 @@ public partial class CommandPaletteItem : ObservableObject, ICommandPaletteItem
     public string Category { get; set; } = "Comandos (/)";
 
     /// <summary>Glifo del icono de Fluent.</summary>
-    public string IconGlyph { get; set; } = "\uE756";
+    public string IconGlyph { get; set; } = FluentIcon.Code;
 
     /// <summary>Color hexadecimal del icono.</summary>
     public string IconColorHex { get; set; } = "#60CDFF";

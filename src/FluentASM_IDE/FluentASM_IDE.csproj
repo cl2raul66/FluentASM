@@ -32,6 +32,25 @@
     <Content Include="Assets\Wide310x150Logo.scale-200.png" />
   </ItemGroup>
 
+  <!--
+    Fluent System Icons (Microsoft, licencia MIT). La fuente se empaqueta como
+    contenido del paquete MSIX («ms-appx:///Assets/Fonts/...») y además se
+    copia a la salida y a la publicación para que exista en las
+    publicaciones desempaquetadas (WindowsPackageType=None), donde se
+    referencia por su ruta real junto al ejecutable. La licencia se conserva
+    junto al recurso.
+  -->
+  <ItemGroup>
+    <Content Include="Assets\Fonts\FluentSystemIcons-Regular.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="Assets\Fonts\FluentSystemIcons-LICENSE.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>

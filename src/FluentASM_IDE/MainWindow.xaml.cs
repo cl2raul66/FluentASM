@@ -1,4 +1,5 @@
 using FluentASM.Lsp.Diagnostics;
+using FluentASM_IDE.Models;
 using FluentASM_IDE.Services;
 using FluentASM_IDE.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +13,9 @@ public sealed partial class MainWindow : Window
     private readonly WindowGeometryService _geometryService;
 
     public string WindowTitle => MainPageViewModel.WindowTitle;
+
+    /// <summary>Glifo del icono de la aplicación en la barra de título.</summary>
+    public string AppIconGlyph => FluentIcon.Code;
 
     public MainWindow()
     {

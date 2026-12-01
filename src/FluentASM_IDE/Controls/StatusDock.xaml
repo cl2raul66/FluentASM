@@ -15,13 +15,102 @@
         BorderThickness="0,1,0,0">
         <Grid>
             <Grid.ColumnDefinitions>
+                <!--  Zonas de estado de ancho estable.  -->
+                <ColumnDefinition Width="Auto" />
+                <!--  Telemetría de la sesión.  -->
                 <ColumnDefinition Width="*" />
+                <!--  Coordenadas, codificación y arquitectura.  -->
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!--  Left Status Telemetry  -->
+            <!--  ==============================================  -->
+            <!--  ZONAS DE ESTADO: EDITION / COMPILATION / EXECUTE  -->
+            <!--  ==============================================  -->
             <StackPanel
                 Grid.Column="0"
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="8">
+
+                <!--  Edition: el documento tiene o no cambios pendientes.  -->
+                <StackPanel
+                    MinWidth="92"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="4">
+                    <FontIcon
+                        VerticalAlignment="Center"
+                        FontFamily="{StaticResource FluentIconFontFamily}"
+                        FontSize="13"
+                        Foreground="{x:Bind ViewModel.EditionBrush, Mode=OneWay}"
+                        Glyph="{x:Bind ViewModel.EditionGlyph, Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontFamily="{StaticResource CodeFontFamily}"
+                        FontSize="11"
+                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                        Text="{x:Bind ViewModel.EditionText, Mode=OneWay}" />
+                </StackPanel>
+
+                <Rectangle
+                    Width="1"
+                    Height="12"
+                    VerticalAlignment="Center"
+                    Fill="{ThemeResource OutlineVariantBrush}" />
+
+                <!--  Compilation: estado de la última compilación.  -->
+                <StackPanel
+                    MinWidth="112"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="4">
+                    <FontIcon
+                        VerticalAlignment="Center"
+                        FontFamily="{StaticResource FluentIconFontFamily}"
+                        FontSize="13"
+                        Foreground="{x:Bind ViewModel.CompilationBrush, Mode=OneWay}"
+                        Glyph="{x:Bind ViewModel.CompilationGlyph, Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontFamily="{StaticResource CodeFontFamily}"
+                        FontSize="11"
+                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                        Text="{x:Bind ViewModel.CompilationText, Mode=OneWay}" />
+                </StackPanel>
+
+                <Rectangle
+                    Width="1"
+                    Height="12"
+                    VerticalAlignment="Center"
+                    Fill="{ThemeResource OutlineVariantBrush}" />
+
+                <!--  Execute: reservada para la Fase 2B; atenuada en la 2A.  -->
+                <StackPanel
+                    MinWidth="112"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="4">
+                    <FontIcon
+                        VerticalAlignment="Center"
+                        FontFamily="{StaticResource FluentIconFontFamily}"
+                        FontSize="13"
+                        Foreground="{x:Bind ViewModel.ExecuteBrush, Mode=OneWay}"
+                        Glyph="{x:Bind ViewModel.ExecuteGlyph, Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontFamily="{StaticResource CodeFontFamily}"
+                        FontSize="11"
+                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                        Text="{x:Bind ViewModel.ExecuteText, Mode=OneWay}" />
+                </StackPanel>
+            </StackPanel>
+
+            <!--  ==============================================  -->
+            <!--  TELEMETRÍA DE LA SESIÓN                           -->
+            <!--  ==============================================  -->
+            <StackPanel
+                Grid.Column="1"
+                Margin="8,0"
                 VerticalAlignment="Center"
                 Orientation="Horizontal"
                 Spacing="8">
@@ -74,16 +163,18 @@
                     AutomationProperties.Name="{x:Bind ViewModel.DiagnosticErrorSummary, Mode=OneWay}"
                     Background="Transparent"
                     BorderThickness="0"
-                    Command="{x:Bind ViewModel.GoToFirstErrorCommand}"
-                    ToolTipService.ToolTip="{x:Bind ViewModel.DiagnosticErrorSummary, Mode=OneWay}">
+                    Command="{x:Bind ViewModel.ShowErrorsCommand}"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.DiagnosticErrorSummary, Mode=OneWay}"
+                    Visibility="{x:Bind ViewModel.DiagnosticErrorVisibility, Mode=OneWay}">
                     <StackPanel
                         VerticalAlignment="Center"
                         Orientation="Horizontal"
                         Spacing="4">
                         <FontIcon
+                            FontFamily="{StaticResource FluentIconFontFamily}"
                             FontSize="13"
                             Foreground="{x:Bind ViewModel.DiagnosticErrorBrush, Mode=OneWay}"
-                            Glyph="&#xE783;" />
+                            Glyph="{x:Bind ViewModel.DiagnosticErrorGlyph, Mode=OneWay}" />
                         <TextBlock
                             VerticalAlignment="Center"
                             FontFamily="{StaticResource CodeFontFamily}"
@@ -106,16 +197,18 @@
                     AutomationProperties.Name="{x:Bind ViewModel.DiagnosticWarningSummary, Mode=OneWay}"
                     Background="Transparent"
                     BorderThickness="0"
-                    Command="{x:Bind ViewModel.GoToFirstWarningCommand}"
-                    ToolTipService.ToolTip="{x:Bind ViewModel.DiagnosticWarningSummary, Mode=OneWay}">
+                    Command="{x:Bind ViewModel.ShowWarningsCommand}"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.DiagnosticWarningSummary, Mode=OneWay}"
+                    Visibility="{x:Bind ViewModel.DiagnosticWarningVisibility, Mode=OneWay}">
                     <StackPanel
                         VerticalAlignment="Center"
                         Orientation="Horizontal"
                         Spacing="4">
                         <FontIcon
+                            FontFamily="{StaticResource FluentIconFontFamily}"
                             FontSize="13"
                             Foreground="{x:Bind ViewModel.DiagnosticWarningBrush, Mode=OneWay}"
-                            Glyph="&#xE7BA;" />
+                            Glyph="{x:Bind ViewModel.DiagnosticWarningGlyph, Mode=OneWay}" />
                         <TextBlock
                             VerticalAlignment="Center"
                             FontFamily="{StaticResource CodeFontFamily}"
@@ -133,10 +226,11 @@
                 </Button>
             </StackPanel>
 
-            <!--  Right Telemetry Coordinates & Architecture  -->
+            <!--  ==============================================  -->
+            <!--  COORDENADAS, CODIFICACIÓN Y ARQUITECTURA         -->
+            <!--  ==============================================  -->
             <StackPanel
-                Grid.Column="1"
-                HorizontalAlignment="Right"
+                Grid.Column="2"
                 VerticalAlignment="Center"
                 Orientation="Horizontal"
                 Spacing="8">
@@ -154,9 +248,10 @@
                         Orientation="Horizontal"
                         Spacing="4">
                         <FontIcon
+                            FontFamily="{StaticResource FluentIconFontFamily}"
                             FontSize="13"
                             Foreground="{ThemeResource PrimaryBrush}"
-                            Glyph="&#xE8A1;" />
+                            Glyph="{x:Bind ViewModel.FormatGlyph, Mode=OneWay}" />
                         <TextBlock
                             VerticalAlignment="Center"
                             FontFamily="{StaticResource CodeFontFamily}"

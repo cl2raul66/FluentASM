@@ -15,9 +15,15 @@
         x:Name="PaletteRoot"
         Background="{ThemeResource PaletteBackdropBrush}"
         PointerPressed="OnBackdropPointerPressed"
+        SizeChanged="OnPaletteRootSizeChanged"
         Visibility="Collapsed">
-        <!--  Floating Incidents Box  -->
+        <!--
+            Floating Incidents Box. Su anclaje es configurable: el editor puede
+            invertirlo (de arriba abajo o al revés) cuando la línea
+            inspeccionada no cabe en la zona segura.
+        -->
         <Border
+            x:Name="IncidentsBox"
             Width="720"
             MaxHeight="480"
             Margin="0,48,0,0"
@@ -27,7 +33,8 @@
             BorderBrush="{ThemeResource OutlineVariantBrush}"
             BorderThickness="1"
             CornerRadius="12"
-            PointerPressed="OnPaletteContainerClicked">
+            PointerPressed="OnPaletteContainerClicked"
+            SizeChanged="OnIncidentsBoxSizeChanged">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -159,6 +166,7 @@
                                                 Grid.Column="1"
                                                 Margin="0,0,8,0"
                                                 VerticalAlignment="Center"
+                                                FontFamily="{StaticResource FluentIconFontFamily}"
                                                 FontSize="14"
                                                 Foreground="{Binding IconBrush}"
                                                 Glyph="{Binding IconGlyph}" />
@@ -306,7 +314,61 @@
                                         FontFamily="{StaticResource CodeFontFamily}"
                                         FontSize="10"
                                         Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                        Text="↑" />
+                                </Border>
+                                <Border
+                                    Padding="5,1"
+                                    Background="{ThemeResource SurfaceContainerHighBrush}"
+                                    BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3">
+                                    <TextBlock
+                                        FontFamily="{StaticResource CodeFontFamily}"
+                                        FontSize="10"
+                                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                        Text="↓" />
+                                </Border>
+                                <TextBlock
+                                    Margin="2,0,0,0"
+                                    VerticalAlignment="Center"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource OutlineBrush}"
+                                    Text="previsualizar" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Border
+                                    Padding="5,1"
+                                    Background="{ThemeResource SurfaceContainerHighBrush}"
+                                    BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3">
+                                    <TextBlock
+                                        FontFamily="{StaticResource CodeFontFamily}"
+                                        FontSize="10"
+                                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
                                         Text="↵" />
+                                </Border>
+                                <TextBlock
+                                    Margin="2,0,0,0"
+                                    VerticalAlignment="Center"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource OutlineBrush}"
+                                    Text="ir a la incidencia" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Border
+                                    Padding="5,1"
+                                    Background="{ThemeResource SurfaceContainerHighBrush}"
+                                    BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3">
+                                    <TextBlock
+                                        FontFamily="{StaticResource CodeFontFamily}"
+                                        FontSize="10"
+                                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                        Text="2×clic" />
                                 </Border>
                                 <TextBlock
                                     Margin="2,0,0,0"

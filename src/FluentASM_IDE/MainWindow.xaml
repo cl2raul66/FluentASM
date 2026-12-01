@@ -26,7 +26,10 @@
               BorderBrush="{ThemeResource TitleBarBorderBrush}"
               BorderThickness="0,0,0,1">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0" Spacing="8">
-                <FontIcon Glyph="&#xE756;" FontSize="14" Foreground="{ThemeResource PrimaryBrush}" />
+                <FontIcon FontFamily="{StaticResource FluentIconFontFamily}"
+                          Glyph="{x:Bind AppIconGlyph}"
+                          FontSize="14"
+                          Foreground="{ThemeResource PrimaryBrush}" />
                 <TextBlock x:Name="TitleTextBlock"
                            Text="{x:Bind WindowTitle}"
                            FontFamily="Segoe UI Variable, Segoe UI, sans-serif"

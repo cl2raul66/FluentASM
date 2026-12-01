@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -61,13 +60,9 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     [ObservableProperty]
     public partial double ScrollOffset { get; set; }
 
-    /// <summary>Número de líneas visibles del documento.</summary>
+    /// <summary>Número de líneas del documento activo.</summary>
     [ObservableProperty]
     public partial int TotalLines { get; set; } = 32;
-
-    /// <summary>Numeración de líneas del margen.</summary>
-    [ObservableProperty]
-    public partial string LineNumbersText { get; set; } = string.Empty;
 
     /// <summary>Visibilidad del overlay de sugerencias.</summary>
     [ObservableProperty]
@@ -135,6 +130,13 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
 
     /// <summary>Se dispara cuando el usuario pide saltar a un diagnóstico concreto.</summary>
     public event Action<DiagnosticItem>? DiagnosticNavigationRequested;
+
+    /// <summary>
+    /// Se dispara cuando el usuario pide previsualizar un diagnóstico sin
+    /// cerrar la superficie flotante que lo muestra. El editor desplaza el
+    /// documento para dejar la línea visible, pero no roba el foco.
+    /// </summary>
+    public event Action<DiagnosticItem>? DiagnosticPreviewRequested;
 
     /// <summary>
     /// Se dispara cuando otra operación cambió la versión del documento y
@@ -272,17 +274,13 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
         UpdateDocument(normalizedText);
     }
 
-    /// <summary>Actualiza el número de líneas del margen.</summary>
+    /// <summary>
+    /// Actualiza el número de líneas del documento. El gutter de diagnósticos
+    /// usa ese dato para calcular sus filas.
+    /// </summary>
     public void UpdateLineCount(int count)
     {
         TotalLines = Math.Max(1, count);
-        var sb = new StringBuilder();
-        for (int i = 1; i <= TotalLines; i++)
-        {
-            sb.AppendLine(i.ToString());
-        }
-
-        LineNumbersText = sb.ToString().TrimEnd();
     }
 
     /// <summary>Actualiza la posición del cursor y la publica en la barra de estado.</summary>
@@ -438,6 +436,24 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
         }
 
         DiagnosticNavigationRequested?.Invoke(diagnostic);
+    }
+
+    /// <summary>
+    /// Previsualiza un diagnóstico: el editor desplaza el documento para dejar
+    /// la línea dentro de la zona segura (la parte no cubierta por la
+    /// superficie flotante), sin seleccionar el rango ni robar el foco al
+    /// buscador.
+    /// </summary>
+    public void PreviewDiagnostic(DiagnosticItem diagnostic)
+    {
+        ArgumentNullException.ThrowIfNull(diagnostic);
+
+        if (!diagnostic.CanNavigate || !diagnostic.HasLocation)
+        {
+            return;
+        }
+
+        DiagnosticPreviewRequested?.Invoke(diagnostic);
     }
 
     /// <summary>Cierra el overlay de sugerencias e invalida la sesión.</summary>

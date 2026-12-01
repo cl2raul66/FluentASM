@@ -14,10 +14,33 @@ namespace FluentASM_IDE.ViewModels;
 /// Estado de la paleta de incidencias: errores y advertencias del documento
 /// activo. No comparte propiedades con la paleta de comandos: son dos
 /// superficies distintas con comportamientos distintos.
+/// <para>
+/// La lista se ordena de <em>causa raíz a afectados</em>: <c>FASM1xxx</c>
+/// (léxico y sintáctico) → <c>FASM2xxx</c> (proyecto, datos y símbolos) →
+/// <c>FASM3xxx</c> (ATM, registros y banderas) → <c>FASM4xxx</c> (operandos,
+/// flujo y layout) → <c>FASM5xxx</c> (contratos y pila). Después de la fase
+/// se ordenan por severidad y por posición ascendente.
+/// </para>
 /// </summary>
 public partial class IncidentsPaletteViewModel : UiThreadRecipient,
     IRecipient<ThemeChangedMessage>
 {
+    /// <summary>Número de fases causales del lenguaje (FASM1xxx…FASM5xxx).</summary>
+    private const int CausalPhaseCount = 5;
+
+    /// <summary>
+    /// Fase asignada a los códigos <c>FASM</c> que no pertenecen a las fases
+    /// causales (por ejemplo <c>FASM9xxx</c>). Se ordenan al final, pero sin
+    /// mezclarlos con los códigos ajenos al catálogo.
+    /// </summary>
+    private const int NonCausalFasmPhase = CausalPhaseCount + 1;
+
+    /// <summary>
+    /// Fase asignada a los códigos ajenos al catálogo causal (por ejemplo los
+    /// internos del LSP).
+    /// </summary>
+    private const int ExternalCodePhase = CausalPhaseCount + 2;
+
     private readonly EditorViewModel _editor;
     private readonly Dictionary<IncidentsPaletteItem, DiagnosticItem> _diagnostics = [];
     private readonly Dictionary<IncidentsPaletteItem, QuickFixAction> _quickFixes = [];
@@ -106,11 +129,37 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
     /// <summary>
     /// Abre la paleta de incidencias. Empieza en Errores si existen; en caso
     /// contrario, en Advertencias (Ctrl+.).
+    /// <para>
+    /// Si ya estaba abierta, conserva la pestaña activa.
+    /// </para>
     /// </summary>
-    public void Open()
+    public void Open() => Open(null);
+
+    /// <summary>
+    /// Abre la paleta de incidencias sobre una lista concreta. Los contadores
+    /// del dock la usan para filtrar por severidad.
+    /// <para>
+    /// Si la lista solicitada está vacía, se abre la otra: una lista sin
+    /// contenido no tiene nada que consultar.
+    /// </para>
+    /// </summary>
+    public void Open(IncidentSection? section)
     {
         UpdateCounts();
-        RefreshSections();
+
+        if (section is { } requested && HasContent(requested))
+        {
+            // Sección indicada por el dock: se abre justo esa.
+            SetSection(requested);
+        }
+        else
+        {
+            // Sin sección indicada, o con la lista vacía: se mantiene la
+            // pestaña activa si tiene contenido y, si no, se recurre a la de
+            // errores.
+            RefreshSections();
+        }
+
         IsOpen = true;
         Messenger.Send(new PaletteOpenedMessage());
     }
@@ -160,6 +209,27 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
         }
 
         SetSection(target);
+    }
+
+    /// <summary>
+    /// Previsualiza una incidencia: el editor desplaza el documento para dejar
+    /// la línea dentro de la zona segura (la parte no cubierta por la paleta)
+    /// y muestra su tarjeta de detalle, pero la paleta no se cierra ni roba el
+    /// foco.
+    /// </summary>
+    public void Preview(IncidentsPaletteItem? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        if (!_diagnostics.TryGetValue(item, out DiagnosticItem? diagnostic))
+        {
+            return;
+        }
+
+        _editor.PreviewDiagnostic(diagnostic);
     }
 
     /// <summary>
@@ -284,8 +354,8 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
     }
 
     /// <summary>
-    /// Reconstruye la lista de la sección activa, ordenada por archivo, línea y
-    /// columna.
+    /// Reconstruye la lista de la sección activa, ordenada de causa raíz a
+    /// afectados: fase causal, severidad y posición ascendente.
     /// </summary>
     private void RebuildItems()
     {
@@ -297,12 +367,14 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
             .Where(diagnostic => ActiveSection == IncidentSection.Errors
                 ? diagnostic.IsError
                 : diagnostic.IsWarning)
-            .OrderBy(
-                diagnostic => diagnostic.SourceFilePath ?? string.Empty,
-                StringComparer.OrdinalIgnoreCase)
+            .OrderBy(diagnostic => GetCausalPhase(diagnostic.Code))
+            .ThenBy(SeverityRank)
+            .ThenBy(diagnostic => diagnostic.SourceFilePath ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .ThenBy(diagnostic => diagnostic.HasLocation ? 0 : 1)
             .ThenBy(diagnostic => diagnostic.Line)
-            .ThenBy(diagnostic => diagnostic.Column);
+            .ThenBy(diagnostic => diagnostic.Column)
+            .ThenBy(diagnostic => diagnostic.Code, StringComparer.Ordinal)
+            .ThenBy(diagnostic => diagnostic.Message, StringComparer.Ordinal);
 
         foreach (DiagnosticItem diagnostic in diagnostics)
         {
@@ -312,7 +384,7 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
                 Code = diagnostic.Code,
                 Message = diagnostic.Message,
                 Location = BuildLocation(diagnostic),
-                IconGlyph = diagnostic.IsError ? "\uE783" : "\uE7BA",
+                IconGlyph = diagnostic.IsError ? FluentIcon.Error : FluentIcon.Warning,
                 IconColorHex = diagnostic.IsError ? "#FFB4AB" : "#FFD4BE",
                 IsError = diagnostic.IsError,
                 CanNavigate = diagnostic.CanNavigate && diagnostic.HasLocation,
@@ -331,6 +403,27 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
         ResetActiveItem();
         OnPropertyChanged(nameof(EmptyMessageVisibility));
     }
+
+    /// <summary>
+    /// Fase causal de un código: <c>FASM1xxx</c> → 1 … <c>FASM5xxx</c> → 5.
+    /// Los códigos <c>FASM</c> de fases posteriores y los ajenos al catálogo
+    /// se ordenan al final, en ese orden.
+    /// </summary>
+    internal static int GetCausalPhase(string code)
+    {
+        if (code.Length > 4 &&
+            code.StartsWith("FASM", StringComparison.OrdinalIgnoreCase) &&
+            char.IsAsciiDigit(code[4]))
+        {
+            int phase = code[4] - '0';
+            return phase is >= 1 and <= CausalPhaseCount ? phase : NonCausalFasmPhase;
+        }
+
+        return ExternalCodePhase;
+    }
+
+    /// <summary>Prioridad de la severidad: el error prevalece sobre la advertencia.</summary>
+    private static int SeverityRank(DiagnosticItem diagnostic) => diagnostic.IsError ? 0 : 1;
 
     private QuickFixAction? FindQuickFix(DiagnosticItem diagnostic)
     {

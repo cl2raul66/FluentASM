@@ -1,3 +1,4 @@
+using System;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using FluentASM_IDE.Models;
@@ -6,6 +7,8 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
 using Windows.System;
 using Windows.UI.Core;
 using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
@@ -20,6 +23,11 @@ namespace FluentASM_IDE.Controls;
 /// hay filtro de texto, las dos listas (errores y advertencias) se alternan con
 /// <c>Ctrl+Tab</c> y la navegación se limita a las incidencias del documento
 /// activo.
+/// </para>
+/// <para>
+/// La lista se ordena de causa raíz a afectados y, al recorrerla, el editor
+/// desplaza el documento para que la línea inspeccionada quede en la zona
+/// segura: la parte del viewport que la paleta no cubre.
 /// </para>
 /// </summary>
 public sealed partial class IncidentsPaletteOverlay : UserControl
@@ -71,10 +79,41 @@ public sealed partial class IncidentsPaletteOverlay : UserControl
     /// <summary>Se produce cuando la paleta se cierra.</summary>
     public event EventHandler? Closed;
 
+    /// <summary>
+    /// Se produce cuando la banda cubierta por la caja flotante cambia: el
+    /// shell actualiza la zona segura del editor con ella.
+    /// </summary>
+    public event EventHandler? CoveredBandChanged;
+
+    /// <summary>
+    /// Indica que la caja flotante está anclada en la parte inferior de la
+    /// ventana. El editor puede invertir el anclaje cuando la línea
+    /// inspeccionada no cabe en la zona segura.
+    /// </summary>
+    public bool IsAnchoredBottom { get; private set; }
+
+    /// <summary>Altura de la banda cubierta en la parte superior del viewport.</summary>
+    public double CoveredTopHeight { get; private set; }
+
+    /// <summary>Altura de la banda cubierta en la parte inferior del viewport.</summary>
+    public double CoveredBottomHeight { get; private set; }
+
+    /// <summary>Ventana temporal para reconocer el doble clic, en milisegundos.</summary>
+    private const int DoubleClickWindowMs = 450;
+
     private bool _focusPending;
     private int _focusAttempts;
+    private int _focusRestoreAttempts;
+    private long _lastClickTimestamp;
+    private IncidentsPaletteItem? _lastClickItem;
 
     private const int MaxDeferredFocusAttempts = 2;
+
+    /// <summary>
+    /// Tope de intentos para recuperar el foco después de que la tarjeta de
+    /// detalle del diagnóstico se haya mostrado en el editor.
+    /// </summary>
+    private const int MaxFocusRestoreAttempts = 3;
 
     public IncidentsPaletteOverlay()
     {
@@ -95,6 +134,103 @@ public sealed partial class IncidentsPaletteOverlay : UserControl
         IncidentsFocusBox.Focus(FocusState.Programmatic);
         ScheduleDeferredFocus(DispatcherQueuePriority.Normal);
     }
+
+    /// <summary>
+    /// Invierte el anclaje de la caja flotante: si estaba arriba pasa abajo y
+    /// al revés. Lo invoca el editor cuando la banda reservada impide
+    /// colocar la línea inspeccionada en la zona segura.
+    /// </summary>
+    /// <returns><c>true</c> si el anclaje ha cambiado.</returns>
+    public bool InvertAnchor()
+    {
+        if (!IsOpen)
+        {
+            return false;
+        }
+
+        IsAnchoredBottom = !IsAnchoredBottom;
+        UpdateAnchorLayout();
+        UpdateCoveredBand();
+
+        return true;
+    }
+
+    /// <summary>
+    /// Coloca la caja flotante en el borde superior o inferior del viewport
+    /// según el anclaje vigente.
+    /// </summary>
+    private void UpdateAnchorLayout()
+    {
+        if (IsAnchoredBottom)
+        {
+            IncidentsBox.VerticalAlignment = VerticalAlignment.Bottom;
+            IncidentsBox.Margin = new Thickness(0, 0, 0, 48);
+        }
+        else
+        {
+            IncidentsBox.VerticalAlignment = VerticalAlignment.Top;
+            IncidentsBox.Margin = new Thickness(0, 48, 0, 0);
+        }
+    }
+
+    /// <summary>
+    /// Mide la banda del viewport cubierta por la caja flotante. El editor la
+    /// usa como zona reservada: la línea inspeccionada nunca debe quedar
+    /// debajo.
+    /// </summary>
+    private void UpdateCoveredBand()
+    {
+        double top = 0;
+        double bottom = 0;
+
+        if (IsOpen)
+        {
+            PaletteRoot.UpdateLayout();
+
+            double rootHeight = PaletteRoot.ActualHeight;
+            double boxTop = 0;
+
+            try
+            {
+                GeneralTransform transform = IncidentsBox.TransformToVisual(PaletteRoot);
+                Point point = transform.TransformPoint(new Point(0, 0));
+                if (double.IsFinite(point.Y))
+                {
+                    boxTop = point.Y;
+                }
+            }
+            catch
+            {
+                // El árbol visual todavía no está compuesto: se usa el
+                // anclaje como aproximación.
+                boxTop = 0;
+            }
+
+            if (IsAnchoredBottom)
+            {
+                bottom = Math.Max(0, rootHeight - boxTop);
+            }
+            else
+            {
+                top = Math.Max(0, boxTop + IncidentsBox.ActualHeight);
+            }
+        }
+
+        if (Math.Abs(top - CoveredTopHeight) < 0.5 && Math.Abs(bottom - CoveredBottomHeight) < 0.5)
+        {
+            return;
+        }
+
+        CoveredTopHeight = top;
+        CoveredBottomHeight = bottom;
+        CoveredBandChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnPaletteRootSizeChanged(object sender, SizeChangedEventArgs e)
+        => UpdateCoveredBand();
+
+    private void OnIncidentsBoxSizeChanged(object sender, SizeChangedEventArgs e)
+        => UpdateCoveredBand();
 
     private void ScheduleDeferredFocus(DispatcherQueuePriority priority)
     {
@@ -145,6 +281,62 @@ public sealed partial class IncidentsPaletteOverlay : UserControl
         return ReferenceEquals(FocusManager.GetFocusedElement(root), IncidentsFocusBox);
     }
 
+    /// <summary>
+    /// Garantiza que el receptor de teclado de la lista conserve el foco tras
+    /// una previsualización.
+    /// <para>
+    /// La tarjeta de detalle se muestra en un <c>Flyout</c> anclado en el
+    /// editor: al abrirse puede|captionar el foco y las flechas dejarían de
+    /// recorrer la lista. Por eso el foco se recupera en el dispatcher,
+    /// después de que la tarjeta se haya mostrado.
+    /// </para>
+    /// </summary>
+    private void EnsureListFocus()
+    {
+        if (!IsOpen)
+        {
+            return;
+        }
+
+        _focusRestoreAttempts = 0;
+        ScheduleFocusRestore(DispatcherQueuePriority.Low);
+    }
+
+    /// <summary>
+    /// Reintenta la recuperación del foco mientras el receptor de teclado no lo
+    /// tenga, con un tope de intentos.
+    /// </summary>
+    private void ScheduleFocusRestore(DispatcherQueuePriority priority)
+    {
+        if (_focusRestoreAttempts >= MaxFocusRestoreAttempts)
+        {
+            return;
+        }
+
+        DispatcherQueue? queue = DispatcherQueue;
+        if (queue is null)
+        {
+            return;
+        }
+
+        _focusRestoreAttempts++;
+
+        queue.TryEnqueue(priority, () =>
+        {
+            if (!IsOpen || HasInputFocus())
+            {
+                return;
+            }
+
+            IncidentsFocusBox.Focus(FocusState.Programmatic);
+
+            if (!HasInputFocus())
+            {
+                ScheduleFocusRestore(DispatcherQueuePriority.Low);
+            }
+        });
+    }
+
     private static void OnIsOpenChangedStatic(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is not IncidentsPaletteOverlay control)
@@ -157,12 +349,45 @@ public sealed partial class IncidentsPaletteOverlay : UserControl
         if (control.IsOpen)
         {
             control._focusAttempts = 0;
+            control._lastClickItem = null;
             control.FocusInput();
+            control.ScheduleSelectedPreview();
         }
         else
         {
             control.Closed?.Invoke(control, EventArgs.Empty);
         }
+    }
+
+    /// <summary>
+    /// Vuelve a previsualizar la incidencia activa cuando la paleta se abre:
+    /// la banda reservada ya está aplicada, así que la línea debe quedar fuera
+    /// de ella.
+    /// </summary>
+    private void ScheduleSelectedPreview()
+    {
+        DispatcherQueue? queue = DispatcherQueue;
+        if (queue is null)
+        {
+            return;
+        }
+
+        queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (!IsOpen)
+            {
+                return;
+            }
+
+            IncidentsPaletteItem? item = SelectedItem ?? ItemsSource?.FirstOrDefault();
+            if (item is null)
+            {
+                return;
+            }
+
+            ViewModel?.Preview(item);
+            EnsureListFocus();
+        });
     }
 
     private static void OnItemsSourceChangedStatic(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -196,6 +421,7 @@ public sealed partial class IncidentsPaletteOverlay : UserControl
     private void UpdateVisibility()
     {
         PaletteRoot.Visibility = IsOpen ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCoveredBand();
     }
 
     private void OnItemsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -230,10 +456,23 @@ public sealed partial class IncidentsPaletteOverlay : UserControl
             item.IsActive = ReferenceEquals(item, selected);
         }
 
-        if (selected is not null)
+        if (selected is null || !IsOpen)
         {
-            BringSelectedIntoView(selected);
+            // Con la paleta cerrada solo se mantiene el resaltado: la
+            // previsualización del editor tiene sentido únicamente con la
+            // superficie visible.
+            return;
         }
+
+        BringSelectedIntoView(selected);
+
+        // La previsualización sigue a la selección: el editor deja visible la
+        // línea sin cerrar la paleta ni robarle el foco.
+        ViewModel?.Preview(selected);
+
+        // La tarjeta de detalle puede capturar el foco al abrirse: se
+        // recupera para que las flechas sigan recorriendo la lista.
+        EnsureListFocus();
     }
 
     private void BringSelectedIntoView(IncidentsPaletteItem selected)
@@ -336,6 +575,10 @@ public sealed partial class IncidentsPaletteOverlay : UserControl
         e.Handled = true;
     }
 
+    /// <summary>
+    /// Pasar el ratón por una fila la selecciona y la previsualiza: el editor
+    /// desplaza el documento para dejar la línea visible, sin cerrar la paleta.
+    /// </summary>
     private void OnIncidentHover(object sender, PointerRoutedEventArgs e)
     {
         if (sender is FrameworkElement element &&
@@ -345,13 +588,39 @@ public sealed partial class IncidentsPaletteOverlay : UserControl
         }
     }
 
+    /// <summary>
+    /// Un clic previsualiza la incidencia sin cerrar la paleta; el doble clic
+    /// la confirma (navega y cierra). El foco vuelve al receptor de teclado de
+    /// la lista para que no se pierda nunca.
+    /// </summary>
     private void OnIncidentClicked(object sender, PointerRoutedEventArgs e)
     {
-        if (sender is FrameworkElement element &&
-            element.DataContext is IncidentsPaletteItem item)
+        if (sender is not FrameworkElement { DataContext: IncidentsPaletteItem item })
+        {
+            return;
+        }
+
+        long now = Environment.TickCount64;
+        bool isDoubleClick = ReferenceEquals(_lastClickItem, item) &&
+            now - _lastClickTimestamp <= DoubleClickWindowMs;
+
+        _lastClickItem = isDoubleClick ? null : item;
+        _lastClickTimestamp = now;
+
+        if (isDoubleClick)
         {
             ViewModel?.Execute(item);
+            return;
         }
+
+        SelectedItem = item;
+
+        // Un clic sobre la fila ya activa vuelve a previsualizarla: la
+        // previsualización no depende de que cambie la selección.
+        ViewModel?.Preview(item);
+
+        RestoreListFocus();
+        EnsureListFocus();
     }
 
     private void OnQuickFixClicked(object sender, RoutedEventArgs e)

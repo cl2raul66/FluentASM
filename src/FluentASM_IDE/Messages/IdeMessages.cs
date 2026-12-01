@@ -35,13 +35,27 @@ public sealed record ThemeChangedMessage(bool IsDark);
 
 /// <summary>
 /// El dock de estado solicita navegar al primer error del documento.
+/// <para>
+/// Se conserva por compatibilidad con otros emisores; la acción principal de
+/// los contadores es abrir el buscador de incidencias filtrado.
+/// </para>
 /// </summary>
 public sealed record GoToFirstErrorDiagnosticMessage;
 
 /// <summary>
 /// El dock de estado solicita navegar a la primera advertencia del documento.
+/// <para>
+/// Se conserva por compatibilidad con otros emisores; la acción principal de
+/// los contadores es abrir el buscador de incidencias filtrado.
+/// </para>
 /// </summary>
 public sealed record GoToFirstWarningDiagnosticMessage;
+
+/// <summary>
+/// El dock de estado solicita abrir el buscador de incidencias filtrado por
+/// una de sus dos listas.
+/// </summary>
+public sealed record OpenIncidentsPaletteMessage(IncidentSection Section);
 
 /// <summary>
 /// La paleta de comandos confirma la ejecución de un elemento. El shell es

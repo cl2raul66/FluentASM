@@ -129,6 +129,11 @@ public partial class App : Application
     /// <param name="args">Details about the launch request and process.</param>
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
+        // La familia de iconos se resuelve antes de crear la ventana: en una
+        // publicación desempaquetada la fuente MIT no se referencia por
+        // «ms-appx:///» sino por su ruta real junto al ejecutable.
+        FluentIconFont.Register();
+
         Window = new MainWindow();
         DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
 
