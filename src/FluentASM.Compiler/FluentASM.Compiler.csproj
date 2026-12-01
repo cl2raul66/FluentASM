@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\FluentASM.Build\FluentASM.Build.csproj" />
     <ProjectReference Include="..\FluentASM.Core\FluentASM.Core.csproj" />
   </ItemGroup>
 

@@ -103,6 +103,7 @@ public partial class App : Application
             _ => new DialogService(() => Window));
 
         services.AddSingleton<ProjectService>();
+        services.AddSingleton<IBuildService, BuildService>();
         services.AddSingleton<QuickFixService>();
         services.AddSingleton<FluentLanguageServer>(provider =>
             new FluentLanguageServer(
@@ -117,6 +118,7 @@ public partial class App : Application
         services.AddSingleton<MainPageViewModel>();
         services.AddSingleton<StatusDockViewModel>();
         services.AddSingleton<CommandPaletteViewModel>();
+        services.AddSingleton<IncidentsPaletteViewModel>();
 
         return services.BuildServiceProvider();
     }

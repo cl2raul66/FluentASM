@@ -37,7 +37,7 @@ internal sealed class EditorKeyboardHandler
 
         // La navegación del overlay se atiende en PreviewKeyDown para que
         // Ningún control pueda consumir antes las flechas o Intro.
-        // Ctrl+P, Ctrl+O y Ctrl+S son atajos globales del shell: se dejan
+        // Ctrl+O y Ctrl+S son atajos globales del shell: se dejan
         // llegar a él en lugar de consumirse aquí.
 
         // Global editor shortcuts
@@ -57,23 +57,10 @@ internal sealed class EditorKeyboardHandler
             e.Handled = true;
             _vm.RequestShellCommand(ShellCommands.Run);
         }
-        else if (isCtrl && e.Key == VirtualKey.B)
-        {
-            e.Handled = true;
-            _vm.RequestShellCommand(ShellCommands.Build);
-        }
         else if (isCtrl && isShift && e.Key == VirtualKey.O)
         {
             e.Handled = true;
             _vm.RequestShellCommand(ShellCommands.Symbols);
-        }
-        else if (isCtrl && e.Key == VirtualKey.Decimal)
-        {
-            // Ctrl+. (teclado numérico) - Quick fix
-            // Para tecla punto normal (OemPeriod no existe en WinUI), usar Decimal que cubre ambos en la práctica
-            e.Handled = true;
-            System.Diagnostics.Debug.WriteLine($"[EditorKeyboardHandler] Ctrl+. pressed, calling ApplyQuickFixAtCaret");
-            ApplyQuickFixAtCaret();
         }
     }
 
@@ -104,55 +91,6 @@ internal sealed class EditorKeyboardHandler
         _editor.Document.Selection.TypeText("\n");
     }
 
-    public void ApplyQuickFixAtCaret()
-    {
-        System.Diagnostics.Debug.WriteLine($"[ApplyQuickFixAtCaret] Start");
-        // Obtener el offset del caret en el texto del editor
-        int caretOffset = _editor.Document.Selection.StartPosition;
-        _editor.Document.GetText(TextGetOptions.None, out string editorText);
-        if (string.IsNullOrEmpty(editorText))
-        {
-            System.Diagnostics.Debug.WriteLine($"[ApplyQuickFixAtCaret] Empty editorText");
-            return;
-        }
-
-        System.Diagnostics.Debug.WriteLine($"[ApplyQuickFixAtCaret] caretOffset={caretOffset}, editorText.Length={editorText.Length}, Diagnostics={_vm.Diagnostics.Count}, QuickFixActions={_vm.QuickFixActions.Count}");
-
-        if (caretOffset < 0 || caretOffset >= editorText.Length)
-        {
-            System.Diagnostics.Debug.WriteLine($"[ApplyQuickFixAtCaret] caretOffset out of range");
-            return;
-        }
-
-        // Buscar diagnóstico en la posición del caret
-        foreach (var diag in _vm.Diagnostics)
-        {
-            int start = DocumentText.ToEditorOffset(editorText, diag.Line - 1, diag.Column - 1);
-            int end = DocumentText.ToEditorOffset(editorText, diag.EndLine - 1, diag.EndColumn - 1);
-            if (end <= start) end = Math.Min(start + 1, editorText.Length);
-            System.Diagnostics.Debug.WriteLine($"[ApplyQuickFixAtCaret] Checking diag {diag.Code}: start={start}, end={end}, caretOffset={caretOffset}, match={caretOffset >= start && caretOffset < end}");
-            if (caretOffset >= start && caretOffset < end)
-            {
-                // Buscar acción rápida para este diagnóstico
-                var quickFix = _vm.QuickFixActions
-                    .FirstOrDefault(q => string.Equals(q.DiagnosticId, diag.Code, StringComparison.OrdinalIgnoreCase));
-                System.Diagnostics.Debug.WriteLine($"[ApplyQuickFixAtCaret] Found diag, quickFix={quickFix is not null}");
-                if (quickFix is not null)
-                {
-                    System.Diagnostics.Debug.WriteLine($"[ApplyQuickFixAtCaret] Applying quickFix: {quickFix.Title}");
-                    _vm.ApplyQuickFix(quickFix);
-                }
-                else
-                {
-                    foreach (var q in _vm.QuickFixActions)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"[ApplyQuickFixAtCaret] Available QF: DiagnosticId={q.DiagnosticId}, diag.Code={diag.Code}, match={string.Equals(q.DiagnosticId, diag.Code, StringComparison.OrdinalIgnoreCase)}");
-                    }
-                }
-                break;
-            }
-        }
-    }
 }
 
 

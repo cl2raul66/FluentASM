@@ -116,6 +116,12 @@ public sealed class DiagnosticAdorner
 
     public void SetLoaded(bool loaded) => _isLoaded = loaded;
 
+    /// <summary>
+    /// Cierra cualquier flyout de diagnóstico abierto. Se usa cuando el
+    /// documento queda vacío y sus diagnósticos dejan de ser aplicables.
+    /// </summary>
+    public void Dismiss() => HideFlyout();
+
     public void OnPointerMoved(PointerRoutedEventArgs e)
     {
         if (!_isLoaded || _vm.Diagnostics.Count == 0)
@@ -285,6 +291,7 @@ public sealed class DiagnosticAdorner
         //    restaura el scroll para compararlo con el puntero del viewport.
         foreach (var d in _vm.Diagnostics)
         {
+            if (!d.CanNavigate) continue;
             if (!TryGetDiagnosticOffsets(text, d, out int s, out int e)) continue;
 
             try
@@ -350,6 +357,7 @@ public sealed class DiagnosticAdorner
 
         foreach (var d in _vm.Diagnostics)
         {
+            if (!d.CanNavigate) continue;
             if (TryGetDiagnosticOffsets(text, d, out int s, out int e) && offset >= s && offset < e)
             {
                 return d;
@@ -407,6 +415,8 @@ public sealed class DiagnosticAdorner
 
                 foreach (var diag in _vm.Diagnostics)
                 {
+                    if (!diag.CanNavigate) continue;
+
                     int start = DocumentText.ToEditorOffset(text, diag.Line - 1, diag.Column - 1);
                     int end = DocumentText.ToEditorOffset(text, diag.EndLine - 1, diag.EndColumn - 1);
 

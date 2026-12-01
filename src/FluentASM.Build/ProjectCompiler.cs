@@ -5,13 +5,13 @@ using FluentASM.Core.Semantics;
 using FluentASM.Core.Syntax;
 using FluentASM.Core.Syntax.Ast;
 
-namespace FluentASM.Compiler;
+namespace FluentASM.Build;
 
 /// <summary>
 /// Compila un proyecto FluentASM completo: léxico, sintaxis, análisis semántico
 /// y emisión de la imagen plana <c>.x64</c> (<c>CONTRIBUTING.md</c> §«Pipeline»).
 /// </summary>
-internal static class ProjectCompiler
+public static class ProjectCompiler
 {
     /// <summary>
     /// Encadena todas las fases sobre los archivos declarados en el
@@ -22,7 +22,20 @@ internal static class ProjectCompiler
     /// definiciones de datos y rutinas se combinan en un solo programa antes de
     /// analizar y emitir, en el orden en que aparecen en el <c>.fproj</c>.
     /// </remarks>
-    public static CompileResult Compile(FluentProject project)
+    public static CompileResult Compile(FluentProject project) => Compile(project, sourceTexts: null);
+
+    /// <summary>
+    /// Compila el proyecto usando capturas de texto ya leídas, de modo que los
+    /// diagnósticos y sus rangos correspondan exactamente al texto compilado.
+    /// </summary>
+    /// <param name="project">Proyecto resuelto desde el <c>.fproj</c>.</param>
+    /// <param name="sourceTexts">
+    /// Texto por ruta absoluta de origen. Si un archivo no está en el mapa, se
+    /// lee de disco.
+    /// </param>
+    public static CompileResult Compile(
+        FluentProject project,
+        IReadOnlyDictionary<string, string>? sourceTexts)
     {
         ArgumentNullException.ThrowIfNull(project);
 
@@ -31,7 +44,10 @@ internal static class ProjectCompiler
 
         foreach (var source in project.Sources)
         {
-            var text = File.ReadAllText(source.FullPath);
+            var text = sourceTexts is not null
+                && sourceTexts.TryGetValue(source.FullPath, out var snapshot)
+                ? snapshot
+                : File.ReadAllText(source.FullPath);
             var parseResult = Parser.Parse(Lexer.Tokenize(text, source.FullPath));
             foreach (var diagnostic in parseResult.Diagnostics)
             {
@@ -137,10 +153,8 @@ internal static class ProjectCompiler
 /// </summary>
 /// <param name="Image">Imagen plana construida, o <see langword="null"/> si hubo errores.</param>
 /// <param name="Diagnostics">Diagnósticos de léxico, sintaxis, semántica y layout.</param>
-internal sealed record CompileResult(ImageBuildResult? Image, DiagnosticBag Diagnostics)
+public sealed record CompileResult(ImageBuildResult? Image, DiagnosticBag Diagnostics)
 {
     /// <summary>Indica si la imagen se generó sin diagnósticos de error.</summary>
     public bool Success => Image is not null && !Diagnostics.HasErrors;
 }
-
-

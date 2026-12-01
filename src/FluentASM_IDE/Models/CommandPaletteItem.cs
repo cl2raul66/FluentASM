@@ -1,88 +1,65 @@
-using System;
-using System.Collections.Generic;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
-using Windows.UI;
 
 namespace FluentASM_IDE.Models;
 
+/// <summary>
+/// Fila de la paleta de comandos y ayuda. Puede representar un comando, una
+/// entrada de referencia de sintaxis o un encabezado de sección.
+/// </summary>
 public partial class CommandPaletteItem : ObservableObject, ICommandPaletteItem
 {
-    private static readonly Dictionary<string, SolidColorBrush> BrushCache = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly SolidColorBrush ActiveItemBrushDark = new(Color.FromArgb(180, 53, 53, 53));
-    private static readonly SolidColorBrush ActiveItemBrushLight = new(Color.FromArgb(180, 224, 226, 230));
-    private static readonly SolidColorBrush TransparentBrush = new(Color.FromArgb(0, 0, 0, 0));
-
-    public static bool IsDarkTheme { get; set; } = true;
-
+    /// <summary>Texto visible del comando o del encabezado.</summary>
     public string Command { get; set; } = string.Empty;
 
     /// <summary>
-    /// Descripción del comando. Es observable para que los comandos con
-    /// estado (como «Formatear al guardar») reflejen el cambio sin reabrir
-    /// la paleta.
+    /// Descripción del comando. Es observable para que los elementos con
+    /// estado reflejen el cambio sin reabrir la paleta.
     /// </summary>
     [ObservableProperty]
     public partial string Description { get; set; } = string.Empty;
 
+    /// <summary>Atajo de teclado visible, escrito para teclado inglés.</summary>
     public string Shortcut { get; set; } = string.Empty;
+
+    /// <summary>Categoría visible del elemento.</summary>
     public string Category { get; set; } = "Comandos (/)";
+
+    /// <summary>Glifo del icono de Fluent.</summary>
     public string IconGlyph { get; set; } = "\uE756";
+
+    /// <summary>Color hexadecimal del icono.</summary>
     public string IconColorHex { get; set; } = "#60CDFF";
+
+    /// <summary>Indica si el elemento es un comando ejecutable.</summary>
     public bool IsCommand { get; set; } = true;
+
+    /// <summary>
+    /// Marca una fila que solo es un encabezado de sección («Más usados»,
+    /// «Todos»). No se puede seleccionar ni ejecutar.
+    /// </summary>
+    public bool IsSectionHeader { get; set; }
+
+    /// <summary>
+    /// Indica si la fila participa en la navegación con teclado.
+    /// </summary>
+    public bool IsSelectable { get; set; } = true;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ItemBackground))]
     [NotifyPropertyChangedFor(nameof(ActiveIndicatorVisibility))]
     public partial bool IsActive { get; set; }
 
-    public SolidColorBrush ItemBackground => IsActive ? (IsDarkTheme ? ActiveItemBrushDark : ActiveItemBrushLight) : TransparentBrush;
+    public SolidColorBrush ItemBackground => PaletteItemTheme.ItemBackground(IsActive);
+
     public Visibility ActiveIndicatorVisibility => IsActive ? Visibility.Visible : Visibility.Collapsed;
 
-    public void RefreshTheme()
-    {
-        OnPropertyChanged(nameof(ItemBackground));
-    }
+    public Visibility HeaderVisibility => IsSectionHeader ? Visibility.Visible : Visibility.Collapsed;
 
-    public SolidColorBrush IconBrush
-    {
-        get
-        {
-            if (BrushCache.TryGetValue(IconColorHex, out var cached))
-                return cached;
+    public Visibility RowVisibility => IsSectionHeader ? Visibility.Collapsed : Visibility.Visible;
 
-            var hex = IconColorHex.TrimStart('#');
-            byte a = 255;
-            byte r = 96, g = 205, b = 255;
-            try
-            {
-                if (hex.Length == 6)
-                {
-                    r = Convert.ToByte(hex.Substring(0, 2), 16);
-                    g = Convert.ToByte(hex.Substring(2, 2), 16);
-                    b = Convert.ToByte(hex.Substring(4, 2), 16);
-                }
-            }
-            catch { }
+    public SolidColorBrush IconBrush => PaletteItemTheme.IconBrush(IconColorHex);
 
-            var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
-            BrushCache[IconColorHex] = brush;
-            return brush;
-        }
-    }
+    public void RefreshTheme() => OnPropertyChanged(nameof(ItemBackground));
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-

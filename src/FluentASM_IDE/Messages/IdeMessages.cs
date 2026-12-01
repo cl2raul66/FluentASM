@@ -23,9 +23,9 @@ public sealed record DocumentTitleChangedMessage(string Title);
 public sealed record DocumentUriChangedMessage(string DocumentUri);
 
 /// <summary>
-/// Estado de la opción «Formatear al guardar».
+/// Estado persistente de la compilación para el dock de estado.
 /// </summary>
-public sealed record FormatOnSaveChangedMessage(bool IsFormatOnSave);
+public sealed record BuildStateChangedMessage(BuildState State);
 
 /// <summary>
 /// Tema efectivo de la aplicación, para que los componentes independientes
@@ -50,16 +50,16 @@ public sealed record GoToFirstWarningDiagnosticMessage;
 public sealed record PaletteCommandExecutedMessage(CommandPaletteItem Item);
 
 /// <summary>
-/// La paleta de comandos se ha abierto y el editor debe invalidar la sesión
-/// de autocompletado vigente.
+/// Una paleta (comandos o incidencias) se ha abierto y el editor debe invalidar
+/// la sesión de autocompletado vigente.
 /// </summary>
-public sealed record CommandPaletteOpenedMessage;
+public sealed record PaletteOpenedMessage;
 
 /// <summary>
-/// La paleta de comandos se ha cerrado: el editor puede volver a publicar
-/// sugerencias.
+/// Una paleta (comandos o incidencias) se ha cerrado: el editor puede volver a
+/// publicar sugerencias.
 /// </summary>
-public sealed record CommandPaletteClosedMessage;
+public sealed record PaletteClosedMessage;
 
 /// <summary>
 /// Mensaje de estado dirigido a la barra de estado inferior.

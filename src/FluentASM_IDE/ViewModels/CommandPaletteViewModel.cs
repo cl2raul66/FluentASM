@@ -10,19 +10,25 @@ using FluentASM_IDE.Models;
 namespace FluentASM_IDE.ViewModels;
 
 /// <summary>
-/// Estado y catálogo de la paleta de comandos. Vive desacoplado del shell:
-/// filtra los comandos y, cuando el usuario elige uno, publica
+/// Estado y catálogo de la paleta de comandos y ayuda. Filtra el catálogo y,
+/// cuando el usuario elige un comando, publica
 /// <see cref="PaletteCommandExecutedMessage"/> para que el shell decida la
 /// acción concreta.
+/// <para>
+/// Los nombres de los comandos están en inglés y sus descripciones visibles en
+/// español, igual que el resto de la interfaz.
+/// </para>
 /// </summary>
 public partial class CommandPaletteViewModel : UiThreadRecipient,
     IRecipient<DocumentUriChangedMessage>,
-    IRecipient<FormatOnSaveChangedMessage>,
     IRecipient<ThemeChangedMessage>
 {
+    private const int MaxMostUsedCommands = 5;
+
     private readonly ILanguageService _languageService;
     private readonly IncidentRecorder _incidentRecorder;
-    private string _documentUri = "file:///" + IdeDefaults.DocumentFileName;
+    private readonly Dictionary<string, int> _usageCounts = new(StringComparer.Ordinal);
+    private string _documentUri = "file:///";
 
     [ObservableProperty]
     public partial bool IsOpen { get; set; }
@@ -50,25 +56,22 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         IsActive = true;
     }
 
-    /// <summary>Abre o cierra la paleta conservando el comportamiento de Ctrl+P.</summary>
-    public void Toggle()
+    /// <summary>Abre la paleta de comandos (Ctrl+/).</summary>
+    public void OpenCommands()
     {
-        IsOpen = !IsOpen;
-        if (IsOpen)
-        {
-            CommandQuery = "/";
-            FilterCommands(CommandQuery);
-            Messenger.Send(new CommandPaletteOpenedMessage());
-        }
+        CommandQuery = "/";
+        FilterCommands(CommandQuery);
+        IsOpen = true;
+        Messenger.Send(new PaletteOpenedMessage());
     }
 
     /// <summary>Abre la paleta con un prefijo ya escrito (por ejemplo, «/»).</summary>
     public void OpenWithPrefix(string prefix)
     {
-        IsOpen = true;
         CommandQuery = prefix;
         FilterCommands(CommandQuery);
-        Messenger.Send(new CommandPaletteOpenedMessage());
+        IsOpen = true;
+        Messenger.Send(new PaletteOpenedMessage());
     }
 
     /// <summary>Cierra la paleta sin ejecutar ningún comando.</summary>
@@ -82,6 +85,11 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         if (item is null)
         {
             return;
+        }
+
+        if (item.IsCommand)
+        {
+            _usageCounts[item.Command] = _usageCounts.GetValueOrDefault(item.Command) + 1;
         }
 
         IsOpen = false;
@@ -104,7 +112,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
     /// Sustituye la lista visible por los últimos sucesos registrados.
     /// Devuelve <c>false</c> si el registro está vacío.
     /// </summary>
-    public bool ShowIncidentsLog()
+    public bool ShowEventsLog()
     {
         var incidents = _incidentRecorder.ReadCurrentLog().ToList();
         if (incidents.Count == 0)
@@ -112,6 +120,9 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             return false;
         }
 
+        // Se fija el texto antes de poblar: el cambio de CommandQuery dispara
+        // el filtrado normal y después se sustituye por los sucesos.
+        CommandQuery = "/events";
         FilteredCommands.Clear();
         foreach (var incident in incidents.TakeLast(20).Reverse())
         {
@@ -146,7 +157,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         }
 
         IsOpen = true;
-        CommandQuery = "/sucesos";
+        Messenger.Send(new PaletteOpenedMessage());
         return true;
     }
 
@@ -158,7 +169,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         {
             // El editor solo puede reabrir el overlay de sugerencias cuando la
             // paleta ya está cerrada.
-            Messenger.Send(new CommandPaletteClosedMessage());
+            Messenger.Send(new PaletteClosedMessage());
         }
     }
 
@@ -168,38 +179,17 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         RunOnUiThread(() => _documentUri = message.DocumentUri);
     }
 
-    void IRecipient<FormatOnSaveChangedMessage>.Receive(FormatOnSaveChangedMessage message)
-    {
-        ArgumentNullException.ThrowIfNull(message);
-        RunOnUiThread(() => UpdateFormatOnSaveCommand(message.IsFormatOnSave));
-    }
-
     void IRecipient<ThemeChangedMessage>.Receive(ThemeChangedMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
         RunOnUiThread(() =>
         {
-            CommandPaletteItem.IsDarkTheme = message.IsDark;
+            PaletteItemTheme.IsDark = message.IsDark;
             foreach (var command in AllCommands)
             {
                 command.RefreshTheme();
             }
         });
-    }
-
-    private void UpdateFormatOnSaveCommand(bool formatOnSave)
-    {
-        CommandPaletteItem? item = AllCommands.FirstOrDefault(command =>
-            command.Command == "/format al guardar");
-
-        if (item is null)
-        {
-            return;
-        }
-
-        item.Description = formatOnSave
-            ? "Formatear al guardar activado: pulsa para desactivarlo"
-            : "Alternar el formateo automático al guardar (Ctrl+S)";
     }
 
     private void FilterCommands(string query)
@@ -212,29 +202,114 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         {
             var symbolQuery = trimmed.Length > 1 ? trimmed[1..] : string.Empty;
             FilterSymbols(symbolQuery);
-        }
-        else
-        {
-            foreach (var command in AllCommands)
+            if (FilteredCommands.Count == 0)
             {
-                if (string.IsNullOrWhiteSpace(trimmed) || trimmed == "/" ||
-                    command.Command.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
-                    command.Description.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
-                    command.Category.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
-                {
-                    FilteredCommands.Add(command);
-                }
+                AddMessage("Sin símbolos", "El documento no tiene símbolos que coincidan.");
+            }
+
+            ResetActiveItem();
+            return;
+        }
+
+        // Vista inicial: secciones «Más usados» y «Todos». Al escribir en el
+        // filtro se muestra una única lista plana con las coincidencias.
+        if (string.IsNullOrWhiteSpace(trimmed) || trimmed == "/")
+        {
+            BuildCommandsOverview();
+            ResetActiveItem();
+            return;
+        }
+
+        foreach (var command in AllCommands)
+        {
+            if (command.Command.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
+                command.Description.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
+                command.Category.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                FilteredCommands.Add(command);
             }
         }
 
-        if (FilteredCommands.Count > 0)
+        if (FilteredCommands.Count == 0)
         {
-            foreach (var command in FilteredCommands)
-            {
-                command.IsActive = false;
-            }
+            AddMessage("Sin resultados", "No hay comandos que coincidan con el filtro.");
+        }
 
-            FilteredCommands[0].IsActive = true;
+        ResetActiveItem();
+    }
+
+    /// <summary>
+    /// Construye la vista inicial de comandos con «Más usados» y «Todos», sin
+    /// repetir en la segunda sección los comandos de la primera.
+    /// </summary>
+    private void BuildCommandsOverview()
+    {
+        IReadOnlyList<CommandPaletteItem> mostUsed = GetMostUsedCommands();
+        var alreadyShown = new HashSet<CommandPaletteItem>(mostUsed);
+
+        AddSectionHeader("Más usados");
+        foreach (CommandPaletteItem command in mostUsed)
+        {
+            FilteredCommands.Add(command);
+        }
+
+        AddSectionHeader("Todos");
+        foreach (CommandPaletteItem command in AllCommands)
+        {
+            if (!alreadyShown.Contains(command))
+            {
+                FilteredCommands.Add(command);
+            }
+        }
+    }
+
+    private IReadOnlyList<CommandPaletteItem> GetMostUsedCommands()
+    {
+        return AllCommands
+            .Where(command => command.IsCommand)
+            .OrderByDescending(command => _usageCounts.GetValueOrDefault(command.Command))
+            .ThenBy(command => AllCommands.IndexOf(command))
+            .Take(MaxMostUsedCommands)
+            .ToList();
+    }
+
+    private void AddSectionHeader(string title)
+    {
+        FilteredCommands.Add(new CommandPaletteItem
+        {
+            Command = title,
+            Category = "Sección",
+            IsCommand = false,
+            IsSectionHeader = true,
+            IsSelectable = false
+        });
+    }
+
+    private void AddMessage(string title, string description)
+    {
+        FilteredCommands.Add(new CommandPaletteItem
+        {
+            Command = title,
+            Description = description,
+            Category = "Información",
+            IconGlyph = "\uE946",
+            IconColorHex = "#B4E4FF",
+            IsCommand = false,
+            IsSelectable = false
+        });
+    }
+
+    private void ResetActiveItem()
+    {
+        foreach (CommandPaletteItem item in FilteredCommands)
+        {
+            item.IsActive = false;
+        }
+
+        CommandPaletteItem? first = FilteredCommands.FirstOrDefault(item => item.IsSelectable);
+        if (first is not null)
+        {
+            first.IsActive = true;
         }
     }
 
@@ -266,7 +341,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
     private void AddSymbolToPalette(DocumentSymbol symbol, int indentLevel)
     {
         var indent = new string(' ', indentLevel * 2);
-        var kindLabel = symbol.Kind switch
+        string kindLabel = symbol.Kind switch
         {
             SymbolKind.Function => "ƒ ",
             SymbolKind.Field => "• ",
@@ -299,34 +374,23 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
     {
         AllCommands.Clear();
 
-        // Comandos reales disponibles en Fase 0.
+        // Comandos reales disponibles en Fase 0. Nombre en inglés, descripción
+        // en español y atajos escritos para teclado inglés.
         AllCommands.Add(new CommandPaletteItem
         {
-            Command = "/problema",
-            Description = "Ir al primer diagnóstico del documento",
+            Command = "/revalidate",
+            Description = "Volver a validar el documento con el LSP en memoria",
             Shortcut = "",
             Category = "Comandos (/)",
-            IconGlyph = "\uE783",
-            IconColorHex = "#FFB4AB",
+            IconGlyph = "\uE72C",
+            IconColorHex = "#60CDFF",
             IsActive = true,
             IsCommand = true
         });
 
         AllCommands.Add(new CommandPaletteItem
         {
-            Command = "/reanalizar",
-            Description = "Volver a validar el documento con el LSP en memoria",
-            Shortcut = "",
-            Category = "Comandos (/)",
-            IconGlyph = "\uE72C",
-            IconColorHex = "#60CDFF",
-            IsActive = false,
-            IsCommand = true
-        });
-
-        AllCommands.Add(new CommandPaletteItem
-        {
-            Command = "/abrir",
+            Command = "/open",
             Description = "Abrir carpeta de proyecto o archivo .fproj / .fasm",
             Shortcut = "Ctrl+O",
             Category = "Comandos (/)",
@@ -338,7 +402,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
 
         AllCommands.Add(new CommandPaletteItem
         {
-            Command = "/guardar",
+            Command = "/save",
             Description = "Guardar el archivo fuente actual (.fasm)",
             Shortcut = "Ctrl+S",
             Category = "Comandos (/)",
@@ -362,20 +426,8 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
 
         AllCommands.Add(new CommandPaletteItem
         {
-            Command = "/format al guardar",
-            Description = "Alternar el formateo automático al guardar (Ctrl+S)",
-            Shortcut = "",
-            Category = "Comandos (/)",
-            IconGlyph = "\uE74E",
-            IconColorHex = "#B4E4FF",
-            IsActive = false,
-            IsCommand = true
-        });
-
-        AllCommands.Add(new CommandPaletteItem
-        {
-            Command = "/esquema",
-            Description = "Mostrar outline de símbolos del documento",
+            Command = "/outline",
+            Description = "Mostrar el outline de símbolos del documento",
             Shortcut = "",
             Category = "Comandos (/)",
             IconGlyph = "\uE8A6",
@@ -386,7 +438,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
 
         AllCommands.Add(new CommandPaletteItem
         {
-            Command = "/simbolos",
+            Command = "/symbols",
             Description = "Navegar a símbolo (datos, rutinas, etiquetas) — Ctrl+Shift+O",
             Shortcut = "Ctrl+Shift+O",
             Category = "Comandos (/)",
@@ -398,8 +450,8 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
 
         AllCommands.Add(new CommandPaletteItem
         {
-            Command = "/sucesos",
-            Description = "Ver registro de sucesos (incidentes internos, errores de mapeo, FASM9xxx)",
+            Command = "/events",
+            Description = "Ver el registro de sucesos (incidentes internos, errores de mapeo, FASM9xxx)",
             Shortcut = "",
             Category = "Comandos (/)",
             IconGlyph = "\uE8A6",
@@ -411,9 +463,9 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         AllCommands.Add(new CommandPaletteItem
         {
             Command = "/build",
-            Description = "Compilación real (disponible en Fase 2)",
+            Description = "Compilar el proyecto y generar la imagen .x64",
             Shortcut = "Ctrl+B",
-            Category = "Próximamente (Fase 2)",
+            Category = "Comandos (/)",
             IconGlyph = "\uE756",
             IconColorHex = "#60CDFF",
             IsActive = false,
@@ -427,18 +479,6 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "F5",
             Category = "Próximamente (Fase 2)",
             IconGlyph = "\uE768",
-            IconColorHex = "#81CFFF",
-            IsActive = false,
-            IsCommand = true
-        });
-
-        AllCommands.Add(new CommandPaletteItem
-        {
-            Command = "/disasm",
-            Description = "Desensamblado real (disponible en Fase 2)",
-            Shortcut = "",
-            Category = "Próximamente (Fase 2)",
-            IconGlyph = "\uE8A5",
             IconColorHex = "#81CFFF",
             IsActive = false,
             IsCommand = true

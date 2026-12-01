@@ -2,7 +2,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using FluentASM_IDE.Messages;
-using FluentASM_IDE.Models;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 
@@ -10,8 +9,8 @@ namespace FluentASM_IDE.ViewModels;
 
 /// <summary>
 /// Estado de presentación del dock de estado inferior. Recibe las variaciones
-/// del documento por mensajería y expone los comandos que el shell resuelve
-/// (navegación a diagnósticos y cambio de «Formatear al guardar»).
+/// del documento por mensajería y expone los comandos de navegación a
+/// diagnósticos.
 /// </summary>
 public partial class StatusDockViewModel : UiThreadRecipient,
     IRecipient<CursorPositionChangedMessage>,
@@ -31,7 +30,7 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     public partial string StatusText { get; set; } = "Listo";
 
     [ObservableProperty]
-    public partial string DocumentTitle { get; set; } = IdeDefaults.DocumentFileName;
+    public partial string DocumentTitle { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial string Encoding { get; set; } = "UTF-8";
@@ -58,9 +57,6 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     [NotifyPropertyChangedFor(nameof(CursorPositionFormatted))]
     public partial int CurrentCol { get; set; } = 1;
 
-    [ObservableProperty]
-    public partial bool FormatOnSave { get; set; }
-
     public string CursorPositionFormatted => $"Ln {CurrentLine}, Col {CurrentCol}";
 
     public string DiagnosticErrorSummary => DiagnosticErrorCount == 1
@@ -79,19 +75,6 @@ public partial class StatusDockViewModel : UiThreadRecipient,
         : base(messenger)
     {
         IsActive = true;
-    }
-
-    /// <summary>
-    /// Al alternar «Formatear al guardar» se actualiza el mensaje de estado y
-    /// se avisa a la paleta para que refresque la descripción del comando.
-    /// </summary>
-    partial void OnFormatOnSaveChanged(bool value)
-    {
-        StatusText = value
-            ? "Formatear al guardar: activado."
-            : "Formatear al guardar: desactivado.";
-
-        Messenger.Send(new FormatOnSaveChangedMessage(value));
     }
 
     [RelayCommand]

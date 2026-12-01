@@ -151,6 +151,7 @@ La validación del compilador se realiza compilando y ejecutando directamente ej
 src/
   FluentASM.Core/           → Lexer, parser, validador Tipo 1 / ATM, codificador x64, emisor de imagen plana y LanguageCatalog de solo lectura
   FluentASM.Compiler/       → CLI (fluentasm): lee .fproj y sourcesCode.fasm y genera la salida .x64
+  FluentASM.Build/          → Biblioteca interna (net10.0) con el motor de compilación compartido por FluentASM.Compiler y FluentASM_IDE (Fase 2A); sin release propia
   FluentASM.Lsp/            → Servicio de lenguaje en proceso (ILanguageService): diagnósticos, resaltado, completado, hover, símbolos y acciones rápidas; no depende de WinUI
   FluentASM_IDE.Common/     → Utilidades compartidas de la capa IDE (normalización de texto)
   FluentASM_IDE/            → Banco de trabajo WinUI 3: abre y edita la fuente de un proyecto y ofrece asistencia del lenguaje
@@ -384,6 +385,18 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   3. **Servicios UI y preferencias de aplicación:** Los diálogos modales y selección de carpetas se abstraen tras `IDialogService` e `IFolderPickerService` (delegando en el selector nativo Win32 de `Helpers/NativeMethods.cs`). `ISettingsService` persiste únicamente `LastOpenedFolder` mediante `Microsoft.Windows.Storage.ApplicationData` (`GetDefault()` en MSIX y `GetForUnpackaged(...)` en *unpackaged*, alineado con `Package.appxmanifest`), sin reabrir proyectos automáticamente al iniciar y manteniendo `window-state.json` separado bajo la `Decisión 0011`.
   4. **Encapsulación del Editor:** `Controls/CodeEditorControl` encapsula `RichEditBox`, numeración de líneas, fachada `ICodeEditor`, `EditorUndoHistory`, `AutoPairAssist` e `IntelliSenseOverlay`, sin enlazar el texto completo mediante `TwoWay` string binding en XAML.
   5. **Tema temporal unificado:** `App.xaml` conserva ambos `ThemeDictionaries` (`Light` y `Dark`) apuntando a los valores claros y fija `RequestedTheme="Light"` mientras no se diseñe la paleta oscura, evitando inconsistencias con controles nativos del sistema.
+
+### Decisión 0013 — Motor interno `FluentASM.Build`, experiencia de compilación F2A y fronteras de Fase 2 (2026-11-30)
+
+* **Contexto:** El issue #45 necesita que el CLI y el IDE ejecuten exactamente el mismo pipeline de compilación sin modificar `FluentASM.Core`, y que el IDE presente estados y diagnósticos de forma persistente, legible y sin ocupar código con paneles permanentes. También es necesario separar explícitamente el trabajo de compilación F2A de la ejecución QEMU y del modelo multi-proyecto.
+* **Decisión:**
+  1. **Biblioteca interna compartida:** `src/FluentASM.Build/` (`net10.0`, sin WinUI) contiene `ProjectCompiler` y `CompileResult` públicos y es consumida por `FluentASM.Compiler` y `FluentASM_IDE`. Al igual que `FluentASM_IDE.Common`, es una dependencia interna: no tiene línea `ver(build)`, ZIP ni release propios en los workflows, y se empaqueta dentro de los productos que la referencian. `FluentASM.Core` no se modifica.
+  2. **Reserva de `FluentASM.Projects`:** el modelo independiente de proyectos y espacios de trabajo se reserva para una futura biblioteca `FluentASM.Projects` en Fase 2C. No se crea ni se incorpora a F2A.
+  3. **Estado persistente y diagnósticos sin panel permanente:** `StatusDock` reserva posiciones fijas para `Edition`, `Compilation` y `Execute`; los contadores de `Errores` y `Advertencias` solo son visibles cuando su valor es mayor que `0`. No se usan píldoras ni avisos efímeros ni se añade un panel inferior fijo de problemas.
+  4. **Gutter y navegación causal:** se eliminan los números de línea. Un carril estrecho de ancho estable, con filas e iconos proporcionales a la fuente y a la altura de línea, muestra únicamente el diagnóstico de mayor prioridad (`Error > Warning`). Un buscador flotante ordena los diagnósticos por fase causal (`FASM1xxx` → `FASM2xxx` → `FASM3xxx` → `FASM4xxx` → `FASM5xxx`, después severidad y posición) y desplaza el editor para mantener la línea seleccionada en la zona no cubierta por el buscador.
+  5. **Iconografía compatible con MIT:** se usan exclusivamente `Fluent UI System Icons` y `Segoe Fluent Icons`. `Visual Studio Image Library` queda descartada por sus condiciones de licencia.
+  6. **Fronteras de comandos:** `/disasm` se descarta por ahora. `FormatOnBuild` queda activado por defecto. En Fase 2B, `F5` (`/run`) ejecutará mediante QEMU en una ventana externa con puertos; en Fase 2C se incorporará el modo multi-proyecto con `Ctrl+Tab` y `Ctrl+Shift+Tab`, sin funciones de equipos.
+* **Consecuencias:** El IDE compila el mismo `.x64` que el CLI sin duplicar el pipeline; los diagnósticos permanecen accesibles sin alterar la distribución del editor; y los formatos de workspace, la ejecución y la colaboración no se anticipan dentro de F2A.
 
 ## CI-CD (Integración y Despliegue Continuos)
 

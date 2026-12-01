@@ -11,6 +11,8 @@ using FluentASM_IDE.Common.Services;
 using FluentASM_IDE.Messages;
 using FluentASM_IDE.Models;
 using FluentASM_IDE.Services;
+using CoreDiagnostic = FluentASM.Core.Diagnostics.Diagnostic;
+using CoreDiagnosticSeverity = FluentASM.Core.Diagnostics.DiagnosticSeverity;
 
 namespace FluentASM_IDE.ViewModels;
 
@@ -33,54 +35,16 @@ namespace FluentASM_IDE.ViewModels;
 public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     IRecipient<GoToFirstErrorDiagnosticMessage>,
     IRecipient<GoToFirstWarningDiagnosticMessage>,
-    IRecipient<CommandPaletteOpenedMessage>,
-    IRecipient<CommandPaletteClosedMessage>,
+    IRecipient<PaletteOpenedMessage>,
+    IRecipient<PaletteClosedMessage>,
     IRecipient<ThemeChangedMessage>
 {
-    /// <summary>
-    /// Documento de ejemplo que el editor muestra cuando no hay un proyecto
-    /// abierto.
-    /// </summary>
-    public const string InitialSampleAsm =
-        """
-        miCalculadoraCli
-            .data(dt -> {
-                dt.define<Byte:8>(d -> d.id(numA).value(10))
-                dt.define<Byte:8>(d -> d.id(numB).value(20))
-            })
-            .execute(ex -> {
-                ex.routines(rt -> {
-
-                    rt.define(d -> {
-                        d.id(main)
-                        d.returns(Gpr0)
-                        d.run(() -> {
-                            Gpr1.copy([numA])
-                            Gpr2.copy([numB])
-                            Ipr.flowCall(c -> c.target(sumar).inputs(Gpr1, Gpr2).output(Gpr0))
-                            Ipr.flowStackJump()
-                        })
-                    })
-
-                    rt.define(d -> {
-                        d.id(sumar)
-                        d.returns(Gpr0)
-                        d.run((arg1<Byte:8>, arg2<Byte:8>) -> {
-                            Gpr0.copy(arg1)
-                            Gpr0.add(arg2)
-                            Ipr.flowStackJump()
-                        })
-                    })
-
-                })
-            })
-            .initialize()
-        """;
-
     private readonly QuickFixService _quickFixService;
     private readonly IncidentRecorder _incidentRecorder;
 
     private readonly object documentGate = new();
+    private readonly List<DiagnosticItem> lspDiagnostics = [];
+    private readonly List<DiagnosticItem> buildDiagnostics = [];
     private int documentVersion;
     private int completionVersion;
     private int completionRequestVersion;
@@ -90,7 +54,8 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     private string? indentationUnit;
     private string savedText = string.Empty;
     private bool commandPaletteOpen;
-    private string _documentUri = "file:///" + IdeDefaults.DocumentFileName;
+    private bool documentIsEmpty;
+    private string _documentUri = "file:///";
 
     /// <summary>Desplazamiento vertical del editor, en píxeles.</summary>
     [ObservableProperty]
@@ -197,6 +162,13 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     /// <summary>Se dispara cuando hay que formatear el documento antes de guardarlo.</summary>
     public event Action? FormatForSaveRequested;
 
+    /// <summary>
+    /// Se dispara cuando hay que formatear el documento completo antes de
+    /// compilar. Devuelve <see langword="false"/> si el formateo no se pudo
+    /// aplicar y el build debe cancelarse.
+    /// </summary>
+    public event Func<bool>? FormatForBuildRequested;
+
     /// <summary>Se dispara cuando hay que volver a validar el documento.</summary>
     public event Action? RevalidateRequested;
 
@@ -205,9 +177,6 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
 
     /// <summary>Se dispara cuando el editor debe recuperar el foco.</summary>
     public event Action? FocusRequested;
-
-    /// <summary>Se dispara cuando hay que aplicar una acción rápida en el caret.</summary>
-    public event Action? QuickFixRequested;
 
     /// <summary>Se dispara cuando cambia el tema efectivo de la aplicación.</summary>
     public event Action<bool>? ThemeChanged;
@@ -236,8 +205,6 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
         LspServer = languageService;
         _quickFixService = quickFixService;
         _incidentRecorder = incidentRecorder;
-
-        InitializeDocument();
 
         IsActive = true;
     }
@@ -337,8 +304,18 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
         if (!string.Equals(CurrentText, normalizedText, StringComparison.Ordinal))
         {
             CurrentText = normalizedText;
+
+            // Los rangos del build dejan de ser fiables en cuanto el texto
+            // cambia. El estado de la última compilación se conserva, pero sus
+            // diagnósticos no se arrastran al texto nuevo.
+            if (buildDiagnostics.Count > 0)
+            {
+                buildDiagnostics.Clear();
+                RebuildVisibleDiagnostics();
+            }
         }
 
+        UpdateDocumentEmptyState(normalizedText);
         RefreshDirtyState();
     }
 
@@ -387,23 +364,10 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
         CurrentSourceText = normalizedText;
         savedText = normalizedText;
         CurrentText = normalizedText;
+        UpdateDocumentEmptyState(normalizedText);
         RefreshDirtyState(force: true);
 
         DocumentOpened?.Invoke(normalizedText);
-    }
-
-    /// <summary>
-    /// Muestra el documento de ejemplo en memoria. Solo se usa cuando no hay
-    /// ningún proyecto abierto.
-    /// </summary>
-    public void LoadInitialSample()
-    {
-        string normalized = DocumentText.Normalize(InitialSampleAsm);
-        savedText = normalized;
-        CurrentText = normalized;
-        RefreshDirtyState(force: true);
-
-        DocumentOpened?.Invoke(normalized);
     }
 
     /// <summary>Solicita el formateo del documento o de la selección.</summary>
@@ -411,6 +375,12 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
 
     /// <summary>Solicita el formateo del documento antes de guardarlo.</summary>
     public void RequestFormatForSave() => FormatForSaveRequested?.Invoke();
+
+    /// <summary>
+    /// Solicita el formateo del documento completo antes de compilar. Si no hay
+    /// ningún editor suscrito o el formateo falla, devuelve <see langword="false"/>.
+    /// </summary>
+    public bool RequestFormatForBuild() => FormatForBuildRequested?.Invoke() ?? false;
 
     /// <summary>Solicita una nueva validación del documento.</summary>
     public void RequestRevalidate() => RevalidateRequested?.Invoke();
@@ -420,9 +390,6 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
 
     /// <summary>Solicita que el editor recupere el foco.</summary>
     public void RequestFocus() => FocusRequested?.Invoke();
-
-    /// <summary>Solicita aplicar la acción rápida bajo el caret.</summary>
-    public void RequestQuickFixAtCaret() => QuickFixRequested?.Invoke();
 
     /// <summary>
     /// Pide al <em>shell</em> que ejecute un comando de la paleta (por ejemplo
@@ -434,17 +401,6 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
         ShellCommandRequested?.Invoke(command);
     }
 
-    /// <summary>Navega al primer diagnóstico del documento.</summary>
-    [RelayCommand]
-    public void GoToFirstDiagnostic()
-    {
-        DiagnosticItem? diagnostic = FirstErrorDiagnostic ?? FirstDiagnostic;
-        if (diagnostic is not null)
-        {
-            DiagnosticNavigationRequested?.Invoke(diagnostic);
-        }
-    }
-
     /// <summary>Navega al primer error del documento.</summary>
     [RelayCommand]
     public void GoToFirstErrorDiagnostic()
@@ -452,7 +408,7 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
         DiagnosticItem? diagnostic = FirstErrorDiagnostic;
         if (diagnostic is not null)
         {
-            DiagnosticNavigationRequested?.Invoke(diagnostic);
+            GoToDiagnostic(diagnostic);
         }
     }
 
@@ -463,8 +419,25 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
         DiagnosticItem? diagnostic = FirstWarningDiagnostic;
         if (diagnostic is not null)
         {
-            DiagnosticNavigationRequested?.Invoke(diagnostic);
+            GoToDiagnostic(diagnostic);
         }
+    }
+
+    /// <summary>
+    /// Navega a un diagnóstico concreto. Solo actúa cuando el diagnóstico
+    /// tiene una ubicación utilizable en el documento activo; los de otro
+    /// archivo se muestran sin saltar a una posición incorrecta.
+    /// </summary>
+    public void GoToDiagnostic(DiagnosticItem diagnostic)
+    {
+        ArgumentNullException.ThrowIfNull(diagnostic);
+
+        if (!diagnostic.CanNavigate || !diagnostic.HasLocation)
+        {
+            return;
+        }
+
+        DiagnosticNavigationRequested?.Invoke(diagnostic);
     }
 
     /// <summary>Cierra el overlay de sugerencias e invalida la sesión.</summary>
@@ -532,6 +505,15 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     {
         string normalized = DocumentText.Normalize(sourceCode);
         int version = UpdateDocument(normalized);
+
+        // Un documento vacío no se analiza: el LSP no debe producir un
+        // FASM1101 artificial ni abrir flyouts sobre un editor sin código.
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            CancelPendingAnalysis();
+            UpdateDocumentEmptyState(normalized);
+            return null;
+        }
 
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         CancellationTokenSource? previous;
@@ -666,7 +648,14 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
         CancellationToken cancellationToken = default)
     {
         int previousVersion = Volatile.Read(ref documentVersion);
-        UpdateDocument(DocumentText.Normalize(sourceCode));
+        string normalized = DocumentText.Normalize(sourceCode);
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            InvalidateCompletions();
+            return;
+        }
+
+        UpdateDocument(normalized);
         int currentVersion = Volatile.Read(ref documentVersion);
         int requestVersion = BeginCompletionRequest();
 
@@ -723,14 +712,13 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
         Volatile.Read(ref completionVersion) == Volatile.Read(ref documentVersion) &&
         completionCaret == caret;
 
-    /// <summary>Diagnóstico más severo disponible, si lo hay.</summary>
-    public DiagnosticItem? FirstDiagnostic => Diagnostics.Count > 0 ? Diagnostics[0] : null;
+    /// <summary>Primer error navegable del documento, si lo hay.</summary>
+    public DiagnosticItem? FirstErrorDiagnostic =>
+        Diagnostics.FirstOrDefault(diagnostic => diagnostic.IsError && diagnostic.CanNavigate);
 
-    /// <summary>Primer error del documento, si lo hay.</summary>
-    public DiagnosticItem? FirstErrorDiagnostic => Diagnostics.FirstOrDefault(diagnostic => diagnostic.IsError);
-
-    /// <summary>Primera advertencia del documento, si la hay.</summary>
-    public DiagnosticItem? FirstWarningDiagnostic => Diagnostics.FirstOrDefault(diagnostic => diagnostic.IsWarning);
+    /// <summary>Primera advertencia navegable del documento, si la hay.</summary>
+    public DiagnosticItem? FirstWarningDiagnostic =>
+        Diagnostics.FirstOrDefault(diagnostic => diagnostic.IsWarning && diagnostic.CanNavigate);
 
     void IRecipient<GoToFirstErrorDiagnosticMessage>.Receive(GoToFirstErrorDiagnosticMessage _)
         => RunOnUiThread(GoToFirstErrorDiagnostic);
@@ -738,45 +726,21 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     void IRecipient<GoToFirstWarningDiagnosticMessage>.Receive(GoToFirstWarningDiagnosticMessage _)
         => RunOnUiThread(GoToFirstWarningDiagnostic);
 
-    void IRecipient<CommandPaletteOpenedMessage>.Receive(CommandPaletteOpenedMessage _)
+    void IRecipient<PaletteOpenedMessage>.Receive(PaletteOpenedMessage _)
         => RunOnUiThread(() =>
         {
             commandPaletteOpen = true;
             InvalidateCompletions();
         });
 
-    void IRecipient<CommandPaletteClosedMessage>.Receive(CommandPaletteClosedMessage _)
+    void IRecipient<PaletteClosedMessage>.Receive(PaletteClosedMessage _)
         => RunOnUiThread(() => commandPaletteOpen = false);
 
     void IRecipient<ThemeChangedMessage>.Receive(ThemeChangedMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
         RunOnUiThread(() => UpdateTheme(message.IsDark));
-    }
-
-    /// <summary>
-    /// Inicializa el documento en memoria con el ejemplo y lo abre en el LSP.
-    /// </summary>
-    private void InitializeDocument()
-    {
-        string normalized = DocumentText.Normalize(InitialSampleAsm);
-        lock (documentGate)
-        {
-            documentText = normalized;
-            documentVersion = 1;
-            DocumentUri = "file:///" + IdeDefaults.DocumentFileName;
-            if (LspServer is FluentLanguageServer languageServer)
-            {
-                languageServer.DocumentFilePath = null;
-            }
-
-            indentationUnit = null;
-            LspServer.OpenDocument(DocumentUri, normalized, documentVersion);
-        }
-
-        savedText = normalized;
-        CurrentText = normalized;
-    }
+    }    
 
     /// <summary>
     /// Actualiza el documento solo si el texto cambió y devuelve la versión
@@ -798,55 +762,304 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
         }
     }
 
-    private void ApplyDiagnostics(IReadOnlyList<LspDiagnostic> diagnostics)
+    /// <summary>
+    /// Mantiene el estado «documento vacío» y limpia todo lo que dependa de un
+    /// análisis vigente cuando el editor se queda sin contenido.
+    /// </summary>
+    private void UpdateDocumentEmptyState(string normalizedText)
     {
-        int errors = 0;
-        int warnings = 0;
-
-        Diagnostics.Clear();
-        foreach (LspDiagnostic diagnostic in diagnostics)
+        bool isEmpty = string.IsNullOrWhiteSpace(normalizedText);
+        if (isEmpty == documentIsEmpty)
         {
-            var start = diagnostic.Range.Start;
-            var end = diagnostic.Range.End;
-            bool isError = diagnostic.Severity is DiagnosticSeverity.Error;
-
-            if (isError)
-            {
-                errors++;
-            }
-            else if (diagnostic.Severity is DiagnosticSeverity.Warning)
-            {
-                warnings++;
-            }
-
-            Diagnostics.Add(new DiagnosticItem
-            {
-                Code = string.IsNullOrWhiteSpace(diagnostic.Code) ? "LSP" : diagnostic.Code,
-                Severity = diagnostic.Severity switch
-                {
-                    DiagnosticSeverity.Error => "Error",
-                    DiagnosticSeverity.Warning => "Advertencia",
-                    DiagnosticSeverity.Information => "Información",
-                    _ => "Sugerencia"
-                },
-                Message = diagnostic.Message,
-                Line = start.Line + 1,
-                Column = start.Character + 1,
-                EndLine = end.Line + 1,
-                EndColumn = end.Character + 1,
-                IsError = isError,
-                IsWarning = diagnostic.Severity is DiagnosticSeverity.Warning
-            });
+            return;
         }
 
-        DiagnosticErrorCount = errors;
-        DiagnosticWarningCount = warnings;
-        Messenger.Send(new DiagnosticsSummaryChangedMessage(errors, warnings));
-        DiagnosticsChanged?.Invoke();
+        documentIsEmpty = isEmpty;
+        if (!isEmpty)
+        {
+            return;
+        }
+
+        CancelPendingAnalysis();
+        lspDiagnostics.Clear();
+        buildDiagnostics.Clear();
+        QuickFixActions.Clear();
+        InvalidateCompletions();
+        RebuildVisibleDiagnostics();
+    }
+
+    /// <summary>Cancela el análisis en curso, si lo hay.</summary>
+    private void CancelPendingAnalysis()
+    {
+        CancellationTokenSource? cts;
+        lock (documentGate)
+        {
+            cts = analysisCts;
+            analysisCts = null;
+        }
+
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private void ApplyDiagnostics(IReadOnlyList<LspDiagnostic> diagnostics)
+    {
+        lspDiagnostics.Clear();
+        foreach (LspDiagnostic diagnostic in diagnostics)
+        {
+            lspDiagnostics.Add(CreateLspDiagnostic(diagnostic));
+        }
+
+        RebuildVisibleDiagnostics();
 
         // Calcular acciones rápidas para el primer diagnóstico que las tenga.
         UpdateQuickFixActions();
     }
+
+    /// <summary>
+    /// Sustituye los diagnósticos del último build aplicable y reconstruye la
+    /// colección visible sin tocar los diagnósticos del LSP.
+    /// </summary>
+    /// <param name="diagnostics">Diagnósticos del <c>.fproj</c> y del compilador.</param>
+    /// <param name="snapshots">Texto compilado por ruta absoluta de origen.</param>
+    public void ApplyBuildDiagnostics(
+        IReadOnlyList<CoreDiagnostic> diagnostics,
+        IReadOnlyDictionary<string, string> snapshots)
+    {
+        ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(snapshots);
+
+        buildDiagnostics.Clear();
+        var lineStarts = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (CoreDiagnostic diagnostic in diagnostics)
+        {
+            buildDiagnostics.Add(CreateBuildDiagnostic(diagnostic, snapshots, lineStarts));
+        }
+
+        RebuildVisibleDiagnostics();
+    }
+
+    /// <summary>Descarta los diagnósticos del build anterior.</summary>
+    public void ClearBuildDiagnostics()
+    {
+        if (buildDiagnostics.Count == 0)
+        {
+            return;
+        }
+
+        buildDiagnostics.Clear();
+        RebuildVisibleDiagnostics();
+    }
+
+    private DiagnosticItem CreateLspDiagnostic(LspDiagnostic diagnostic)
+    {
+        Position start = diagnostic.Range.Start;
+        Position end = diagnostic.Range.End;
+        return new DiagnosticItem
+        {
+            Code = string.IsNullOrWhiteSpace(diagnostic.Code) ? "LSP" : diagnostic.Code,
+            Severity = diagnostic.Severity switch
+            {
+                DiagnosticSeverity.Error => "Error",
+                DiagnosticSeverity.Warning => "Advertencia",
+                DiagnosticSeverity.Information => "Información",
+                _ => "Sugerencia"
+            },
+            Message = diagnostic.Message,
+            Line = start.Line + 1,
+            Column = start.Character + 1,
+            EndLine = end.Line + 1,
+            EndColumn = end.Character + 1,
+            IsError = diagnostic.Severity is DiagnosticSeverity.Error,
+            IsWarning = diagnostic.Severity is DiagnosticSeverity.Warning,
+            Origin = DiagnosticOrigin.LanguageService,
+            SourceFilePath = SourceFilePath,
+            HasLocation = true,
+            CanNavigate = true
+        };
+    }
+
+    private DiagnosticItem CreateBuildDiagnostic(
+        CoreDiagnostic diagnostic,
+        IReadOnlyDictionary<string, string> snapshots,
+        Dictionary<string, int[]> lineStarts)
+    {
+        string? filePath = diagnostic.Location?.FilePath;
+        bool hasLocation = diagnostic.Location is not null;
+        int line = diagnostic.Location?.Line ?? 0;
+        int column = diagnostic.Location?.Column ?? 0;
+        int endLine = line;
+        int endColumn = hasLocation ? column + 1 : 0;
+
+        if (hasLocation
+            && diagnostic.Span is { } span
+            && !string.IsNullOrWhiteSpace(filePath)
+            && snapshots.TryGetValue(filePath, out string? snapshot))
+        {
+            int[] starts = GetLineStarts(filePath, snapshot, lineStarts);
+            (endLine, endColumn) = GetLineColumn(starts, snapshot.Length, span.End);
+            if (endLine == line && endColumn <= column)
+            {
+                endColumn = column + 1;
+            }
+        }
+
+        bool isError = diagnostic.Severity is CoreDiagnosticSeverity.Error;
+        bool isWarning = diagnostic.Severity is CoreDiagnosticSeverity.Warning;
+        bool canNavigate = hasLocation
+            && !string.IsNullOrWhiteSpace(filePath)
+            && IsActiveDocument(filePath);
+
+        return new DiagnosticItem
+        {
+            Code = diagnostic.Id,
+            Severity = diagnostic.Severity switch
+            {
+                CoreDiagnosticSeverity.Error => "Error",
+                CoreDiagnosticSeverity.Warning => "Advertencia",
+                _ => "Información"
+            },
+            Message = diagnostic.Message,
+            Line = line,
+            Column = column,
+            EndLine = endLine,
+            EndColumn = endColumn,
+            IsError = isError,
+            IsWarning = isWarning,
+            Origin = DiagnosticOrigin.Build,
+            SourceFilePath = filePath,
+            HasLocation = hasLocation,
+            CanNavigate = canNavigate
+        };
+    }
+
+    private bool IsActiveDocument(string filePath)
+    {
+        if (string.IsNullOrEmpty(SourceFilePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            return string.Equals(
+                Path.GetFullPath(filePath),
+                SourceFilePath,
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException
+            or NotSupportedException
+            or IOException
+            or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static int[] GetLineStarts(
+        string filePath,
+        string text,
+        Dictionary<string, int[]> cache)
+    {
+        if (cache.TryGetValue(filePath, out int[]? cached))
+        {
+            return cached;
+        }
+
+        var starts = new List<int> { 0 };
+        for (int index = 0; index < text.Length; index++)
+        {
+            if (text[index] == '\n')
+            {
+                starts.Add(index + 1);
+            }
+        }
+
+        int[] result = [.. starts];
+        cache[filePath] = result;
+        return result;
+    }
+
+    private static (int Line, int Column) GetLineColumn(int[] lineStarts, int textLength, int offset)
+    {
+        int clamped = Math.Clamp(offset, 0, textLength);
+        int index = Array.BinarySearch(lineStarts, clamped);
+        if (index < 0)
+        {
+            index = ~index - 1;
+        }
+
+        if (index < 0)
+        {
+            index = 0;
+        }
+
+        return (index + 1, clamped - lineStarts[index] + 1);
+    }
+
+    private void RebuildVisibleDiagnostics()
+    {
+        Diagnostics.Clear();
+        var seen = new Dictionary<string, DiagnosticItem>(StringComparer.Ordinal);
+
+        foreach (DiagnosticItem diagnostic in lspDiagnostics)
+        {
+            diagnostic.Origin = DiagnosticOrigin.LanguageService;
+            if (seen.TryAdd(GetDiagnosticKey(diagnostic), diagnostic))
+            {
+                Diagnostics.Add(diagnostic);
+            }
+        }
+
+        foreach (DiagnosticItem diagnostic in buildDiagnostics)
+        {
+            diagnostic.Origin = DiagnosticOrigin.Build;
+            string key = GetDiagnosticKey(diagnostic);
+            if (seen.TryAdd(key, diagnostic))
+            {
+                Diagnostics.Add(diagnostic);
+                continue;
+            }
+
+            // Si el mismo diagnóstico ya lo reportó el LSP se conserva la
+            // entrada del LSP (puede tener quick-fix) y solo se anota que
+            // también lo confirmó el build.
+            if (seen[key].Origin is DiagnosticOrigin.LanguageService)
+            {
+                seen[key].Origin = DiagnosticOrigin.Both;
+            }
+        }
+
+        int errors = Diagnostics.Count(diagnostic => diagnostic.IsError);
+        int warnings = Diagnostics.Count(diagnostic => diagnostic.IsWarning);
+        DiagnosticErrorCount = errors;
+        DiagnosticWarningCount = warnings;
+        Messenger.Send(new DiagnosticsSummaryChangedMessage(errors, warnings));
+        DiagnosticsChanged?.Invoke();
+    }
+
+    private static string GetDiagnosticKey(DiagnosticItem diagnostic) =>
+        string.Join(
+            '|',
+            (diagnostic.SourceFilePath ?? string.Empty).ToUpperInvariant(),
+            diagnostic.Code,
+            diagnostic.Severity,
+            diagnostic.Message,
+            diagnostic.Line,
+            diagnostic.Column,
+            diagnostic.EndLine,
+            diagnostic.EndColumn);
 
     private void UpdateQuickFixActions()
     {

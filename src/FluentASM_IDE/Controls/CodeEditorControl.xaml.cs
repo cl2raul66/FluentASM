@@ -150,10 +150,10 @@ public sealed partial class CodeEditorControl : UserControl
             previous.AnalysisRequested -= ScheduleAnalysis;
             previous.FormatRequested -= OnFormatRequested;
             previous.FormatForSaveRequested -= FormatDocumentForSave;
+            previous.FormatForBuildRequested -= FormatDocumentForBuild;
             previous.RevalidateRequested -= OnRevalidationRequested;
             previous.OutlineRequested -= OnOutlineRequested;
             previous.FocusRequested -= FocusEditor;
-            previous.QuickFixRequested -= ApplyQuickFixAtCaret;
             previous.ThemeChanged -= OnThemeChanged;
         }
 
@@ -173,10 +173,10 @@ public sealed partial class CodeEditorControl : UserControl
         current.AnalysisRequested += ScheduleAnalysis;
         current.FormatRequested += OnFormatRequested;
         current.FormatForSaveRequested += FormatDocumentForSave;
+        current.FormatForBuildRequested += FormatDocumentForBuild;
         current.RevalidateRequested += OnRevalidationRequested;
         current.OutlineRequested += OnOutlineRequested;
         current.FocusRequested += FocusEditor;
-        current.QuickFixRequested += ApplyQuickFixAtCaret;
         current.ThemeChanged += OnThemeChanged;
 
         _diagnosticAdorner = new DiagnosticAdorner(EditorBox, current);
@@ -283,6 +283,12 @@ public sealed partial class CodeEditorControl : UserControl
             PositionCaretAtInitialLine();
         }
 
+        if (string.IsNullOrWhiteSpace(sourceText))
+        {
+            HandleEmptyDocument();
+            return;
+        }
+
         RunAnalysisAsync();
     }
 
@@ -320,6 +326,11 @@ public sealed partial class CodeEditorControl : UserControl
         UpdateLineCountFromDocument();
         UpdateCursorCoordinates();
         Editor.UpdateCurrentText(normalized);
+
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            HandleEmptyDocument();
+        }
     }
 
     private void ConfigureEditorParagraphFormat()
@@ -405,6 +416,11 @@ public sealed partial class CodeEditorControl : UserControl
         // cambios sin guardar y del guardado, incluso durante cambios propios.
         Editor.UpdateCurrentText(normalized);
 
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            HandleEmptyDocument();
+        }
+
         if (_isHighlighting || _applyingUndo || _applyingAssist)
         {
             return;
@@ -466,7 +482,14 @@ public sealed partial class CodeEditorControl : UserControl
         Editor.UpdateCurrentText(normalized);
 
         // Un único debounce para diagnósticos y resaltado.
-        ScheduleAnalysis();
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            _analysisDebounceTimer.Stop();
+        }
+        else
+        {
+            ScheduleAnalysis();
+        }
         if (_applyingCompletion)
         {
             return;
@@ -759,18 +782,11 @@ public sealed partial class CodeEditorControl : UserControl
             return;
         }
 
-        // Atajos globales del shell (Ctrl+P, Ctrl+O y Ctrl+S): se reenvían al
+        // Atajos globales del shell (Ctrl+O y Ctrl+S): se reenvían al
         // shell en vez de consumirse aquí, para que el shell siga siendo su
         // único dueño. Ctrl+Shift+O queda libre para el outline.
         if (isCtrl && !isAlt)
         {
-            if (e.Key == VirtualKey.P)
-            {
-                e.Handled = true;
-                Editor.RequestShellCommand(ShellCommands.TogglePalette);
-                return;
-            }
-
             if (e.Key == VirtualKey.O && !isShift)
             {
                 e.Handled = true;
@@ -802,6 +818,18 @@ public sealed partial class CodeEditorControl : UserControl
     #endregion
 
     #region LSP Synchronization
+
+    /// <summary>
+    /// Detiene el análisis y el completado cuando el documento queda vacío y
+    /// cierra cualquier flyout de diagnóstico que siguiera abierto.
+    /// </summary>
+    private void HandleEmptyDocument()
+    {
+        _analysisDebounceTimer.Stop();
+        CancelPendingCompletionRequest();
+        Editor.CloseIntelliSense();
+        _diagnosticAdorner?.Dismiss();
+    }
 
     private void ScheduleAnalysis()
     {
@@ -883,13 +911,20 @@ public sealed partial class CodeEditorControl : UserControl
         // solicitud.
         _completionDebounceTimer.Stop();
         CancelPendingCompletionRequest();
+
+        EditorBox.Document.GetText(TextGetOptions.None, out string editorText);
+        editorText ??= string.Empty;
+        if (string.IsNullOrWhiteSpace(editorText))
+        {
+            Editor.CloseIntelliSense();
+            return;
+        }
+
         var cts = new CancellationTokenSource();
         CancellationToken requestToken = cts.Token;
         _completionCts = cts;
 
         UpdateCursorCoordinates();
-        EditorBox.Document.GetText(TextGetOptions.None, out string editorText);
-        editorText ??= string.Empty;
         string requestedText = DocumentText.Normalize(editorText);
         int requestedOffset = GetNormalizedCaretOffset(editorText, requestedText);
         var (line, character) = DocumentText.ToLineCharacter(requestedText, requestedOffset);
@@ -975,6 +1010,12 @@ public sealed partial class CodeEditorControl : UserControl
 
         EditorBox.Document.GetText(TextGetOptions.None, out string editorText);
 
+        if (string.IsNullOrWhiteSpace(editorText))
+        {
+            HandleEmptyDocument();
+            return;
+        }
+
         DocumentAnalysisResult? result;
         try
         {
@@ -1026,11 +1067,6 @@ public sealed partial class CodeEditorControl : UserControl
     private void FocusEditor()
     {
         EditorBox.Focus(FocusState.Programmatic);
-    }
-
-    private void ApplyQuickFixAtCaret()
-    {
-        _keyboardHandler?.ApplyQuickFixAtCaret();
     }
 
     #endregion
@@ -1131,6 +1167,48 @@ public sealed partial class CodeEditorControl : UserControl
                 ? "Formateo al guardar aplicado antes de guardar."
                 : "Formateo al guardar no se pudo aplicar; se guardó el documento sin cambios.",
             "CodeEditorControl.FormatOnSave");
+    }
+
+    /// <summary>
+    /// Formatea el documento completo antes de compilar. A diferencia del
+    /// formateo al guardar, un fallo cancela el build en lugar de continuar con
+    /// un texto sin formatear.
+    /// </summary>
+    private bool FormatDocumentForBuild()
+    {
+        if (_formatting || _formatHandler is null)
+        {
+            Editor.SetStatusText("El formateo no está disponible en esta sesión.");
+            return false;
+        }
+
+        EditorBox.Document.GetText(TextGetOptions.None, out string editorText);
+        string normalized = DocumentText.Normalize(editorText);
+
+        FormatResult? result;
+        try
+        {
+            result = _formatHandler.FormatDocument(normalized);
+        }
+        catch (Exception ex)
+        {
+            Editor.RecordException(ex, "CodeEditorControl.FormatDocumentForBuild");
+            Editor.SetStatusText("No se pudo formatear: el motor devolvió un error.");
+            return false;
+        }
+
+        if (result is null)
+        {
+            Editor.SetStatusText("El formateo no está disponible en esta sesión.");
+            return false;
+        }
+
+        if (result.Edits.Count == 0)
+        {
+            return true;
+        }
+
+        return ApplyFormattingResult(result, "documento", recordUndoStep: true);
     }
 
     /// <summary>
@@ -1251,6 +1329,11 @@ public sealed partial class CodeEditorControl : UserControl
 
     private void NavigateToDiagnostic(DiagnosticItem diagnostic)
     {
+        if (!diagnostic.CanNavigate || !diagnostic.HasLocation)
+        {
+            return;
+        }
+
         EditorBox.Document.GetText(TextGetOptions.None, out string text);
         if (string.IsNullOrEmpty(text))
         {
