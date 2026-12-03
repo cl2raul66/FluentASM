@@ -1,0 +1,8 @@
+// Proyecto de ejemplo integral para probar FluentASM en QEMU desde el IDE.
+// El nombre debe coincidir con este archivo y con la raíz de sourcesCode.fasm.
+
+name = fSample
+architecture = x64
+entryPoint = main
+source = sourcesCode.fasm
+output = fSample.x64
