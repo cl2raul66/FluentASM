@@ -1,8 +1,13 @@
 # FluentASM
 
-Un lenguaje ensamblador moderno, práctico, seguro y eficiente con **sintaxis fluida (*type-state*) y bloques**.
+Ensamblador moderno, práctico y seguro con **sintaxis fluida (*type-state*)** y bloques. Traduce instrucciones legibles directamente a **código máquina nativo**: sin máquina virtual ni *runtime*.
 
-FluentASM traduce instrucciones escritas con claridad y estructura guiada directamente a **código máquina nativo**, generando binarios ejecutables sin máquina virtual ni *runtime*.
+> [!WARNING]
+> FluentASM está en desarrollo activo y **no es estable**. La sintaxis, los formatos de proyecto, el CLI y el IDE pueden cambiar sin compatibilidad. No lo uses en producción ni como base de sistemas críticos. Se ofrece «tal cual», sin garantías; el uso es responsabilidad de quien lo usa, no de los mantenedores del repositorio. Consulta la licencia MIT para el detalle legal.
+
+## Ejemplo mínimo
+
+Este programa, disponible en `src/miCalculadoraCli/`, suma `10 + 20` y devuelve `30` en `Gpr0`:
 
 ```fasm
 // Proyecto: src/miCalculadoraCli/miCalculadoraCli.fproj
@@ -42,34 +47,73 @@ miCalculadoraCli
     .initialize()
 ```
 
-## ¿Qué es FluentASM?
+## Probarlo
 
-- **Fluido y guiado (*type-state*) + bloques:** La estructura del programa fluye por secciones (`Proyecto` → `.data(...)` → `.execute(...)` → `.initialize()`) y dentro de las rutinas usa bloques `{}` legibles, con una sola acción por línea y un argumento por llamada fluida.
-- **Un único modelo físico de tamaños:** Sin tipos abstractos (`int`, `float`, `string`, `struct`, etc). Todo se expresa en **`Bit:N`** y **`Byte:N`** (y sus múltiplos binarios `Kilo`, `Mega`, `Giga`, `Tera`, etc).
-- **Sin datos duros en el flujo de ejecución:** Las instrucciones describen rutas y transformaciones. Para inicializar en estado limpio se usa **`defaultValue`**; los valores concretos viven en `.data(...)` o en recursos externos.
-- **Seguridad Tipo 1 y eficiencia:** Sin cajas negras ni código oculto en ejecución. El compilador valida anchos, vistas, banderas y contratos de llamada antes de emitir bytes.
-- **Enfoque *bare metal* por fases:** Diseñado libre de las restricciones de sistemas operativos existentes. La **Fase 1** apunta a **x64 *bare metal*** (imagen plana ejecutable en arrancador o emulador QEMU), dejando la base lista para incorporar futuras arquitecturas (ARM, RISC-V) y extraer un estándar multi-CPU desde implementaciones reales.
-- **Proyectos simples al inicio, ecosistema binario a futuro:** En Fase 1 los archivos `.fproj` y `.fworkspace` usan texto simple legible; la transición a formatos binarios propios, herramientas dedicadas y entorno integrado se aborda en fases posteriores.
+### Requisitos
 
-## Estado del proyecto
+| Herramienta | Para qué |
+|---|---|
+| [.NET SDK 10](https://dotnet.microsoft.com/download) o superior | Compilar el compilador y el IDE |
+| [QEMU](https://www.qemu.org/download/) | Ejecutar imágenes x64 *bare metal* |
+| NASM 2.16+ *(opcional)* | Contrastar los bytes generados por el codificador |
 
-**Fase 1 en marcha — M0 completado.**
-La solución .NET (`FluentASM.Core`, `FluentASM.Compiler`) ya lee y valida el `.fproj` en texto simple y el CLI `fluentasm` resuelve nombre, arquitectura, punto de entrada y fuentes. Siguen M1 (léxico y parser), M2 (validador Tipo 1), M3 (codificador x64 e imagen plana) y M4 (ejecución real en QEMU).
+### 1. Compilar la solución
+
+```powershell
+dotnet build src/FluentASM.slnx -c Release
+```
+
+### 2. Ejecutar el ejemplo en memoria
+
+```powershell
+dotnet run --project src/FluentASM.Compiler -c Release -- run src/miCalculadoraCli/miCalculadoraCli.fproj
+```
+
+La salida debe incluir:
+
+```text
+Gpr0 (RAX) = 30 (0x000000000000001E)
+```
+
+### 3. Generar la imagen `.x64`
+
+```powershell
+dotnet run --project src/FluentASM.Compiler -c Release -- build src/miCalculadoraCli/miCalculadoraCli.fproj
+```
+
+La imagen queda en `src/miCalculadoraCli/miCalculadoraCli.x64`.
+
+### 4. Ver salida real en QEMU
+
+`src/fSample/` es el proyecto pensado para QEMU: imprime por COM1 y ejercita datos, rutinas, bucle, aritmética, pila y puerto serie.
+
+```powershell
+dotnet run --project src/FluentASM.Compiler -c Release -- boot-image src/fSample/fSample.fproj
+qemu-system-x86_64 -drive format=raw,file=src/fSample/fSample.img,if=ide -serial mon:stdio -display none -no-reboot
+```
+
+Salida esperada:
+
+```text
+FluentASM bare metal en QEMU
+10 + 20 = 30
+```
+
+Para salir de QEMU pulsa `Ctrl+A` y luego `x`. Si `qemu-system-x86_64` no está en el `PATH`, usa la ruta completa del ejecutable, por ejemplo `"C:\Program Files\qemu\qemu-system-x86_64.exe"`. También puedes abrir `src/fSample/fSample.fproj` en el IDE y pulsar `F5`.
+
+## Qué lo hace diferente
+
+- **Sintaxis fluida y legible:** estructura *type-state* (`Proyecto` → `.data(...)` → `.execute(...)` → `.initialize()`) y bloques `{}` con una acción por línea.
+- **Un único modelo físico:** todo se mide en `Bit:N` y `Byte:N`; no hay tipos abstractos como `int`, `float`, `string` o `struct`.
+- **Sin código oculto:** sin máquina virtual ni *runtime*. El compilador valida anchos, banderas y contratos antes de emitir los bytes.
+- **Bare metal x64:** genera imágenes planas ejecutables en QEMU, con la base preparada para incorporar más arquitecturas.
 
 ## Documentación
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) — Principios, flujo de trabajo, decisiones de diseño, roadmap y estándares del proyecto.
-- [FLUENT_SYNTAX.md](FLUENT_SYNTAX.md) — Referencia de sintaxis común, modelo `Bit`/`Byte`, estructura fluida y contratos.
-- [FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md) — Registros, direccionamiento y catálogo mínimo viable x64 *bare metal* (Fase 1).
-
-*(Las carpetas `Proposal00/` y `Proposal01/` se conservan únicamente como archivo histórico de diseño).*
-
-## Estructura del repositorio
-
-- `src/` → Código fuente del compilador y herramientas (`FluentASM.Core`, `FluentASM.Compiler`, `FluentASM.Sample`, etc.) y la solución `src/FluentASM.slnx`.
-- `src/fSample/` → Proyecto único de validación manual: imprime por COM1 y se ejecuta en QEMU con `F5` / `/run`.
-- `rsc/` → Recursos de prueba y ejemplos (se añaden conforme se necesiten).
-- `.github/` → Plantillas de issues, Pull Requests y flujos de CI/CD.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — requisitos, flujo de contribución, estructura del repositorio, versionado, roadmap y decisiones de diseño.
+- [FLUENT_SYNTAX.md](FLUENT_SYNTAX.md) — sintaxis común, modelo `Bit` / `Byte` y contratos de llamada.
+- [FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md) — registros, direccionamiento y catálogo de instrucciones x64.
+- [src/fSample/README.md](src/fSample/README.md) — ejemplo integral para validar QEMU desde el IDE.
 
 ## Licencia
 
