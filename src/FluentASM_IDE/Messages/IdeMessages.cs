@@ -28,6 +28,11 @@ public sealed record DocumentUriChangedMessage(string DocumentUri);
 public sealed record BuildStateChangedMessage(BuildState State);
 
 /// <summary>
+/// Estado del intento de ejecución para el dock de estado.
+/// </summary>
+public sealed record ExecutionStateChangedMessage(ExecutionState State);
+
+/// <summary>
 /// Tema efectivo de la aplicación, para que los componentes independientes
 /// refresquen sus pinceles y recursos derivados.
 /// </summary>

@@ -12,10 +12,16 @@ namespace FluentASM_IDE.Models;
 /// <param name="Diagnostics">Diagnósticos del <c>.fproj</c> y del compilador.</param>
 /// <param name="SourceSnapshots">Texto compilado por ruta absoluta de origen.</param>
 /// <param name="ErrorMessage">Fallo de E/S o de escritura, sin código <c>FASM</c> inventado.</param>
+/// <param name="ImageBytes">
+/// Bytes exactos de la imagen plana cuando la compilación fue correcta; se
+/// conservan para empaquetar la <c>.img</c> sin releer una <c>.x64</c> que pudo
+/// cambiar en disco.
+/// </param>
 public sealed record IdeBuildResult(
     BuildOutcome Outcome,
     string ProjectName,
     string? OutputPath,
     IReadOnlyList<Diagnostic> Diagnostics,
     IReadOnlyDictionary<string, string> SourceSnapshots,
-    string? ErrorMessage);
+    string? ErrorMessage,
+    byte[]? ImageBytes = null);

@@ -133,7 +133,8 @@ public sealed class BuildService : IBuildService
             outputPath,
             diagnostics,
             snapshots,
-            ErrorMessage: null);
+            ErrorMessage: null,
+            ImageBytes: image.Image);
     }
 
     private static void TryDelete(string path)

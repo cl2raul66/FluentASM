@@ -475,9 +475,9 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         AllCommands.Add(new CommandPaletteItem
         {
             Command = "/run",
-            Description = "Ejecución real (disponible en Fase 2)",
+            Description = "Compilar el proyecto y arrancarlo en QEMU",
             Shortcut = "F5",
-            Category = "Próximamente (Fase 2)",
+            Category = "Comandos (/)",
             Icon = FluentIconKind.Play,
             IconColorHex = "#81CFFF",
             IsActive = false,
