@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using FluentASM.Lsp.Protocol;
 using FluentASM_IDE.Common.Services;
 using FluentASM_IDE.Editing;
@@ -15,6 +16,8 @@ using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI.Core;
+using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
+using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
 
 namespace FluentASM_IDE.Controls;
 
@@ -40,17 +43,41 @@ namespace FluentASM_IDE.Controls;
 public sealed partial class CodeEditorControl : UserControl
 {
     /// <summary>
-    /// Altura real de una línea del editor, en DIP. Equivale al interlineado
-    /// exacto de 16,5 pt aplicado al <see cref="RichEditBox"/> (16,5 pt × 4/3)
-    /// y al <c>LineHeight="22"</c> del margen de números de línea.
+    /// Proporción entre el tamaño de la fuente y la altura real de una línea.
+    /// Con la tipografía base (16 DIP) equivale al interlineado exacto de
+    /// 16,5 pt (22 DIP).
     /// </summary>
-    private const double EditorLineHeight = 22.0;
+    private const double LineHeightRatio = 1.375;
+
+    /// <summary>Proporción entre la altura de línea y el ancho del gutter.</summary>
+    private const double GutterWidthRatio = 1.05;
+
+    /// <summary>Proporción entre el tamaño de la fuente y el tamaño del icono.</summary>
+    private const double GutterIconRatio = 0.875;
+
+    /// <summary>Color del icono de error del gutter en el tema oscuro.</summary>
+    private const string ErrorColorHexDark = "#FFB4AB";
+
+    /// <summary>Color del icono de error del gutter en el tema claro.</summary>
+    private const string ErrorColorHexLight = "#BA1A1A";
+
+    /// <summary>Color del icono de advertencia del gutter en el tema oscuro.</summary>
+    private const string WarningColorHexDark = "#FFD4BE";
+
+    /// <summary>Color del icono de advertencia del gutter en el tema claro.</summary>
+    private const string WarningColorHexLight = "#A85300";
 
     /// <summary>
-    /// Padding superior real del <see cref="RichEditBox"/> y del margen de
-    /// números de línea, en DIP.
+    /// Padding superior real del <see cref="RichEditBox"/> y del gutter de
+    /// diagnósticos, en DIP.
     /// </summary>
     private const double EditorTopPadding = 8.0;
+
+    /// <summary>
+    /// Padding inferior real del <see cref="RichEditBox"/> y del gutter de
+    /// diagnósticos, en DIP.
+    /// </summary>
+    private const double EditorBottomPadding = 24.0;
 
     public static readonly DependencyProperty ViewModelProperty =
         DependencyProperty.Register(nameof(ViewModel), typeof(EditorViewModel), typeof(CodeEditorControl),
@@ -67,6 +94,11 @@ public sealed partial class CodeEditorControl : UserControl
     private readonly EditorUndoHistory _undoHistory = new();
     private readonly DispatcherTimer _analysisDebounceTimer = new();
     private readonly DispatcherTimer _completionDebounceTimer = new();
+    private readonly ObservableCollection<DiagnosticGutterItem> _gutterRows = [];
+    private readonly Dictionary<DiagnosticGutterItem, DiagnosticItem> _gutterDiagnostics = [];
+
+    /// <summary>Número de líneas del documento con el que se calculó el carril.</summary>
+    private int _gutterLineCount;
 
     private DiagnosticAdorner? _diagnosticAdorner;
     private EditorKeyboardHandler? _keyboardHandler;
@@ -89,13 +121,41 @@ public sealed partial class CodeEditorControl : UserControl
     private bool _applyingAssist;
     private bool _formatting;
     private bool _formatChordArmed;
+    private bool _isDarkTheme = true;
+    private bool _previewCardPending;
+    private int _previewCardRetries;
+    private double _requestedScrollOffset;
+    private DiagnosticItem? _pendingPreviewDiagnostic;
     private PendingCloser _pendingAutoCloser;
+
+    /// <summary>
+    /// Filas del gutter de diagnósticos: una por línea del documento. La
+    /// colección se modifica en el sitio, así que el <see cref="ItemsControl"/>
+    /// solo necesita conocer su instancia.
+    /// </summary>
+    public ObservableCollection<DiagnosticGutterItem> GutterRows => _gutterRows;
+
+    /// <summary>
+    /// Métrica única del editor: altura real de una línea, en DIP. Se deriva
+    /// del tamaño de la fuente y alimenta el interlineado del
+    /// <see cref="RichEditBox"/>, el alto de las filas del gutter, el tamaño
+    /// de sus iconos y el cálculo del overlay de sugerencias.
+    /// </summary>
+    public double EditorLineHeight { get; private set; }
+
+    /// <summary>Ancho del gutter de diagnósticos, en DIP.</summary>
+    public double GutterWidth { get; private set; }
+
+    /// <summary>Tamaño de los iconos del gutter, en DIP.</summary>
+    public double GutterIconSize { get; private set; }
 
     public CodeEditorControl()
     {
         InitializeComponent();
 
         _codeEditor = new RichEditBoxCodeEditor(EditorBox);
+
+        UpdateEditorMetrics();
 
         // El RichEditBox interno marca PointerMoved/PointerExited como handled,
         // así que hay que suscribirse con handledEventsToo para recibirlos.
@@ -147,13 +207,15 @@ public sealed partial class CodeEditorControl : UserControl
             previous.DocumentOpened -= OnDocumentOpened;
             previous.DocumentTextReplaced -= OnDocumentTextReplaced;
             previous.DiagnosticNavigationRequested -= NavigateToDiagnostic;
+            previous.DiagnosticPreviewRequested -= PreviewDiagnostic;
+            previous.DiagnosticsChanged -= OnDiagnosticsChanged;
             previous.AnalysisRequested -= ScheduleAnalysis;
             previous.FormatRequested -= OnFormatRequested;
             previous.FormatForSaveRequested -= FormatDocumentForSave;
+            previous.FormatForBuildRequested -= FormatDocumentForBuild;
             previous.RevalidateRequested -= OnRevalidationRequested;
             previous.OutlineRequested -= OnOutlineRequested;
             previous.FocusRequested -= FocusEditor;
-            previous.QuickFixRequested -= ApplyQuickFixAtCaret;
             previous.ThemeChanged -= OnThemeChanged;
         }
 
@@ -170,13 +232,15 @@ public sealed partial class CodeEditorControl : UserControl
         current.DocumentOpened += OnDocumentOpened;
         current.DocumentTextReplaced += OnDocumentTextReplaced;
         current.DiagnosticNavigationRequested += NavigateToDiagnostic;
+        current.DiagnosticPreviewRequested += PreviewDiagnostic;
+        current.DiagnosticsChanged += OnDiagnosticsChanged;
         current.AnalysisRequested += ScheduleAnalysis;
         current.FormatRequested += OnFormatRequested;
         current.FormatForSaveRequested += FormatDocumentForSave;
+        current.FormatForBuildRequested += FormatDocumentForBuild;
         current.RevalidateRequested += OnRevalidationRequested;
         current.OutlineRequested += OnOutlineRequested;
         current.FocusRequested += FocusEditor;
-        current.QuickFixRequested += ApplyQuickFixAtCaret;
         current.ThemeChanged += OnThemeChanged;
 
         _diagnosticAdorner = new DiagnosticAdorner(EditorBox, current);
@@ -209,8 +273,10 @@ public sealed partial class CodeEditorControl : UserControl
 
         // La paleta del resaltado se sincroniza con el tema efectivo para que
         // el primer análisis use los colores correctos.
-        AsmHighlighter.IsCurrentDark = ActualTheme is not ElementTheme.Light;
+        _isDarkTheme = ActualTheme is not ElementTheme.Light;
+        AsmHighlighter.IsCurrentDark = _isDarkTheme;
 
+        UpdateEditorMetrics();
         ConfigureEditorParagraphFormat();
 
         // El historial de undo propio evita que el resaltado contamine Ctrl+Z.
@@ -283,6 +349,12 @@ public sealed partial class CodeEditorControl : UserControl
             PositionCaretAtInitialLine();
         }
 
+        if (string.IsNullOrWhiteSpace(sourceText))
+        {
+            HandleEmptyDocument();
+            return;
+        }
+
         RunAnalysisAsync();
     }
 
@@ -320,13 +392,21 @@ public sealed partial class CodeEditorControl : UserControl
         UpdateLineCountFromDocument();
         UpdateCursorCoordinates();
         Editor.UpdateCurrentText(normalized);
+
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            HandleEmptyDocument();
+        }
     }
 
     private void ConfigureEditorParagraphFormat()
     {
-        // 22 DIP ≈ 16.5 pt line height for RichEditBox
+        // El interlineado exacto se deriva de la misma métrica que el gutter:
+        // 22 DIP ≈ 16,5 pt.
+        float lineSpacingPoints = (float)(EditorLineHeight * 72.0 / 96.0);
+
         var para = EditorBox.Document.GetDefaultParagraphFormat();
-        para.SetLineSpacing(LineSpacingRule.Exactly, 16.5f);
+        para.SetLineSpacing(LineSpacingRule.Exactly, lineSpacingPoints);
         para.SpaceBefore = 0;
         para.SpaceAfter = 0;
 
@@ -334,10 +414,30 @@ public sealed partial class CodeEditorControl : UserControl
         if (!string.IsNullOrEmpty(text))
         {
             var allRange = EditorBox.Document.GetRange(0, text.Length);
-            allRange.ParagraphFormat.SetLineSpacing(LineSpacingRule.Exactly, 16.5f);
+            allRange.ParagraphFormat.SetLineSpacing(LineSpacingRule.Exactly, lineSpacingPoints);
             allRange.ParagraphFormat.SpaceBefore = 0;
             allRange.ParagraphFormat.SpaceAfter = 0;
         }
+    }
+
+    /// <summary>
+    /// Recalcula las métricas del editor a partir del tamaño de la fuente y
+    /// las aplica al gutter: ancho del carril, alto de fila y tamaño del
+    /// icono. Es la única fuente de verdad de la geometría del editor.
+    /// </summary>
+    private void UpdateEditorMetrics()
+    {
+        double fontSize = EditorBox.FontSize;
+        if (fontSize <= 0)
+        {
+            fontSize = 16.0;
+        }
+
+        EditorLineHeight = fontSize * LineHeightRatio;
+        GutterWidth = Math.Ceiling(EditorLineHeight * GutterWidthRatio);
+        GutterIconSize = Math.Round(fontSize * GutterIconRatio);
+
+        EditorRootGrid.ColumnDefinitions[0].Width = new GridLength(GutterWidth);
     }
 
     private void SetupScrollSync()
@@ -360,10 +460,14 @@ public sealed partial class CodeEditorControl : UserControl
 
     private void OnThemeChanged(bool isDark)
     {
+        _isDarkTheme = isDark;
         AsmHighlighter.IsCurrentDark = isDark;
 
         // Se reutiliza el último análisis: solo cambian los colores.
         ApplyHighlightAndDiagnostics();
+
+        // Los iconos del gutter también dependen del tema.
+        RebuildGutter();
     }
 
     private void ApplyHighlightAndDiagnostics()
@@ -404,6 +508,11 @@ public sealed partial class CodeEditorControl : UserControl
         // El texto vigente se publica siempre: es la base del estado de
         // cambios sin guardar y del guardado, incluso durante cambios propios.
         Editor.UpdateCurrentText(normalized);
+
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            HandleEmptyDocument();
+        }
 
         if (_isHighlighting || _applyingUndo || _applyingAssist)
         {
@@ -466,7 +575,14 @@ public sealed partial class CodeEditorControl : UserControl
         Editor.UpdateCurrentText(normalized);
 
         // Un único debounce para diagnósticos y resaltado.
-        ScheduleAnalysis();
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            _analysisDebounceTimer.Stop();
+        }
+        else
+        {
+            ScheduleAnalysis();
+        }
         if (_applyingCompletion)
         {
             return;
@@ -759,18 +875,11 @@ public sealed partial class CodeEditorControl : UserControl
             return;
         }
 
-        // Atajos globales del shell (Ctrl+P, Ctrl+O y Ctrl+S): se reenvían al
+        // Atajos globales del shell (Ctrl+O y Ctrl+S): se reenvían al
         // shell en vez de consumirse aquí, para que el shell siga siendo su
         // único dueño. Ctrl+Shift+O queda libre para el outline.
         if (isCtrl && !isAlt)
         {
-            if (e.Key == VirtualKey.P)
-            {
-                e.Handled = true;
-                Editor.RequestShellCommand(ShellCommands.TogglePalette);
-                return;
-            }
-
             if (e.Key == VirtualKey.O && !isShift)
             {
                 e.Handled = true;
@@ -802,6 +911,18 @@ public sealed partial class CodeEditorControl : UserControl
     #endregion
 
     #region LSP Synchronization
+
+    /// <summary>
+    /// Detiene el análisis y el completado cuando el documento queda vacío y
+    /// cierra cualquier flyout de diagnóstico que siguiera abierto.
+    /// </summary>
+    private void HandleEmptyDocument()
+    {
+        _analysisDebounceTimer.Stop();
+        CancelPendingCompletionRequest();
+        Editor.CloseIntelliSense();
+        _diagnosticAdorner?.Dismiss();
+    }
 
     private void ScheduleAnalysis()
     {
@@ -883,13 +1004,20 @@ public sealed partial class CodeEditorControl : UserControl
         // solicitud.
         _completionDebounceTimer.Stop();
         CancelPendingCompletionRequest();
+
+        EditorBox.Document.GetText(TextGetOptions.None, out string editorText);
+        editorText ??= string.Empty;
+        if (string.IsNullOrWhiteSpace(editorText))
+        {
+            Editor.CloseIntelliSense();
+            return;
+        }
+
         var cts = new CancellationTokenSource();
         CancellationToken requestToken = cts.Token;
         _completionCts = cts;
 
         UpdateCursorCoordinates();
-        EditorBox.Document.GetText(TextGetOptions.None, out string editorText);
-        editorText ??= string.Empty;
         string requestedText = DocumentText.Normalize(editorText);
         int requestedOffset = GetNormalizedCaretOffset(editorText, requestedText);
         var (line, character) = DocumentText.ToLineCharacter(requestedText, requestedOffset);
@@ -975,6 +1103,12 @@ public sealed partial class CodeEditorControl : UserControl
 
         EditorBox.Document.GetText(TextGetOptions.None, out string editorText);
 
+        if (string.IsNullOrWhiteSpace(editorText))
+        {
+            HandleEmptyDocument();
+            return;
+        }
+
         DocumentAnalysisResult? result;
         try
         {
@@ -1026,11 +1160,6 @@ public sealed partial class CodeEditorControl : UserControl
     private void FocusEditor()
     {
         EditorBox.Focus(FocusState.Programmatic);
-    }
-
-    private void ApplyQuickFixAtCaret()
-    {
-        _keyboardHandler?.ApplyQuickFixAtCaret();
     }
 
     #endregion
@@ -1131,6 +1260,48 @@ public sealed partial class CodeEditorControl : UserControl
                 ? "Formateo al guardar aplicado antes de guardar."
                 : "Formateo al guardar no se pudo aplicar; se guardó el documento sin cambios.",
             "CodeEditorControl.FormatOnSave");
+    }
+
+    /// <summary>
+    /// Formatea el documento completo antes de compilar. A diferencia del
+    /// formateo al guardar, un fallo cancela el build en lugar de continuar con
+    /// un texto sin formatear.
+    /// </summary>
+    private bool FormatDocumentForBuild()
+    {
+        if (_formatting || _formatHandler is null)
+        {
+            Editor.SetStatusText("El formateo no está disponible en esta sesión.");
+            return false;
+        }
+
+        EditorBox.Document.GetText(TextGetOptions.None, out string editorText);
+        string normalized = DocumentText.Normalize(editorText);
+
+        FormatResult? result;
+        try
+        {
+            result = _formatHandler.FormatDocument(normalized);
+        }
+        catch (Exception ex)
+        {
+            Editor.RecordException(ex, "CodeEditorControl.FormatDocumentForBuild");
+            Editor.SetStatusText("No se pudo formatear: el motor devolvió un error.");
+            return false;
+        }
+
+        if (result is null)
+        {
+            Editor.SetStatusText("El formateo no está disponible en esta sesión.");
+            return false;
+        }
+
+        if (result.Edits.Count == 0)
+        {
+            return true;
+        }
+
+        return ApplyFormattingResult(result, "documento", recordUndoStep: true);
     }
 
     /// <summary>
@@ -1251,6 +1422,11 @@ public sealed partial class CodeEditorControl : UserControl
 
     private void NavigateToDiagnostic(DiagnosticItem diagnostic)
     {
+        if (!diagnostic.CanNavigate || !diagnostic.HasLocation)
+        {
+            return;
+        }
+
         EditorBox.Document.GetText(TextGetOptions.None, out string text);
         if (string.IsNullOrEmpty(text))
         {
@@ -1268,7 +1444,700 @@ public sealed partial class CodeEditorControl : UserControl
         EditorBox.Document.Selection.SetRange(start, end);
         EditorBox.Focus(FocusState.Programmatic);
         UpdateCursorCoordinates();
+
+        // La selección puede desplazar el caret por su cuenta: la zona segura
+        // se recalcula después para que la línea quede donde se espera.
+        RevealDiagnostic(diagnostic);
     }
+
+    /// <summary>
+    /// Previsualiza un diagnóstico desde una superficie flotante: la línea se
+    /// revela en la zona segura y se muestra su tarjeta de detalle, pero el
+    /// editor no toma el foco (lo conserva el buscador).
+    /// </summary>
+    private void PreviewDiagnostic(DiagnosticItem diagnostic)
+    {
+        if (!diagnostic.CanNavigate || !diagnostic.HasLocation)
+        {
+            return;
+        }
+
+        RevealDiagnostic(diagnostic);
+        ScheduleDiagnosticCard(diagnostic);
+    }
+
+    /// <summary>
+    /// Muestra la tarjeta del diagnóstico una vez settled el desplazamiento:
+    /// el rectángulo que la ancla se mide en coordenadas de la vista, así que
+    /// abrirla antes del scroll la dejaría en el sitio anterior.
+    /// </summary>
+    private void ScheduleDiagnosticCard(DiagnosticItem diagnostic)
+    {
+        _pendingPreviewDiagnostic = diagnostic;
+
+        if (_previewCardPending)
+        {
+            return;
+        }
+
+        _previewCardPending = true;
+
+        DispatcherQueue? queue = DispatcherQueue;
+        if (queue is null)
+        {
+            _previewCardPending = false;
+            _pendingPreviewDiagnostic = null;
+            _diagnosticAdorner?.ShowDiagnostic(diagnostic);
+            return;
+        }
+
+        void ShowPendingCard()
+        {
+            DiagnosticItem? pending = _pendingPreviewDiagnostic;
+            if (pending is null)
+            {
+                _previewCardPending = false;
+                return;
+            }
+
+            if (_previewCardRetries < MaxPreviewCardRetries && !HasAppliedPreviewScroll())
+            {
+                // El scroll todavía no se ha materializado: se espera al
+                // siguiente turno del dispatcher para anclar la tarjeta en la
+                // posición definitiva.
+                _previewCardRetries++;
+                queue.TryEnqueue(DispatcherQueuePriority.Low, ShowPendingCard);
+                return;
+            }
+
+            _previewCardPending = false;
+            _previewCardRetries = 0;
+            _pendingPreviewDiagnostic = null;
+            _diagnosticAdorner?.ShowDiagnostic(pending);
+        }
+
+        queue.TryEnqueue(DispatcherQueuePriority.Low, ShowPendingCard);
+    }
+
+    /// <summary>
+    /// Indica si el desplazamiento solicitado ya se ha aplicado al editor.
+    /// </summary>
+    private bool HasAppliedPreviewScroll()
+    {
+        ScrollViewer? scrollViewer = _editorInternalScrollViewer;
+        if (scrollViewer is null)
+        {
+            return true;
+        }
+
+        return Math.Abs(scrollViewer.VerticalOffset - _requestedScrollOffset) <= 1.0;
+    }
+
+    #endregion
+
+    #region Diagnostic Safe Zone
+
+    /// <summary>
+    /// Holgura entre la línea revelada y el borde de la zona segura.
+    /// </summary>
+    private const double SafeZoneMargin = 12.0;
+
+    /// <summary>
+    /// Tope de intentos para anclar la tarjeta de detalle cuando el scroll
+    /// todavía no se ha materializado.
+    /// </summary>
+    private const int MaxPreviewCardRetries = 3;
+
+    /// <summary>
+    /// Altura de la banda superior del viewport del editor cubierta por una
+    /// superficie flotante (el buscador causal de incidencias). Las líneas
+    /// reveladas se mantienen fuera de esa banda para que no queden tapadas.
+    /// </summary>
+    public double ReservedTopHeight { get; set; }
+
+    /// <summary>
+    /// Altura de la banda inferior del viewport del editor cubierta por la
+    /// superficie flotante.
+    /// </summary>
+    public double ReservedBottomHeight { get; set; }
+
+    /// <summary>
+    /// Se dispara cuando la banda reservada impide colocar la línea dentro
+    /// de la zona segura: la superficie flotante debe invertir su anclaje
+    /// (de arriba abajo o al revés) para descubrirla.
+    /// </summary>
+    public event Action<DiagnosticItem>? SafeZoneAnchorInversionRequested;
+
+    /// <summary>
+    /// Diagnóstico para el que ya se pidió invertir el anclaje de la
+    /// superficie flotante. Evita pedirlo en bucle cuando la línea sigue
+    /// tapada después de invertirlo (por ejemplo, si las dos bandas se solapan).
+    /// </summary>
+    private DiagnosticItem? _anchorInversionDiagnostic;
+
+    /// <summary>
+    /// Desplaza el documento para que la línea del diagnóstico quede dentro
+    /// de la zona segura: la parte del viewport que no cubre la superficie
+    /// flotante.
+    /// <para>
+    /// El anclaje normal sitúa la línea justo debajo del borde superior de
+    /// la zona segura. Si el scroll topa con el inicio (<c>0</c>) o con el
+    /// final (<c>ScrollableHeight</c>) del documento, el anclaje se invierte
+    /// y la línea se ancla al borde inferior de la zona. Si la línea acaba
+    /// tapada por la banda reservada, se pide invertir el anclaje de la
+    /// superficie flotante para descubrirla.
+    /// </para>
+    /// </summary>
+    public bool RevealDiagnostic(DiagnosticItem diagnostic)
+    {
+        if (!diagnostic.CanNavigate || !diagnostic.HasLocation)
+        {
+            return false;
+        }
+
+        EditorBox.Document.GetText(TextGetOptions.None, out string text);
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        if (!TryMeasureDiagnostic(diagnostic, text, out double contentTop, out double lineHeight))
+        {
+            // Respaldo geométrico: el control todavía no puede medir.
+            contentTop = EditorTopPadding + (diagnostic.Line - 1) * EditorLineHeight;
+            lineHeight = EditorLineHeight;
+        }
+
+        ScrollViewer? scrollViewer = _editorInternalScrollViewer;
+        if (scrollViewer is null)
+        {
+            return false;
+        }
+
+        double viewportHeight = EditorHost.ActualHeight;
+        double safeTop = Math.Clamp(ReservedTopHeight, 0, viewportHeight);
+        double safeBottom = Math.Clamp(viewportHeight - ReservedBottomHeight, 0, viewportHeight);
+
+        if (safeBottom - safeTop < lineHeight + SafeZoneMargin)
+        {
+            // La banda reservada deja menos sitio que la propia línea: se
+            // prefiere rozarla antes que taparla.
+            safeTop = 0;
+            safeBottom = viewportHeight;
+        }
+
+        double maxScroll = Math.Max(0, scrollViewer.ScrollableHeight);
+        double current = scrollViewer.VerticalOffset;
+
+        // Anclaje normal: la línea justo debajo del borde superior de la zona.
+        double desired = contentTop - safeTop - SafeZoneMargin;
+        double offset = Math.Clamp(desired, 0, maxScroll);
+
+        if (Math.Abs(offset - desired) > 0.5)
+        {
+            // El scroll ha topado: se invierte el anclaje y la línea se sitúa
+            // junto al borde inferior de la zona segura.
+            double invertedDesired = contentTop + lineHeight - safeBottom + SafeZoneMargin;
+            double inverted = Math.Clamp(invertedDesired, 0, maxScroll);
+            double invertedPosition = contentTop - inverted;
+
+            if (invertedPosition >= safeTop - 0.5 &&
+                invertedPosition + lineHeight <= safeBottom + 0.5)
+            {
+                offset = inverted;
+            }
+        }
+
+        if (Math.Abs(offset - current) > 0.5)
+        {
+            scrollViewer.ChangeView(null, offset, null, true);
+            GutterScrollViewer.ChangeView(null, offset, null, true);
+            Editor.ScrollOffset = offset;
+        }
+
+        _requestedScrollOffset = offset;
+
+        double position = contentTop - offset;
+        double lineBottom = position + lineHeight;
+
+        bool withinViewport = position >= -0.5 && lineBottom <= viewportHeight + 0.5;
+        bool covered = IsCoveredByReservedBand(position, lineBottom, viewportHeight);
+
+        if (covered)
+        {
+            // La banda reservada sigue tapando la línea: la superficie
+            // flotante tiene que moverse al otro borde del viewport. Solo se
+            // pide una vez por diagnóstico para no entrar en bucle cuando la
+            // línea sigue tapada después de invertir el anclaje.
+            if (!ReferenceEquals(_anchorInversionDiagnostic, diagnostic))
+            {
+                _anchorInversionDiagnostic = diagnostic;
+                SafeZoneAnchorInversionRequested?.Invoke(diagnostic);
+            }
+        }
+        else
+        {
+            _anchorInversionDiagnostic = null;
+        }
+
+        return withinViewport && !covered;
+    }
+
+    /// <summary>
+    /// Indica si el tramo de la línea inspeccionada queda bajo la banda que
+    /// reserva la superficie flotante.
+    /// </summary>
+    private bool IsCoveredByReservedBand(double position, double lineBottom, double viewportHeight)
+    {
+        if (ReservedTopHeight > 0 && position < ReservedTopHeight - 0.5 && lineBottom > 0)
+        {
+            return true;
+        }
+
+        double bottomStart = viewportHeight - ReservedBottomHeight;
+        return ReservedBottomHeight > 0 &&
+               lineBottom > bottomStart + 0.5 &&
+               position < viewportHeight;
+    }
+
+    #endregion
+
+    #region Diagnostic Gutter
+
+    /// <summary>
+    /// Opciones de medición de la posición real de un rango dentro del
+    /// editor: coordenadas del cliente (el área visible del control), con
+    /// los insets del control y permitiendo posiciones fuera del área
+    /// visible.
+    /// </summary>
+    private const PointOptions GutterMeasurementOptions =
+        PointOptions.ClientCoordinates |
+        PointOptions.IncludeInset |
+        PointOptions.AllowOffClient;
+
+    /// <summary>
+    /// Desplazamiento vertical compartido por el editor y el carril. Es el
+    /// mismo valor que usa <see cref="SyncGutterScroll"/> para mantener el
+    /// carril pegado al texto, de modo que la posición medida en el editor y
+    /// la posición del icono sean comparables.
+    /// </summary>
+    private double GutterScrollOffset => _editorInternalScrollViewer?.VerticalOffset ?? 0.0;
+
+    /// <summary>
+    /// Reconstruye las filas del gutter. Solo hay una fila por línea
+    /// <b>con incidencias</b>: el carril es ligero y su alto total sigue
+    /// cubriendo el documento completo, porque cada fila reserva el espacio
+    /// hasta la siguiente línea con incidencias.
+    /// <para>
+    /// La posición vertical de cada icono no se calcula con supuestos sobre
+    /// el relleno o el interlineado del <see cref="RichEditBox"/>: se mide
+    /// sobre el propio control, de modo que el icono queda exactamente a la
+    /// altura del texto marcado.
+    /// </para>
+    /// <para>
+    /// La prioridad es <c>Error > Warning</c>: si una línea tiene más de
+    /// una incidencia, solo se dibuja la de mayor severidad.
+    /// </para>
+    /// </summary>
+    private void RebuildGutter()
+    {
+        EditorViewModel? editor = ViewModel;
+        if (editor is null)
+        {
+            return;
+        }
+
+        Dictionary<int, DiagnosticItem> byLine = CollectDiagnosticsByLine(editor);
+        int lineCount = Math.Max(1, editor.TotalLines);
+        List<int> lines = byLine.Keys.OrderBy(line => line).ToList();
+
+        _gutterLineCount = lineCount;
+        _gutterDiagnostics.Clear();
+
+        if (lines.Count == 0)
+        {
+            _gutterRows.Clear();
+            GutterItemsControl.Margin = new Thickness(0, EditorTopPadding, 0, EditorBottomPadding);
+            SyncGutterScroll();
+            return;
+        }
+
+        // Posición real de cada incidencia, medida sobre el editor.
+        EditorBox.Document.GetText(TextGetOptions.None, out string editorText);
+        var tops = new double[lines.Count];
+        var heights = new double[lines.Count];
+        for (int index = 0; index < lines.Count; index++)
+        {
+            DiagnosticItem diagnostic = byLine[lines[index]];
+            if (TryMeasureDiagnostic(diagnostic, editorText, out double top, out double height))
+            {
+                tops[index] = top;
+                heights[index] = height;
+            }
+            else
+            {
+                // Solo si el control todavía no está compuesto se recurre a
+                // la geometría calculada a partir de la métrica del editor.
+                tops[index] = EditorTopPadding + (lines[index] - 1) * EditorLineHeight;
+                heights[index] = EditorLineHeight;
+            }
+        }
+
+        // Se reutilizan las filas existentes cuando el reparto de líneas no
+        // ha cambiado: el carril solo se repinta cuando hace falta.
+        bool sameLayout = _gutterRows.Count == lines.Count;
+        if (sameLayout)
+        {
+            for (int index = 0; index < lines.Count; index++)
+            {
+                if (_gutterRows[index].Line != lines[index])
+                {
+                    sameLayout = false;
+                    break;
+                }
+            }
+        }
+
+        if (!sameLayout)
+        {
+            _gutterRows.Clear();
+            for (int index = 0; index < lines.Count; index++)
+            {
+                _gutterRows.Add(new DiagnosticGutterItem { Line = lines[index] });
+            }
+        }
+
+        // Altura de línea real, deducida de la distancia entre las
+        // incidencias medidas: con ella el alto total del carril coincide con
+        // el del documento y ambos scrolls recorren el mismo recorrido.
+        double lineHeight = EditorLineHeight;
+        if (lines.Count > 1)
+        {
+            int span = lines[^1] - lines[0];
+            if (span > 0)
+            {
+                double candidate = (tops[^1] - tops[0]) / span;
+                if (candidate > 0 && double.IsFinite(candidate))
+                {
+                    lineHeight = candidate;
+                }
+            }
+        }
+        else if (heights[0] > 0)
+        {
+            lineHeight = heights[0];
+        }
+
+        for (int index = 0; index < lines.Count; index++)
+        {
+            int lineNumber = lines[index];
+
+            // La fila ocupa desde su línea hasta la siguiente línea con
+            // incidencias; la última llega al final del documento. La
+            // distancia entre iconos es la medida real entre sus líneas.
+            double blockHeight = index < lines.Count - 1
+                ? Math.Max(lineHeight, tops[index + 1] - tops[index])
+                : (lineCount - lineNumber + 1) * lineHeight;
+
+            DiagnosticGutterItem row = _gutterRows[index];
+            ConfigureGutterRow(row, lineNumber, byLine[lineNumber], blockHeight, heights[index]);
+            _gutterDiagnostics[row] = byLine[lineNumber];
+        }
+
+        // El carril arranca donde empieza el texto de la primera incidencia.
+        GutterItemsControl.Margin = new Thickness(
+            0,
+            tops[0],
+            0,
+            EditorBottomPadding);
+
+        SyncGutterScroll();
+    }
+
+    /// <summary>
+    /// Rellena una fila del carril con la incidencia de su línea.
+    /// </summary>
+    private void ConfigureGutterRow(
+        DiagnosticGutterItem row,
+        int lineNumber,
+        DiagnosticItem diagnostic,
+        double blockHeight,
+        double rowHeight)
+    {
+        row.Line = lineNumber;
+
+        // La altura de la fila es la medida real de la línea en el editor: el
+        // icono queda centrado sobre el texto marcado.
+        row.RowHeight = Math.Clamp(rowHeight, 8.0, EditorLineHeight * 1.25);
+        row.BlockHeight = Math.Max(row.RowHeight, blockHeight);
+        row.IconSize = GutterIconSize;
+        row.HasDiagnostic = true;
+        row.Icon = diagnostic.IsError ? FluentIconKind.Error : FluentIconKind.Warning;
+        row.ColorHex = diagnostic.IsError
+            ? (_isDarkTheme ? ErrorColorHexDark : ErrorColorHexLight)
+            : (_isDarkTheme ? WarningColorHexDark : WarningColorHexLight);
+        row.Description =
+            $"Línea {lineNumber}: {diagnostic.Severity} {diagnostic.Code}: {diagnostic.Message}";
+    }
+
+    /// <summary>
+    /// Mide la posición vertical real de una incidencia sobre el propio
+    /// editor.
+    /// <para>
+    /// El rectángulo del rango se obtiene en coordenadas del cliente del
+    /// <see cref="RichEditBox"/>: esa es la posición del texto en el área
+    /// visible, sin depender de supuestos sobre el relleno o el interlineado.
+    /// Como el carril se desplaza con el editor, se suma el desplazamiento
+    /// compartido para obtener la posición dentro del contenido del carril.
+    /// </para>
+    /// </summary>
+    private bool TryMeasureDiagnostic(
+        DiagnosticItem diagnostic,
+        string text,
+        out double contentTop,
+        out double lineHeight)
+    {
+        contentTop = 0;
+        lineHeight = EditorLineHeight;
+
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        int start = DocumentText.ToEditorOffset(text, diagnostic.Line - 1, diagnostic.Column - 1);
+        int end = DocumentText.ToEditorOffset(text, diagnostic.EndLine - 1, diagnostic.EndColumn - 1);
+        if (start < 0 || start >= text.Length)
+        {
+            return false;
+        }
+
+        // La medición se limita a la línea del diagnóstico: el rectángulo
+        // debe describir una única línea para poder centrar el icono sobre
+        // el texto marcado.
+        int lineEnd = FindLineEnd(text, start);
+        end = Math.Min(end, lineEnd);
+        if (end <= start)
+        {
+            end = Math.Min(start + 1, lineEnd);
+        }
+
+        if (end <= start)
+        {
+            // El diagnóstico apunta al final de la línea: se mide el último
+            // carácter de la misma.
+            start = Math.Max(0, start - 1);
+            end = Math.Min(text.Length, start + 1);
+        }
+
+        if (start < 0 || end > text.Length || end <= start)
+        {
+            return false;
+        }
+
+        try
+        {
+            var range = EditorBox.Document.GetRange(start, end);
+            range.GetRect(GutterMeasurementOptions, out Rect rect, out _);
+
+            if (rect.Height <= 0 || double.IsNaN(rect.Y) || double.IsInfinity(rect.Y))
+            {
+                return false;
+            }
+
+            GeneralTransform transform = EditorBox.TransformToVisual(EditorRootGrid);
+            Point point = transform.TransformPoint(new Point(0, rect.Y));
+            if (double.IsNaN(point.Y) || double.IsInfinity(point.Y))
+            {
+                return false;
+            }
+
+            // La posición del texto en la vista más el desplazamiento
+            // compartido es la posición del texto en el contenido: ese es el
+            // espacio en el que vive el carril.
+            contentTop = Math.Max(0, point.Y + GutterScrollOffset);
+            lineHeight = rect.Height;
+            return true;
+        }
+        catch
+        {
+            // El control puede todavía no estar compuesto: se usará la
+            // geometría calculada.
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Devuelve el offset del final de la línea que contiene <paramref name="offset"/>,
+    /// sin incluir el salto de línea.
+    /// </summary>
+    private static int FindLineEnd(string text, int offset)
+    {
+        for (int index = offset; index < text.Length; index++)
+        {
+            char current = text[index];
+            if (current == '\r' || current == '\n')
+            {
+                return index;
+            }
+        }
+
+        return text.Length;
+    }
+
+    /// <summary>
+    /// Agrupa las incidencias visibles por línea. Solo intervienen los
+    /// errores y las advertencias del documento activo: un diagnóstico sin
+    /// ubicación o de otro archivo no se asocia a ninguna línea.
+    /// </summary>
+    private Dictionary<int, DiagnosticItem> CollectDiagnosticsByLine(EditorViewModel editor)
+    {
+        var byLine = new Dictionary<int, DiagnosticItem>();
+
+        foreach (DiagnosticItem diagnostic in editor.Diagnostics)
+        {
+            if (!diagnostic.IsError && !diagnostic.IsWarning)
+            {
+                continue;
+            }
+
+            if (!diagnostic.CanNavigate || !diagnostic.HasLocation || diagnostic.Line < 1)
+            {
+                continue;
+            }
+
+            if (!BelongsToCurrentDocument(diagnostic))
+            {
+                continue;
+            }
+
+            if (!byLine.TryGetValue(diagnostic.Line, out DiagnosticItem? current) ||
+                SeverityRank(diagnostic) > SeverityRank(current))
+            {
+                byLine[diagnostic.Line] = diagnostic;
+            }
+        }
+
+        return byLine;
+    }
+
+    /// <summary>Prioridad de la severidad: el error prevails sobre la advertencia.</summary>
+    private static int SeverityRank(DiagnosticItem diagnostic) => diagnostic.IsError ? 2 : 1;
+
+    /// <summary>
+    /// Indica si el diagnóstico pertenece al documento que se está editando.
+    /// </summary>
+    private bool BelongsToCurrentDocument(DiagnosticItem diagnostic)
+    {
+        string? sourcePath = diagnostic.SourceFilePath;
+        if (string.IsNullOrWhiteSpace(sourcePath))
+        {
+            return true;
+        }
+
+        string currentPath = ViewModel?.SourceFilePath ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(currentPath))
+        {
+            return true;
+        }
+
+        if (string.Equals(sourcePath, currentPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return string.Equals(
+            SafeFileName(sourcePath),
+            SafeFileName(currentPath),
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string SafeFileName(string path)
+    {
+        try
+        {
+            return Path.GetFileName(path);
+        }
+        catch (ArgumentException)
+        {
+            return path;
+        }
+    }
+
+    /// <summary>
+    /// Mantiene el gutter alineado con el desplazamiento real del editor.
+    /// </summary>
+    private void SyncGutterScroll()
+    {
+        if (_editorInternalScrollViewer is null)
+        {
+            return;
+        }
+
+        GutterScrollViewer.ChangeView(
+            null,
+            _editorInternalScrollViewer.VerticalOffset,
+            null,
+            true);
+    }
+
+    /// <summary>
+    /// El gutter es clicable, así que la rueda del ratón debe desplazarse el
+    /// editor y no el carril: el desplazamiento se reenvía al
+    /// <see cref="RichEditBox"/> y el evento se marca como atendido.
+    /// </summary>
+    private void OnGutterPointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (_editorInternalScrollViewer is null)
+        {
+            return;
+        }
+
+        double delta = e.GetCurrentPoint(_editorInternalScrollViewer).Properties.MouseWheelDelta;
+        if (delta == 0)
+        {
+            return;
+        }
+
+        e.Handled = true;
+
+        // Una muesca de rueda (120 unidades) desplaza 48 DIP, el mismo paso
+        // que usa elScrollViewer del editor.
+        double step = delta / 120.0 * 48.0;
+        double offset = Math.Max(0, _editorInternalScrollViewer.VerticalOffset - step);
+
+        _editorInternalScrollViewer.ChangeView(null, offset, null, true);
+        GutterScrollViewer.ChangeView(null, offset, null, true);
+        Editor.ScrollOffset = offset;
+    }
+
+    /// <summary>
+    /// Responde al clic sobre una fila del gutter: selecciona el rango del
+    /// diagnóstico y abre su tarjeta de detalle con las correcciones rápidas
+    /// disponibles. La tarjeta no exige que el puntero siga sobre el icono.
+    /// </summary>
+    private void OnGutterRowPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: DiagnosticGutterItem row })
+        {
+            return;
+        }
+
+        if (!_gutterDiagnostics.TryGetValue(row, out DiagnosticItem? diagnostic))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        NavigateToDiagnostic(diagnostic);
+        _diagnosticAdorner?.ShowDiagnostic(diagnostic);
+    }
+
+    /// <summary>
+    /// El conjunto de diagnósticos cambió: el gutter se reconstruye con los
+    /// iconos nuevos.
+    /// </summary>
+    private void OnDiagnosticsChanged() => RebuildGutter();
 
     #endregion
 
@@ -1303,6 +2172,13 @@ public sealed partial class CodeEditorControl : UserControl
     {
         EditorBox.Document.GetText(TextGetOptions.None, out string text);
         Editor.UpdateLineCount(DocumentText.CountLines(DocumentText.Normalize(text)));
+
+        // El alto de los bloques del carril depende del número de líneas del
+        // documento: hay que reajustarlo cuando cambia.
+        if (_gutterLineCount != Editor.TotalLines)
+        {
+            RebuildGutter();
+        }
     }
 
     private void UpdateCursorCoordinates()
@@ -1410,6 +2286,12 @@ public sealed partial class CodeEditorControl : UserControl
     private void OnEditorHostSizeChanged(object sender, SizeChangedEventArgs e)
     {
         PositionIntelliSenseOverlay();
+
+        // El carril se vuelve a medir cuando el editor ya tiene tamaño real:
+        // antes de eso el <see cref="RichEditBox"/> todavía no puede calcular
+        // la posición del texto.
+        RebuildGutter();
+
         // Reaplicar resaltado y diagnósticos por si el cambio de layout los afectó.
         ApplyHighlightAndDiagnostics();
     }

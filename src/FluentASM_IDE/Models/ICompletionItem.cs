@@ -20,7 +20,7 @@ public interface ICompletionItem
     string Modifies { get; set; }
     string Returns { get; set; }
     string FlagsAffected { get; set; }
-    string IconGlyph { get; set; }
+    FluentIconKind Icon { get; set; }
     string IconColorHex { get; set; }
     string Category { get; set; }
     bool HasDocumentation { get; set; }

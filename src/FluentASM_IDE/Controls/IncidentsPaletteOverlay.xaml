@@ -1,0 +1,394 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="FluentASM_IDE.Controls.IncidentsPaletteOverlay"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FluentASM_IDE.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    IsTabStop="True"
+    KeyDown="OnPaletteKeyDown"
+    PreviewKeyDown="OnPalettePreviewKeyDown"
+    mc:Ignorable="d">
+
+    <!--  Backdrop modal: cubre toda la superficie del control y cierra la paleta.  -->
+    <Grid
+        x:Name="PaletteRoot"
+        Background="{ThemeResource PaletteBackdropBrush}"
+        PointerPressed="OnBackdropPointerPressed"
+        SizeChanged="OnPaletteRootSizeChanged"
+        Visibility="Collapsed">
+        <!--
+            Floating Incidents Box. Su anclaje es configurable: el editor puede
+            invertirlo (de arriba abajo o al revés) cuando la línea
+            inspeccionada no cabe en la zona segura.
+        -->
+        <Border
+            x:Name="IncidentsBox"
+            Width="720"
+            MaxHeight="480"
+            Margin="0,48,0,0"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Top"
+            Background="{ThemeResource ModalBackgroundBrush}"
+            BorderBrush="{ThemeResource OutlineVariantBrush}"
+            BorderThickness="1"
+            CornerRadius="12"
+            PointerPressed="OnPaletteContainerClicked"
+            SizeChanged="OnIncidentsBoxSizeChanged">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="32" />
+                </Grid.RowDefinitions>
+
+                <!--  Receiver of keyboard focus for the incidents palette: no filter box.  -->
+                <TextBox
+                    x:Name="IncidentsFocusBox"
+                    Grid.Row="0"
+                    Width="1"
+                    Height="1"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Top"
+                    IsHitTestVisible="False"
+                    IsReadOnly="True"
+                    IsTabStop="True"
+                    Opacity="0" />
+
+                <!--  Header: title, summary and the section tabs  -->
+                <Border
+                    Grid.Row="0"
+                    Padding="14,10"
+                    Background="{ThemeResource ModalHeaderBrush}"
+                    BorderBrush="{ThemeResource TitleBarBorderBrush}"
+                    BorderThickness="0,0,0,1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <!--  Section tabs: only the sections with content are shown.  -->
+                        <StackPanel
+                            Grid.Column="1"
+                            Orientation="Horizontal"
+                            Spacing="6">
+                            <ToggleButton
+                                x:Name="ErrorsTab"
+                                MinWidth="104"
+                                Padding="10,4"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="Errores"
+                                Click="OnErrorsTabClick"
+                                IsChecked="{x:Bind ViewModel.IsErrorsSelected, Mode=OneWay}"
+                                Visibility="{x:Bind ViewModel.ErrorsTabVisibility, Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock
+                                        FontFamily="Segoe UI Variable, Segoe UI, sans-serif"
+                                        FontSize="12"
+                                        Foreground="{x:Bind ViewModel.ErrorsTabForeground, Mode=OneWay}"
+                                        Text="Errores" />
+                                    <TextBlock
+                                        FontFamily="{StaticResource CodeFontFamily}"
+                                        FontSize="12"
+                                        FontWeight="SemiBold"
+                                        Foreground="{x:Bind ViewModel.ErrorsTabForeground, Mode=OneWay}"
+                                        Text="{x:Bind ViewModel.ErrorCountText, Mode=OneWay}" />
+                                </StackPanel>
+                            </ToggleButton>
+
+                            <ToggleButton
+                                x:Name="WarningsTab"
+                                MinWidth="124"
+                                Padding="10,4"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="Advertencias"
+                                Click="OnWarningsTabClick"
+                                IsChecked="{x:Bind ViewModel.IsWarningsSelected, Mode=OneWay}"
+                                Visibility="{x:Bind ViewModel.WarningsTabVisibility, Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock
+                                        FontFamily="Segoe UI Variable, Segoe UI, sans-serif"
+                                        FontSize="12"
+                                        Foreground="{x:Bind ViewModel.WarningsTabForeground, Mode=OneWay}"
+                                        Text="Advertencias" />
+                                    <TextBlock
+                                        FontFamily="{StaticResource CodeFontFamily}"
+                                        FontSize="12"
+                                        FontWeight="SemiBold"
+                                        Foreground="{x:Bind ViewModel.WarningsTabForeground, Mode=OneWay}"
+                                        Text="{x:Bind ViewModel.WarningCountText, Mode=OneWay}" />
+                                </StackPanel>
+                            </ToggleButton>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!--  Incidents List  -->
+                <Grid Grid.Row="1">
+                    <ScrollViewer
+                        x:Name="IncidentsListScrollViewer"
+                        MaxHeight="360"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Visible">
+                        <ItemsControl x:Name="IncidentsItemsControl" ItemsSource="{x:Bind ItemsSource, Mode=OneWay}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border
+                                        Margin="6,2"
+                                        Padding="12,8"
+                                        Background="{Binding ItemBackground, Mode=OneWay}"
+                                        CornerRadius="6"
+                                        PointerEntered="OnIncidentHover"
+                                        PointerPressed="OnIncidentClicked">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <!--  Active indicator bar  -->
+                                            <Border
+                                                Grid.Column="0"
+                                                Width="3"
+                                                Height="16"
+                                                Margin="0,0,8,0"
+                                                VerticalAlignment="Center"
+                                                Background="{ThemeResource PrimaryBrush}"
+                                                CornerRadius="1.5"
+                                                Visibility="{Binding ActiveIndicatorVisibility, Mode=OneWay}" />
+
+                                            <!--  Severity icon  -->
+                                            <controls:FluentIconView
+                                                Grid.Column="1"
+                                                Margin="0,0,8,0"
+                                                VerticalAlignment="Center"
+                                                Size="14"
+                                                Foreground="{Binding IconBrush}"
+                                                Icon="{Binding Icon}" />
+
+                                            <!--  Code + message  -->
+                                            <StackPanel
+                                                Grid.Column="2"
+                                                VerticalAlignment="Center"
+                                                Orientation="Horizontal"
+                                                Spacing="10">
+                                                <TextBlock
+                                                    VerticalAlignment="Center"
+                                                    FontFamily="{StaticResource CodeFontFamily}"
+                                                    FontSize="12.5"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{Binding IconBrush}"
+                                                    Text="{Binding Code}" />
+                                                <TextBlock
+                                                    MaxWidth="380"
+                                                    VerticalAlignment="Center"
+                                                    FontFamily="Segoe UI Variable, Segoe UI, sans-serif"
+                                                    FontSize="12.5"
+                                                    Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                    Text="{Binding Message}"
+                                                    TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+
+                                            <!--  Quick fix action (only when available)  -->
+                                            <Button
+                                                Grid.Column="3"
+                                                Margin="0,0,8,0"
+                                                Padding="8,2"
+                                                VerticalAlignment="Center"
+                                                AutomationProperties.Name="Aplicar corrección rápida"
+                                                Background="{ThemeResource SurfaceContainerHighBrush}"
+                                                BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                                BorderThickness="1"
+                                                Click="OnQuickFixClicked"
+                                                CornerRadius="4"
+                                                PointerPressed="OnQuickFixPointerPressed"
+                                                Visibility="{Binding QuickFixVisibility, Mode=OneWay}">
+                                                <TextBlock
+                                                    FontFamily="{StaticResource CodeFontFamily}"
+                                                    FontSize="10.5"
+                                                    Foreground="{ThemeResource PrimaryBrush}"
+                                                    Text="Corregir" />
+                                            </Button>
+
+                                            <!--  Location badge  -->
+                                            <Border
+                                                Grid.Column="4"
+                                                Padding="6,2"
+                                                VerticalAlignment="Center"
+                                                Background="{ThemeResource SurfaceContainerBrush}"
+                                                BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="4">
+                                                <TextBlock
+                                                    FontFamily="{StaticResource CodeFontFamily}"
+                                                    FontSize="10.5"
+                                                    Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                    Text="{Binding Location}" />
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <!--  Empty state  -->
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        FontFamily="Segoe UI Variable, Segoe UI, sans-serif"
+                        FontSize="12.5"
+                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                        Text="{x:Bind ViewModel.EmptyMessage, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.EmptyMessageVisibility, Mode=OneWay}" />
+                </Grid>
+
+                <!--  Footer hints  -->
+                <Border
+                    Grid.Row="2"
+                    Padding="14,0"
+                    Background="{ThemeResource StatusDockBackgroundBrush}"
+                    BorderBrush="{ThemeResource TitleBarBorderBrush}"
+                    BorderThickness="0,1,0,0">
+                    <Grid>
+                        <StackPanel
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="14">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Border
+                                    Padding="4,1"
+                                    Background="{ThemeResource SurfaceContainerHighBrush}"
+                                    BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3"
+                                    PointerPressed="OnEscBadgeClicked">
+                                    <TextBlock
+                                        FontFamily="{StaticResource CodeFontFamily}"
+                                        FontSize="10"
+                                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                        Text="Esc" />
+                                </Border>
+                                <TextBlock
+                                    Margin="2,0,0,0"
+                                    VerticalAlignment="Center"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource OutlineBrush}"
+                                    Text="salir" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Border
+                                    Padding="5,1"
+                                    Background="{ThemeResource SurfaceContainerHighBrush}"
+                                    BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3">
+                                    <TextBlock
+                                        FontFamily="{StaticResource CodeFontFamily}"
+                                        FontSize="10"
+                                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                        Text="Ctrl+Tab" />
+                                </Border>
+                                <TextBlock
+                                    Margin="2,0,0,0"
+                                    VerticalAlignment="Center"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource OutlineBrush}"
+                                    Text="cambiar lista" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Border
+                                    Padding="5,1"
+                                    Background="{ThemeResource SurfaceContainerHighBrush}"
+                                    BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3">
+                                    <TextBlock
+                                        FontFamily="{StaticResource CodeFontFamily}"
+                                        FontSize="10"
+                                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                        Text="↑" />
+                                </Border>
+                                <Border
+                                    Padding="5,1"
+                                    Background="{ThemeResource SurfaceContainerHighBrush}"
+                                    BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3">
+                                    <TextBlock
+                                        FontFamily="{StaticResource CodeFontFamily}"
+                                        FontSize="10"
+                                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                        Text="↓" />
+                                </Border>
+                                <TextBlock
+                                    Margin="2,0,0,0"
+                                    VerticalAlignment="Center"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource OutlineBrush}"
+                                    Text="previsualizar" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Border
+                                    Padding="5,1"
+                                    Background="{ThemeResource SurfaceContainerHighBrush}"
+                                    BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3">
+                                    <TextBlock
+                                        FontFamily="{StaticResource CodeFontFamily}"
+                                        FontSize="10"
+                                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                        Text="↵" />
+                                </Border>
+                                <TextBlock
+                                    Margin="2,0,0,0"
+                                    VerticalAlignment="Center"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource OutlineBrush}"
+                                    Text="ir a la incidencia" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Border
+                                    Padding="5,1"
+                                    Background="{ThemeResource SurfaceContainerHighBrush}"
+                                    BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3">
+                                    <TextBlock
+                                        FontFamily="{StaticResource CodeFontFamily}"
+                                        FontSize="10"
+                                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                        Text="2×clic" />
+                                </Border>
+                                <TextBlock
+                                    Margin="2,0,0,0"
+                                    VerticalAlignment="Center"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource OutlineBrush}"
+                                    Text="ir a la incidencia" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <TextBlock
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            FontFamily="{StaticResource CodeFontFamily}"
+                            FontSize="11"
+                            Foreground="{ThemeResource PrimaryBrush}"
+                            Text="Paleta de incidencias" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

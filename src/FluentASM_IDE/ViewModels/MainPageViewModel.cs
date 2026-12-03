@@ -1,10 +1,12 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using FluentASM.Lsp.Diagnostics;
 using FluentASM_IDE.Common.Services;
 using FluentASM_IDE.Messages;
 using FluentASM_IDE.Models;
 using FluentASM_IDE.Services;
+using CoreSeverity = FluentASM.Core.Diagnostics.DiagnosticSeverity;
 
 namespace FluentASM_IDE.ViewModels;
 
@@ -20,12 +22,16 @@ namespace FluentASM_IDE.ViewModels;
 /// </summary>
 public partial class MainPageViewModel : UiThreadRecipient,
     IRecipient<PaletteCommandExecutedMessage>,
-    IRecipient<DocumentDirtyChangedMessage>
+    IRecipient<DocumentDirtyChangedMessage>,
+    IRecipient<OpenIncidentsPaletteMessage>
 {
-    public const string DocumentFileName = IdeDefaults.DocumentFileName;
-    public const string WindowTitle = IdeDefaults.WindowTitle;
+    public const string WindowTitle = "FluentASM IDE";
 
     private readonly ProjectService _projectService;
+    private readonly IBuildService _buildService;
+    private readonly IncidentRecorder _incidentRecorder;
+    private bool _buildInProgress;
+    private int _buildSequence;
 
     /// <summary>Componente de edición independiente del shell.</summary>
     public EditorViewModel Editor { get; }
@@ -33,8 +39,11 @@ public partial class MainPageViewModel : UiThreadRecipient,
     /// <summary>Dock de estado inferior; recibe las variaciones por mensajería.</summary>
     public StatusDockViewModel StatusDock { get; }
 
-    /// <summary>Paleta de comandos independiente del shell.</summary>
+    /// <summary>Paleta de comandos y ayuda independiente del shell.</summary>
     public CommandPaletteViewModel CommandPalette { get; }
+
+    /// <summary>Paleta de incidencias (errores y advertencias) independiente del shell.</summary>
+    public IncidentsPaletteViewModel IncidentsPalette { get; }
 
     /// <summary>Servicio de apertura y guardado de proyectos (.fproj + .fasm).</summary>
     public ProjectService ProjectService => _projectService;
@@ -45,10 +54,22 @@ public partial class MainPageViewModel : UiThreadRecipient,
         set => StatusDock.StatusText = value;
     }
 
-    public bool FormatOnSave
+    private BuildState _compilation = BuildState.NotCompiled;
+
+    /// <summary>Estado persistente de la última compilación.</summary>
+    public BuildState Compilation
     {
-        get => StatusDock.FormatOnSave;
-        set => StatusDock.FormatOnSave = value;
+        get => _compilation;
+        private set
+        {
+            if (_compilation == value)
+            {
+                return;
+            }
+
+            _compilation = value;
+            Messenger.Send(new BuildStateChangedMessage(value));
+        }
     }
 
     public bool IsCommandPaletteOpen
@@ -56,6 +77,9 @@ public partial class MainPageViewModel : UiThreadRecipient,
         get => CommandPalette.IsOpen;
         set => CommandPalette.IsOpen = value;
     }
+
+    /// <summary>Indica si alguna de las dos paletas está abierta.</summary>
+    public bool IsAnyPaletteOpen => CommandPalette.IsOpen || IncidentsPalette.IsOpen;
 
     public string CommandQuery
     {
@@ -86,27 +110,39 @@ public partial class MainPageViewModel : UiThreadRecipient,
     /// <summary>Se dispara cuando la paleta de comandos se abre y hay que enfocarla.</summary>
     public event Action? PaletteOpened;
 
+    /// <summary>Se dispara cuando la paleta de incidencias se abre y hay que enfocarla.</summary>
+    public event Action? IncidentsPaletteOpened;
+
     /// <summary>
     /// Crea el ViewModel del shell con las dependencias inyectadas por el
     /// contenedor de la aplicación.
     /// </summary>
     public MainPageViewModel(
         ProjectService projectService,
+        IBuildService buildService,
+        IncidentRecorder incidentRecorder,
         IMessenger messenger,
         EditorViewModel editor,
         StatusDockViewModel statusDock,
-        CommandPaletteViewModel commandPalette)
+        CommandPaletteViewModel commandPalette,
+        IncidentsPaletteViewModel incidentsPalette)
         : base(messenger)
     {
         ArgumentNullException.ThrowIfNull(projectService);
+        ArgumentNullException.ThrowIfNull(buildService);
+        ArgumentNullException.ThrowIfNull(incidentRecorder);
         ArgumentNullException.ThrowIfNull(editor);
         ArgumentNullException.ThrowIfNull(statusDock);
         ArgumentNullException.ThrowIfNull(commandPalette);
+        ArgumentNullException.ThrowIfNull(incidentsPalette);
 
         _projectService = projectService;
+        _buildService = buildService;
+        _incidentRecorder = incidentRecorder;
         Editor = editor;
         StatusDock = statusDock;
         CommandPalette = commandPalette;
+        IncidentsPalette = incidentsPalette;
 
         Editor.ShellCommandRequested += OnShellCommandRequested;
 
@@ -119,17 +155,33 @@ public partial class MainPageViewModel : UiThreadRecipient,
     public void UpdateTheme(bool isDark)
         => Messenger.Send(new ThemeChangedMessage(isDark));
 
-    /// <summary>Abre o cierra la paleta de comandos.</summary>
-    [RelayCommand]
-    public void ToggleCommandPalette()
+    /// <summary>Abre la paleta de comandos y ayuda (Ctrl+/).</summary>
+    public void OpenCommandPalette()
     {
-        bool wasOpen = CommandPalette.IsOpen;
-        CommandPalette.Toggle();
+        // Las dos paletas son independientes, pero no se superponen: abrir una
+        // cierra la otra.
+        IncidentsPalette.Close();
+        CommandPalette.OpenCommands();
+        PaletteOpened?.Invoke();
+    }
 
-        if (!wasOpen && CommandPalette.IsOpen)
-        {
-            PaletteOpened?.Invoke();
-        }
+    /// <summary>Abre la paleta de incidencias: errores y advertencias (Ctrl+.).</summary>
+    public void OpenIncidentsPalette()
+    {
+        CommandPalette.Close();
+        IncidentsPalette.Open();
+        IncidentsPaletteOpened?.Invoke();
+    }
+
+    /// <summary>
+    /// Abre la paleta de incidencias filtrada por una de sus dos listas. La
+    /// usan los contadores del dock de estado.
+    /// </summary>
+    public void OpenIncidentsPalette(IncidentSection section)
+    {
+        CommandPalette.Close();
+        IncidentsPalette.Open(section);
+        IncidentsPaletteOpened?.Invoke();
     }
 
     /// <summary>Abre la paleta con un prefijo ya escrito (por ejemplo, «/»).</summary>
@@ -139,6 +191,10 @@ public partial class MainPageViewModel : UiThreadRecipient,
     /// <summary>Cierra la paleta de comandos.</summary>
     [RelayCommand]
     public void CloseCommandPalette() => CommandPalette.Close();
+
+    /// <summary>Cierra la paleta de incidencias.</summary>
+    [RelayCommand]
+    public void CloseIncidentsPalette() => IncidentsPalette.Close();
 
     /// <summary>
     /// Abre un proyecto o archivo fuente, lo carga en el componente de edición
@@ -186,6 +242,8 @@ public partial class MainPageViewModel : UiThreadRecipient,
         // El editor es el dueño del documento: abre el archivo en el LSP y
         // publica el texto normalizado para que la vista lo muestre.
         Editor.OpenDocument(DocumentText.Normalize(sourceText), SourceFilePath);
+        Editor.ClearBuildDiagnostics();
+        Compilation = BuildState.NotCompiled;
 
         UpdateDocumentTitle();
         StatusText = IsProjectOpen
@@ -194,12 +252,12 @@ public partial class MainPageViewModel : UiThreadRecipient,
     }
 
     /// <summary>
-    /// Guarda el documento vigente en el archivo fuente abierto. Si está
-    /// activo el formateo al guardar, el editor lo aplica antes de escribir.
+    /// Guarda el documento vigente en el archivo fuente abierto. El formateo
+    /// al guardar es el comportamiento predeterminado del editor.
     /// </summary>
     public bool SaveSource()
     {
-        if (FormatOnSave)
+        if (!string.IsNullOrWhiteSpace(Editor.CurrentText))
         {
             Editor.RequestFormatForSave();
         }
@@ -216,6 +274,156 @@ public partial class MainPageViewModel : UiThreadRecipient,
         return true;
     }
 
+    /// <summary>
+    /// Compila el proyecto abierto: formatea el documento completo, guarda los
+    /// cambios pendientes y ejecuta el motor compartido en segundo plano.
+    /// </summary>
+    [RelayCommand]
+    public async Task BuildProjectAsync()
+    {
+        if (!IsProjectOpen || _projectService.ProjectFilePath is not { } projectFilePath)
+        {
+            StatusText = "Compilación no disponible: abre un proyecto FluentASM.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(Editor.CurrentText))
+        {
+            StatusText = "Compilación no disponible: escribe código antes de compilar.";
+            return;
+        }
+
+        if (_buildInProgress)
+        {
+            StatusText = "Ya hay una compilación en proceso.";
+            return;
+        }
+
+        _buildInProgress = true;
+        int buildId = ++_buildSequence;
+        string capturedProject = projectFilePath;
+
+        try
+        {
+            Compilation = BuildState.Running;
+            Editor.ClearBuildDiagnostics();
+
+            if (!Editor.RequestFormatForBuild())
+            {
+                Compilation = BuildState.Failed;
+                StatusText = "No se pudo formatear el documento; no se compiló.";
+                return;
+            }
+
+            string capturedText = Editor.CurrentText;
+            if (Editor.IsDirty)
+            {
+                if (!_projectService.SaveSource(capturedText))
+                {
+                    Compilation = BuildState.Failed;
+                    StatusText = "No se pudo guardar el archivo; no se compiló.";
+                    return;
+                }
+
+                Editor.MarkSaved(capturedText);
+            }
+
+            IdeBuildResult result = await _buildService.BuildAsync(capturedProject);
+            if (buildId != _buildSequence)
+            {
+                return;
+            }
+
+            ApplyBuildResult(result, capturedProject, capturedText);
+        }
+        catch (OperationCanceledException)
+        {
+            Compilation = BuildState.Failed;
+            StatusText = "Compilación cancelada.";
+        }
+        catch (Exception ex)
+        {
+            _incidentRecorder.RecordException(ex, "MainPageViewModel.BuildProjectAsync", capturedProject);
+            Compilation = BuildState.Failed;
+            StatusText = $"Error inesperado al compilar: {ex.Message}";
+        }
+        finally
+        {
+            _buildInProgress = false;
+        }
+    }
+
+    private void ApplyBuildResult(
+        IdeBuildResult result,
+        string projectPath,
+        string capturedText)
+    {
+        bool sameProject = IsProjectOpen
+            && string.Equals(
+                _projectService.ProjectFilePath,
+                projectPath,
+                StringComparison.OrdinalIgnoreCase);
+        bool sameText = string.Equals(Editor.CurrentText, capturedText, StringComparison.Ordinal);
+
+        if (sameProject && sameText)
+        {
+            Editor.ApplyBuildDiagnostics(result.Diagnostics, result.SourceSnapshots);
+        }
+
+        int errors = result.Diagnostics.Count(diagnostic => diagnostic.Severity is CoreSeverity.Error);
+        int warnings = result.Diagnostics.Count(diagnostic => diagnostic.Severity is CoreSeverity.Warning);
+
+        switch (result.Outcome)
+        {
+            case BuildOutcome.Succeeded:
+                Compilation = BuildState.Succeeded;
+                StatusText = FormatSuccessStatus(result);
+                break;
+
+            case BuildOutcome.FailedDiagnostics:
+                Compilation = BuildState.Failed;
+                StatusText = sameProject && sameText
+                    ? $"Compilación fallida: {errors} error(es), {warnings} advertencia(s)."
+                    : $"Compilación fallida: {errors} error(es), {warnings} advertencia(s). "
+                      + "Los diagnósticos corresponden a la captura guardada.";
+                break;
+
+            case BuildOutcome.FailedInfrastructure:
+                Compilation = BuildState.Failed;
+                StatusText = $"No se pudo escribir la imagen: {result.ErrorMessage}";
+                break;
+
+            default:
+                Compilation = BuildState.Failed;
+                StatusText = "La compilación terminó en un estado desconocido.";
+                break;
+        }
+    }
+
+    private static string FormatSuccessStatus(IdeBuildResult result)
+    {
+        if (string.IsNullOrWhiteSpace(result.OutputPath))
+        {
+            return "Compilación exitosa.";
+        }
+
+        long size = 0;
+        try
+        {
+            size = new FileInfo(result.OutputPath).Length;
+        }
+        catch (Exception exception) when (
+            exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException
+            or NotSupportedException)
+        {
+            // El tamaño es informativo; la ruta ya se muestra.
+        }
+
+        return $"Compilación exitosa: {result.OutputPath} ({size} byte(s)).";
+    }
+
     void IRecipient<PaletteCommandExecutedMessage>.Receive(PaletteCommandExecutedMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -228,6 +436,12 @@ public partial class MainPageViewModel : UiThreadRecipient,
         RunOnUiThread(UpdateDocumentTitle);
     }
 
+    void IRecipient<OpenIncidentsPaletteMessage>.Receive(OpenIncidentsPaletteMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RunOnUiThread(() => OpenIncidentsPalette(message.Section));
+    }
+
     /// <summary>
     /// Resuelve los comandos globales que llegan desde el editor (atajos de
     /// teclado) o desde la propia paleta.
@@ -236,10 +450,6 @@ public partial class MainPageViewModel : UiThreadRecipient,
     {
         switch (command)
         {
-            case ShellCommands.TogglePalette:
-                ToggleCommandPalette();
-                break;
-
             case ShellCommands.Open:
                 OpenProjectRequested?.Invoke();
                 break;
@@ -249,7 +459,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 break;
 
             default:
-                // El resto de comandos (por ejemplo /run, /build o /simbolos)
+                // El resto de comandos (por ejemplo /run, /build o /symbols)
                 // se resuelven con el catálogo de la paleta de comandos.
                 CommandPalette.ExecuteCommand(command);
                 break;
@@ -260,11 +470,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
     {
         switch (item.Command)
         {
-            case "/problema":
-                Editor.GoToFirstDiagnostic();
-                break;
-
-            case "/reanalizar":
+            case "/revalidate":
                 Editor.RequestRevalidate();
                 break;
 
@@ -280,36 +486,32 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 Editor.RequestFormat();
                 break;
 
-            case "/format al guardar":
-                FormatOnSave = !FormatOnSave;
-                break;
-
-            case "/esquema":
+            case "/outline":
             case ShellCommands.Symbols:
                 Editor.RequestOutline();
                 break;
 
-            case "/sucesos":
-                if (!CommandPalette.ShowIncidentsLog())
+            case "/events":
+                if (!CommandPalette.ShowEventsLog())
                 {
                     StatusText = "Registro de sucesos vacío.";
                 }
                 break;
 
             case ShellCommands.Build:
-                StatusText = "La compilación real estará disponible en Fase 2.";
+                _ = BuildProjectAsync();
                 break;
 
             case ShellCommands.Run:
                 StatusText = "La ejecución real estará disponible en Fase 2.";
                 break;
 
-            case "/disasm":
-                StatusText = "El desensamblado real estará disponible en Fase 2.";
-                break;
-
             default:
-                StatusText = $"Referencia: {item.Command}";
+                // Las entradas de referencia y los sucesos no ejecutan nada:
+                // su contenido informative se muestra en el estado.
+                StatusText = item.IsCommand
+                    ? $"Referencia: {item.Command}"
+                    : item.Description;
                 break;
         }
     }
@@ -321,7 +523,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
     private void UpdateDocumentTitle()
     {
         var suffix = Editor.IsDirty ? " *" : string.Empty;
-        string title;
+        string title = WindowTitle;
         if (IsProjectOpen && !string.IsNullOrEmpty(ProjectName))
         {
             title = $"{ProjectName}.fasm{suffix}";
@@ -329,10 +531,6 @@ public partial class MainPageViewModel : UiThreadRecipient,
         else if (!string.IsNullOrEmpty(SourceFilePath))
         {
             title = Path.GetFileName(SourceFilePath) + suffix;
-        }
-        else
-        {
-            title = DocumentFileName + suffix;
         }
 
         Messenger.Send(new DocumentTitleChangedMessage(title));

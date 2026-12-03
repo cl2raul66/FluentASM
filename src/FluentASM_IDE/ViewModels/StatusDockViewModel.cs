@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using FluentASM_IDE.Messages;
 using FluentASM_IDE.Models;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 
@@ -10,13 +11,15 @@ namespace FluentASM_IDE.ViewModels;
 
 /// <summary>
 /// Estado de presentación del dock de estado inferior. Recibe las variaciones
-/// del documento por mensajería y expone los comandos que el shell resuelve
-/// (navegación a diagnósticos y cambio de «Formatear al guardar»).
+/// del documento por mensajería y expone los comandos de navegación a
+/// diagnósticos.
 /// </summary>
 public partial class StatusDockViewModel : UiThreadRecipient,
     IRecipient<CursorPositionChangedMessage>,
     IRecipient<DiagnosticsSummaryChangedMessage>,
     IRecipient<DocumentTitleChangedMessage>,
+    IRecipient<DocumentDirtyChangedMessage>,
+    IRecipient<BuildStateChangedMessage>,
     IRecipient<StatusTextChangedMessage>,
     IRecipient<ThemeChangedMessage>
 {
@@ -24,6 +27,11 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     private static readonly SolidColorBrush ErrorCountBrushLight = new(Color.FromArgb(255, 186, 26, 26));
     private static readonly SolidColorBrush WarningCountBrushDark = new(Color.FromArgb(255, 255, 212, 190));
     private static readonly SolidColorBrush WarningCountBrushLight = new(Color.FromArgb(255, 168, 83, 0));
+    private static readonly SolidColorBrush SuccessBrushDark = new(Color.FromArgb(255, 108, 203, 95));
+    private static readonly SolidColorBrush SuccessBrushLight = new(Color.FromArgb(255, 14, 112, 14));
+    private static readonly SolidColorBrush MutedBrushDark = new(Color.FromArgb(255, 189, 196, 199));
+    private static readonly SolidColorBrush MutedBrushLight = new(Color.FromArgb(255, 74, 79, 87));
+    private static readonly SolidColorBrush AccentBrush = new(Color.FromArgb(255, 0, 103, 192));
 
     private bool _isDarkTheme = true;
 
@@ -31,7 +39,7 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     public partial string StatusText { get; set; } = "Listo";
 
     [ObservableProperty]
-    public partial string DocumentTitle { get; set; } = IdeDefaults.DocumentFileName;
+    public partial string DocumentTitle { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial string Encoding { get; set; } = "UTF-8";
@@ -44,10 +52,14 @@ public partial class StatusDockViewModel : UiThreadRecipient,
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DiagnosticErrorSummary))]
+    [NotifyPropertyChangedFor(nameof(HasErrors))]
+    [NotifyPropertyChangedFor(nameof(DiagnosticErrorVisibility))]
     public partial int DiagnosticErrorCount { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DiagnosticWarningSummary))]
+    [NotifyPropertyChangedFor(nameof(HasWarnings))]
+    [NotifyPropertyChangedFor(nameof(DiagnosticWarningVisibility))]
     public partial int DiagnosticWarningCount { get; set; }
 
     [ObservableProperty]
@@ -59,7 +71,16 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     public partial int CurrentCol { get; set; } = 1;
 
     [ObservableProperty]
-    public partial bool FormatOnSave { get; set; }
+    [NotifyPropertyChangedFor(nameof(EditionIcon))]
+    [NotifyPropertyChangedFor(nameof(EditionText))]
+    [NotifyPropertyChangedFor(nameof(EditionBrush))]
+    public partial EditionState Edition { get; set; } = EditionState.Clean;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CompilationIcon))]
+    [NotifyPropertyChangedFor(nameof(CompilationText))]
+    [NotifyPropertyChangedFor(nameof(CompilationBrush))]
+    public partial BuildState Compilation { get; set; } = BuildState.NotCompiled;
 
     public string CursorPositionFormatted => $"Ln {CurrentLine}, Col {CurrentCol}";
 
@@ -71,9 +92,92 @@ public partial class StatusDockViewModel : UiThreadRecipient,
         ? "1 advertencia"
         : $"{DiagnosticWarningCount} advertencias";
 
+    /// <summary>Indica que hay errores que consultar.</summary>
+    public bool HasErrors => DiagnosticErrorCount > 0;
+
+    /// <summary>Indica que hay advertencias que consultar.</summary>
+    public bool HasWarnings => DiagnosticWarningCount > 0;
+
+    /// <summary>
+    /// Visibilidad del contador de errores: una lista vacía no ocupa sitio en
+    /// el dock.
+    /// </summary>
+    public Visibility DiagnosticErrorVisibility => HasErrors ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>
+    /// Visibilidad del contador de advertencias: una lista vacía no ocupa
+    /// sitio en el dock.
+    /// </summary>
+    public Visibility DiagnosticWarningVisibility => HasWarnings ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Icono del estado de edición.</summary>
+    public FluentIconKind EditionIcon => Edition == EditionState.Dirty
+        ? FluentIconKind.DocumentEdit
+        : FluentIconKind.Document;
+
+    /// <summary>Texto visible del estado de edición.</summary>
+    public string EditionText => Edition == EditionState.Dirty ? "Modificado" : "Sin cambios";
+
+    /// <summary>Color del icono del estado de edición.</summary>
+    public SolidColorBrush EditionBrush => Edition == EditionState.Dirty
+        ? AccentBrush
+        : MutedBrush;
+
+    /// <summary>Icono del estado de compilación.</summary>
+    public FluentIconKind CompilationIcon => Compilation switch
+    {
+        BuildState.Running => FluentIconKind.Sync,
+        BuildState.Succeeded => FluentIconKind.CheckmarkCircle,
+        BuildState.Failed => FluentIconKind.Error,
+        _ => FluentIconKind.Code
+    };
+
+    /// <summary>Texto visible del estado de compilación.</summary>
+    public string CompilationText => Compilation switch
+    {
+        BuildState.Running => "En proceso",
+        BuildState.Succeeded => "Exitosa",
+        BuildState.Failed => "Fallida",
+        _ => "Sin compilar"
+    };
+
+    /// <summary>Color del icono del estado de compilación.</summary>
+    public SolidColorBrush CompilationBrush => Compilation switch
+    {
+        BuildState.Running => AccentBrush,
+        BuildState.Succeeded => SuccessBrush,
+        BuildState.Failed => DiagnosticErrorBrush,
+        _ => MutedBrush
+    };
+
+    /// <summary>
+    /// Icono de la zona de ejecución. En la Fase 2A la ejecución real no está
+    /// disponible: la zona queda reservada y atenuada.
+    /// </summary>
+    public FluentIconKind ExecuteIcon => FluentIconKind.Play;
+
+    /// <summary>Texto visible de la zona de ejecución.</summary>
+    public string ExecuteText => "No disponible";
+
+    /// <summary>Color atenuado de la zona de ejecución.</summary>
+    public SolidColorBrush ExecuteBrush => MutedBrush;
+
+    /// <summary>Icono del contador de errores.</summary>
+    public FluentIconKind DiagnosticErrorIcon => FluentIconKind.Error;
+
+    /// <summary>Icono del contador de advertencias.</summary>
+    public FluentIconKind DiagnosticWarningIcon => FluentIconKind.Warning;
+
+    /// <summary>Icono de la acción de formatear.</summary>
+    public FluentIconKind FormatIcon => FluentIconKind.TextFormat;
+
     public SolidColorBrush DiagnosticErrorBrush => _isDarkTheme ? ErrorCountBrushDark : ErrorCountBrushLight;
 
     public SolidColorBrush DiagnosticWarningBrush => _isDarkTheme ? WarningCountBrushDark : WarningCountBrushLight;
+
+    private SolidColorBrush SuccessBrush => _isDarkTheme ? SuccessBrushDark : SuccessBrushLight;
+
+    private SolidColorBrush MutedBrush => _isDarkTheme ? MutedBrushDark : MutedBrushLight;
 
     public StatusDockViewModel(IMessenger messenger)
         : base(messenger)
@@ -82,25 +186,18 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     }
 
     /// <summary>
-    /// Al alternar «Formatear al guardar» se actualiza el mensaje de estado y
-    /// se avisa a la paleta para que refresque la descripción del comando.
+    /// Abre la paleta de incidencias filtrada por errores.
     /// </summary>
-    partial void OnFormatOnSaveChanged(bool value)
-    {
-        StatusText = value
-            ? "Formatear al guardar: activado."
-            : "Formatear al guardar: desactivado.";
-
-        Messenger.Send(new FormatOnSaveChangedMessage(value));
-    }
-
     [RelayCommand]
-    private void GoToFirstError()
-        => Messenger.Send(new GoToFirstErrorDiagnosticMessage());
+    private void ShowErrors()
+        => Messenger.Send(new OpenIncidentsPaletteMessage(IncidentSection.Errors));
 
+    /// <summary>
+    /// Abre la paleta de incidencias filtrada por advertencias.
+    /// </summary>
     [RelayCommand]
-    private void GoToFirstWarning()
-        => Messenger.Send(new GoToFirstWarningDiagnosticMessage());
+    private void ShowWarnings()
+        => Messenger.Send(new OpenIncidentsPaletteMessage(IncidentSection.Warnings));
 
     void IRecipient<CursorPositionChangedMessage>.Receive(CursorPositionChangedMessage message)
     {
@@ -128,6 +225,18 @@ public partial class StatusDockViewModel : UiThreadRecipient,
         RunOnUiThread(() => DocumentTitle = message.Title);
     }
 
+    void IRecipient<DocumentDirtyChangedMessage>.Receive(DocumentDirtyChangedMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RunOnUiThread(() => Edition = message.IsDirty ? EditionState.Dirty : EditionState.Clean);
+    }
+
+    void IRecipient<BuildStateChangedMessage>.Receive(BuildStateChangedMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RunOnUiThread(() => Compilation = message.State);
+    }
+
     void IRecipient<StatusTextChangedMessage>.Receive(StatusTextChangedMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -142,6 +251,9 @@ public partial class StatusDockViewModel : UiThreadRecipient,
             _isDarkTheme = message.IsDark;
             OnPropertyChanged(nameof(DiagnosticErrorBrush));
             OnPropertyChanged(nameof(DiagnosticWarningBrush));
+            OnPropertyChanged(nameof(EditionBrush));
+            OnPropertyChanged(nameof(CompilationBrush));
+            OnPropertyChanged(nameof(ExecuteBrush));
         });
     }
 }

@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
 using Windows.UI.Core;
+using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
 
 namespace FluentASM_IDE;
 
@@ -47,6 +48,10 @@ public sealed partial class MainPage : Page
         ViewModel.OpenProjectRequested += OnOpenProjectRequested;
         ViewModel.SaveRequested += OnSaveRequested;
         ViewModel.PaletteOpened += OnPaletteOpened;
+        ViewModel.IncidentsPaletteOpened += OnIncidentsPaletteOpened;
+
+        EditorControl.SafeZoneAnchorInversionRequested += OnSafeZoneAnchorInversionRequested;
+        IncidentsPaletteControl.CoveredBandChanged += OnIncidentsPaletteBandChanged;
 
         ActualThemeChanged += OnActualThemeChanged;
         Loaded += MainPage_Loaded;
@@ -62,23 +67,16 @@ public sealed partial class MainPage : Page
         // Procesar argumentos de lanzamiento y activación por archivo.
         ProcessLaunchArguments();
 
-        // Si no se ha abierto ningún proyecto, el editor muestra el ejemplo
-        // en memoria.
-        if (!ViewModel.Editor.HasOpenDocument)
-        {
-            ViewModel.Editor.LoadInitialSample();
-        }
-
-        // Asegurar foco para atajos de teclado de página (Ctrl+O, Ctrl+P, etc.).
+        // Asegurar foco para atajos de teclado de página (Ctrl+O, Ctrl+S, etc.).
         this.Focus(FocusState.Programmatic);
         this.GotFocus += (_, _) =>
         {
             // GotFocus se emite de forma asíncrona y se propaga desde
-            // cualquier descendiente que reciba el foco. Con la paleta
-            // abierta, el foco pertenece a su caja de búsqueda: sin esta
+            // cualquier descendiente que reciba el foco. Con una paleta
+            // abierta, el foco pertenece a su control de entrada: sin esta
             // guarda la página devolvía el foco al editor en cuanto el
             // evento llegaba hasta ella y la paleta perdía el foco.
-            if (ViewModel.IsCommandPaletteOpen)
+            if (ViewModel.IsAnyPaletteOpen)
             {
                 return;
             }
@@ -283,7 +281,118 @@ public sealed partial class MainPage : Page
         ViewModel.Editor.RequestFocus();
     }
 
+    /// <summary>
+    /// Al cerrarse la paleta de incidencias el foco vuelve al editor y la
+    /// banda reservada se libera.
+    /// </summary>
+    private void OnIncidentsPaletteClosed(object sender, EventArgs e)
+    {
+        ViewModel.CloseIncidentsPalette();
+        ApplyIncidentsPaletteBand();
+        ViewModel.Editor.RequestFocus();
+    }
+
     private void OnPaletteOpened() => CommandPaletteControl.FocusInput();
+
+    private void OnIncidentsPaletteOpened()
+    {
+        ApplyIncidentsPaletteBand();
+        IncidentsPaletteControl.FocusInput();
+    }
+
+    /// <summary>
+    /// La banda que cubre la caja flotante de la paleta de incidencias se
+    /// reserva en el editor: las líneas inspeccionadas nunca deben quedar
+    /// debajo.
+    /// </summary>
+    private void ApplyIncidentsPaletteBand()
+    {
+        EditorControl.ReservedTopHeight = IncidentsPaletteControl.CoveredTopHeight;
+        EditorControl.ReservedBottomHeight = IncidentsPaletteControl.CoveredBottomHeight;
+    }
+
+    private void OnIncidentsPaletteBandChanged(object? sender, EventArgs e)
+        => ApplyIncidentsPaletteBand();
+
+    /// <summary>
+    /// El editor no ha podido colocar la línea inspeccionada en la zona
+    /// segura: la paleta de incidencias invierte su anclaje (de arriba abajo o
+    /// al revés) y la línea se revela de nuevo con la banda nueva.
+    /// </summary>
+    private void OnSafeZoneAnchorInversionRequested(DiagnosticItem diagnostic)
+    {
+        if (!IncidentsPaletteControl.InvertAnchor())
+        {
+            return;
+        }
+
+        ApplyIncidentsPaletteBand();
+
+        DispatcherQueue? queue = DispatcherQueue;
+        if (queue is null)
+        {
+            EditorControl.RevealDiagnostic(diagnostic);
+            return;
+        }
+
+        queue.TryEnqueue(() => EditorControl.RevealDiagnostic(diagnostic));
+    }
+
+    /// <summary>
+    /// Atiende los atajos que deben ganar al control con foco. <c>Ctrl+B</c>
+    /// se intercepta aquí porque el <see cref="RichEditBox"/> lo consume como
+    /// negrita antes de que llegue al <c>KeyDown</c> burbujeante de la página.
+    /// </summary>
+    private void OnPagePreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        // Ignora la repetición automática de la tecla: una pulsación física
+        // equivale a una sola acción.
+        if (e.KeyStatus.WasKeyDown)
+        {
+            return;
+        }
+
+        bool isCtrl = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) &
+                       CoreVirtualKeyStates.Down) != 0;
+        if (!isCtrl)
+        {
+            return;
+        }
+
+        bool isShift = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) &
+                        CoreVirtualKeyStates.Down) != 0;
+
+        if (e.Key == VirtualKey.B)
+        {
+            e.Handled = true;
+
+            if (!ViewModel.IsAnyPaletteOpen)
+            {
+                _ = ViewModel.BuildProjectAsync();
+            }
+
+            return;
+        }
+
+        // Ctrl+. abre la paleta de incidencias (errores y advertencias).
+        if (e.Key == VirtualKey.Decimal || (int)e.Key == 190)
+        {
+            e.Handled = true;
+            ViewModel.OpenIncidentsPalette();
+            return;
+        }
+
+        // Ctrl+/ abre la paleta de comandos y ayuda. Se acepta OEM_2 y, en
+        // teclados donde «/» exige Mayús (por ejemplo el español, Shift+7),
+        // esa combinación.
+        if (e.Key == VirtualKey.Divide ||
+            (int)e.Key == 191 ||
+            (isShift && e.Key == VirtualKey.Number7))
+        {
+            e.Handled = true;
+            ViewModel.OpenCommandPalette();
+        }
+    }
 
     private void OnPageKeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -297,18 +406,11 @@ public sealed partial class MainPage : Page
                 ViewModel.CloseCommandPalette();
                 e.Handled = true;
             }
-        }
-        else if (isCtrl && e.Key == VirtualKey.P)
-        {
-            ViewModel.ToggleCommandPalette();
-            e.Handled = true;
-        }
-        else if (isCtrl && (int)e.Key == 190) // 190 = OemPeriod (tecla punto normal)
-        {
-            // Ctrl+. (punto normal) - Quick fix. El editor es el dueño de la
-            // acción; el shell solo reenvía la petición.
-            ViewModel.Editor.RequestQuickFixAtCaret();
-            e.Handled = true;
+            else if (ViewModel.IncidentsPalette.IsOpen)
+            {
+                ViewModel.CloseIncidentsPalette();
+                e.Handled = true;
+            }
         }
         else if (isCtrl && e.Key == VirtualKey.O)
         {

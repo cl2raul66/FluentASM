@@ -25,7 +25,7 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
     public string Modifies { get; set; } = string.Empty;
     public string Returns { get; set; } = string.Empty;
     public string FlagsAffected { get; set; } = "Ninguna";
-    public string IconGlyph { get; set; } = "\uE756";
+    public FluentIconKind Icon { get; set; } = FluentIconKind.Code;
     public string IconColorHex { get; set; } = "#60CDFF";
     public string Category { get; set; } = "Methods";
     public bool HasDocumentation { get; set; }
@@ -42,15 +42,15 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
         FluentASM.Lsp.Protocol.LspCompletionItem lsp,
         LspRange? replaceRange = null)
     {
-        string glyph = lsp.Kind switch
+        FluentIconKind icon = lsp.Kind switch
         {
-            FluentASM.Lsp.Protocol.CompletionItemKind.Method => "\uE756",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Variable => "\uE713",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Field => "\uE805",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Function => "\uE8EE",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Keyword => "\uE8D4",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Reference => "\uE8EC",
-            _ => "\uE756"
+            FluentASM.Lsp.Protocol.CompletionItemKind.Method => FluentIconKind.Code,
+            FluentASM.Lsp.Protocol.CompletionItemKind.Variable => FluentIconKind.Variable,
+            FluentASM.Lsp.Protocol.CompletionItemKind.Field => FluentIconKind.Field,
+            FluentASM.Lsp.Protocol.CompletionItemKind.Function => FluentIconKind.Symbols,
+            FluentASM.Lsp.Protocol.CompletionItemKind.Keyword => FluentIconKind.Keyword,
+            FluentASM.Lsp.Protocol.CompletionItemKind.Reference => FluentIconKind.Reference,
+            _ => FluentIconKind.Code
         };
 
         string colorHex = lsp.Kind switch
@@ -91,7 +91,7 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
             Modifies = lsp.Metadata?.Modifies ?? "Ninguno",
             Returns = lsp.Metadata?.Returns ?? "void",
             FlagsAffected = lsp.Metadata?.FlagsAffected ?? "Ninguna",
-            IconGlyph = glyph,
+            Icon = icon,
             IconColorHex = colorHex,
             Category = category,
             Documentation = lsp.Documentation?.Value ?? string.Empty,

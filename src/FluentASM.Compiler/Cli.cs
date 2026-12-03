@@ -1,4 +1,5 @@
 using System.Reflection;
+using FluentASM.Build;
 using FluentASM.Core.Diagnostics;
 using FluentASM.Core.Encoding;
 using FluentASM.Core.Execution;

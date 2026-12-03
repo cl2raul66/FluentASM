@@ -65,7 +65,7 @@ public interface IEditorViewModel
 
     /// <summary>
     /// Pide al <em>shell</em> que ejecute un comando global (por ejemplo
-    /// <c>/abrir</c>, <c>/guardar</c>, <c>/run</c> o <c>/simbolos</c>).
+    /// <c>/open</c>, <c>/save</c>, <c>/run</c> o <c>/symbols</c>).
     /// </summary>
     void RequestShellCommand(string command);
 }

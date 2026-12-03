@@ -23,9 +23,9 @@ public sealed record DocumentTitleChangedMessage(string Title);
 public sealed record DocumentUriChangedMessage(string DocumentUri);
 
 /// <summary>
-/// Estado de la opción «Formatear al guardar».
+/// Estado persistente de la compilación para el dock de estado.
 /// </summary>
-public sealed record FormatOnSaveChangedMessage(bool IsFormatOnSave);
+public sealed record BuildStateChangedMessage(BuildState State);
 
 /// <summary>
 /// Tema efectivo de la aplicación, para que los componentes independientes
@@ -35,13 +35,27 @@ public sealed record ThemeChangedMessage(bool IsDark);
 
 /// <summary>
 /// El dock de estado solicita navegar al primer error del documento.
+/// <para>
+/// Se conserva por compatibilidad con otros emisores; la acción principal de
+/// los contadores es abrir el buscador de incidencias filtrado.
+/// </para>
 /// </summary>
 public sealed record GoToFirstErrorDiagnosticMessage;
 
 /// <summary>
 /// El dock de estado solicita navegar a la primera advertencia del documento.
+/// <para>
+/// Se conserva por compatibilidad con otros emisores; la acción principal de
+/// los contadores es abrir el buscador de incidencias filtrado.
+/// </para>
 /// </summary>
 public sealed record GoToFirstWarningDiagnosticMessage;
+
+/// <summary>
+/// El dock de estado solicita abrir el buscador de incidencias filtrado por
+/// una de sus dos listas.
+/// </summary>
+public sealed record OpenIncidentsPaletteMessage(IncidentSection Section);
 
 /// <summary>
 /// La paleta de comandos confirma la ejecución de un elemento. El shell es
@@ -50,16 +64,16 @@ public sealed record GoToFirstWarningDiagnosticMessage;
 public sealed record PaletteCommandExecutedMessage(CommandPaletteItem Item);
 
 /// <summary>
-/// La paleta de comandos se ha abierto y el editor debe invalidar la sesión
-/// de autocompletado vigente.
+/// Una paleta (comandos o incidencias) se ha abierto y el editor debe invalidar
+/// la sesión de autocompletado vigente.
 /// </summary>
-public sealed record CommandPaletteOpenedMessage;
+public sealed record PaletteOpenedMessage;
 
 /// <summary>
-/// La paleta de comandos se ha cerrado: el editor puede volver a publicar
-/// sugerencias.
+/// Una paleta (comandos o incidencias) se ha cerrado: el editor puede volver a
+/// publicar sugerencias.
 /// </summary>
-public sealed record CommandPaletteClosedMessage;
+public sealed record PaletteClosedMessage;
 
 /// <summary>
 /// Mensaje de estado dirigido a la barra de estado inferior.
