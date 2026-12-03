@@ -67,6 +67,7 @@ La solución .NET (`FluentASM.Core`, `FluentASM.Compiler`) ya lee y valida el `.
 ## Estructura del repositorio
 
 - `src/` → Código fuente del compilador y herramientas (`FluentASM.Core`, `FluentASM.Compiler`, `FluentASM.Sample`, etc.) y la solución `src/FluentASM.slnx`.
+- `src/fSample/` → Proyecto único de validación manual: imprime por COM1 y se ejecuta en QEMU con `F5` / `/run`.
 - `rsc/` → Recursos de prueba y ejemplos (se añaden conforme se necesiten).
 - `.github/` → Plantillas de issues, Pull Requests y flujos de CI/CD.
 

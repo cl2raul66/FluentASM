@@ -4,6 +4,16 @@ Proyecto único de validación manual del IDE. Ejercita el flujo completo de
 Fase 2B: formateo, guardado, compilación real, empaquetado `.img` y lanzamiento
 de QEMU con `F5` o `/run`.
 
+## Alcance
+
+- Es **un solo proyecto**, no un `.fworkspace`: el modo multi-proyecto
+  pertenece a Fase 2C y todavía no está disponible.
+- No se añade a `FluentASM.slnx` ni sustituye a `src/miCalculadoraCli`, que se
+  conserva como ejemplo mínimo de compilación y llamada entre rutinas.
+- No modifica `src/FluentASM.Sample/samples/`, que sigue siendo el banco
+  estable de validación automática del compilador.
+- `fSample.x64` y `fSample.img` son artefactos generados e ignorados por Git.
+
 ## Resultado esperado
 
 La consola de QEMU muestra por COM1:
