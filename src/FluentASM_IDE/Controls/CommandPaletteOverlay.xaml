@@ -3,6 +3,7 @@
     x:Class="FluentASM_IDE.Controls.CommandPaletteOverlay"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FluentASM_IDE.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
@@ -116,12 +117,11 @@
                                                 VerticalAlignment="Center"
                                                 Orientation="Horizontal"
                                                 Spacing="10">
-                                                <FontIcon
+                                                <controls:FluentIconView
                                                     VerticalAlignment="Center"
-                                                    FontFamily="{StaticResource FluentIconFontFamily}"
-                                                    FontSize="14"
+                                                    Size="14"
                                                     Foreground="{Binding IconBrush}"
-                                                    Glyph="{Binding IconGlyph}" />
+                                                    Icon="{Binding Icon}" />
 
                                                 <TextBlock
                                                     VerticalAlignment="Center"

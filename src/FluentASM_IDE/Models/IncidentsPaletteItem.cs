@@ -19,8 +19,8 @@ public sealed partial class IncidentsPaletteItem : ObservableObject
     /// <summary>Ubicación visible: «archivo:línea:columna».</summary>
     public string Location { get; set; } = string.Empty;
 
-    /// <summary>Glifo del icono de Fluent.</summary>
-    public string IconGlyph { get; set; } = FluentIcon.Error;
+    /// <summary>Icono vectorial de la incidencia.</summary>
+    public FluentIconKind Icon { get; set; } = FluentIconKind.Error;
 
     /// <summary>Color hexadecimal del icono.</summary>
     public string IconColorHex { get; set; } = "#FFB4AB";

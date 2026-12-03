@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
+<?xml version="1.0" encoding="utf-8" ?>
 <Page
     x:Class="FluentASM_IDE.MainPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -19,7 +19,7 @@
         </Grid.RowDefinitions>
 
         <!--  ==============================================  -->
-        <!--  FILA 0: COMPONENTE DE EDITOR INDEPENDIENTE.     -->
+        <!--  FILA 0: COMPONENTE DE EDITOR INDEPENDIENTE.  -->
         <!--  ==============================================  -->
         <controls:CodeEditorControl
             x:Name="EditorControl"
@@ -27,7 +27,7 @@
             ViewModel="{x:Bind ViewModel.Editor, Mode=OneWay}" />
 
         <!--  ==============================================  -->
-        <!--  ROW 1: FLOATING AMBIENT STATUS DOCK (28px)      -->
+        <!--  ROW 1: FLOATING AMBIENT STATUS DOCK (28px)  -->
         <!--  ==============================================  -->
         <controls:StatusDock
             x:Name="StatusDockControl"
@@ -36,7 +36,7 @@
             ViewModel="{x:Bind ViewModel.StatusDock, Mode=OneWay}" />
 
         <!--  ==============================================  -->
-        <!--  COMMAND PALETTE MODAL OVERLAY (Ctrl+/)          -->
+        <!--  COMMAND PALETTE MODAL OVERLAY (Ctrl+/)  -->
         <!--  ==============================================  -->
         <controls:CommandPaletteOverlay
             x:Name="CommandPaletteControl"
@@ -48,7 +48,7 @@
             ViewModel="{x:Bind ViewModel.CommandPalette, Mode=OneWay}" />
 
         <!--  ==============================================  -->
-        <!--  INCIDENTS PALETTE MODAL OVERLAY (Ctrl+.)         -->
+        <!--  INCIDENTS PALETTE MODAL OVERLAY (Ctrl+.)  -->
         <!--  ==============================================  -->
         <controls:IncidentsPaletteOverlay
             x:Name="IncidentsPaletteControl"

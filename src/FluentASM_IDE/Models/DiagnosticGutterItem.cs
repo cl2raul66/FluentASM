@@ -19,11 +19,11 @@ public sealed partial class DiagnosticGutterItem : ObservableObject
     public partial int Line { get; set; }
 
     /// <summary>
-    /// Glifo del icono de Fluent. Permanece vacío cuando la línea no tiene
-    /// incidencias.
+    /// Icono vectorial de la incidencia. Permanece vacío cuando la línea no
+    /// tiene incidencias.
     /// </summary>
     [ObservableProperty]
-    public partial string Glyph { get; set; } = string.Empty;
+    public partial FluentIconKind Icon { get; set; } = FluentIconKind.None;
 
     /// <summary>Color hexadecimal del icono.</summary>
     [ObservableProperty]

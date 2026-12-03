@@ -3,6 +3,7 @@
     x:Class="FluentASM_IDE.Controls.IncidentsPaletteOverlay"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FluentASM_IDE.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     IsTabStop="True"
@@ -162,14 +163,13 @@
                                                 Visibility="{Binding ActiveIndicatorVisibility, Mode=OneWay}" />
 
                                             <!--  Severity icon  -->
-                                            <FontIcon
+                                            <controls:FluentIconView
                                                 Grid.Column="1"
                                                 Margin="0,0,8,0"
                                                 VerticalAlignment="Center"
-                                                FontFamily="{StaticResource FluentIconFontFamily}"
-                                                FontSize="14"
+                                                Size="14"
                                                 Foreground="{Binding IconBrush}"
-                                                Glyph="{Binding IconGlyph}" />
+                                                Icon="{Binding Icon}" />
 
                                             <!--  Code + message  -->
                                             <StackPanel

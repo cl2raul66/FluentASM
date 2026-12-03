@@ -18,25 +18,33 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Barra de título personalizada, minimalista y adaptable al tema. -->
-        <Grid x:Name="AppTitleBar"
-              Grid.Row="0"
-              Height="32"
-              Background="{ThemeResource TitleBarBackgroundBrush}"
-              BorderBrush="{ThemeResource TitleBarBorderBrush}"
-              BorderThickness="0,0,0,1">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0" Spacing="8">
-                <FontIcon FontFamily="{StaticResource FluentIconFontFamily}"
-                          Glyph="{x:Bind AppIconGlyph}"
-                          FontSize="14"
-                          Foreground="{ThemeResource PrimaryBrush}" />
-                <TextBlock x:Name="TitleTextBlock"
-                           Text="{x:Bind WindowTitle}"
-                           FontFamily="Segoe UI Variable, Segoe UI, sans-serif"
-                           FontSize="12"
-                           FontWeight="Normal"
-                           Foreground="{ThemeResource OnSurfaceVariantBrush}"
-                           VerticalAlignment="Center" />
+        <!--  Barra de título personalizada, minimalista y adaptable al tema.  -->
+        <Grid
+            x:Name="AppTitleBar"
+            Grid.Row="0"
+            Height="32"
+            Background="{ThemeResource TitleBarBackgroundBrush}"
+            BorderBrush="{ThemeResource TitleBarBorderBrush}"
+            BorderThickness="0,0,0,1">
+            <StackPanel
+                Margin="12,0,0,0"
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="8">
+                <Image
+                    Width="16"
+                    Height="16"
+                    VerticalAlignment="Center"
+                    Stretch="Uniform"
+                    Source="{x:Bind AppLogoSource}" />
+                <TextBlock
+                    x:Name="TitleTextBlock"
+                    VerticalAlignment="Center"
+                    FontFamily="Segoe UI Variable, Segoe UI, sans-serif"
+                    FontSize="12"
+                    FontWeight="Normal"
+                    Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                    Text="{x:Bind WindowTitle}" />
             </StackPanel>
         </Grid>
 

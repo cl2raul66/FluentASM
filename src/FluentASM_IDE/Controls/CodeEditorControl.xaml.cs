@@ -1872,7 +1872,7 @@ public sealed partial class CodeEditorControl : UserControl
         row.BlockHeight = Math.Max(row.RowHeight, blockHeight);
         row.IconSize = GutterIconSize;
         row.HasDiagnostic = true;
-        row.Glyph = diagnostic.IsError ? FluentIcon.Error : FluentIcon.Warning;
+        row.Icon = diagnostic.IsError ? FluentIconKind.Error : FluentIconKind.Warning;
         row.ColorHex = diagnostic.IsError
             ? (_isDarkTheme ? ErrorColorHexDark : ErrorColorHexLight)
             : (_isDarkTheme ? WarningColorHexDark : WarningColorHexLight);

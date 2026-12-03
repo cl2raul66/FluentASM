@@ -71,13 +71,13 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     public partial int CurrentCol { get; set; } = 1;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(EditionGlyph))]
+    [NotifyPropertyChangedFor(nameof(EditionIcon))]
     [NotifyPropertyChangedFor(nameof(EditionText))]
     [NotifyPropertyChangedFor(nameof(EditionBrush))]
     public partial EditionState Edition { get; set; } = EditionState.Clean;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CompilationGlyph))]
+    [NotifyPropertyChangedFor(nameof(CompilationIcon))]
     [NotifyPropertyChangedFor(nameof(CompilationText))]
     [NotifyPropertyChangedFor(nameof(CompilationBrush))]
     public partial BuildState Compilation { get; set; } = BuildState.NotCompiled;
@@ -110,10 +110,10 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     /// </summary>
     public Visibility DiagnosticWarningVisibility => HasWarnings ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>Glifo del estado de edición.</summary>
-    public string EditionGlyph => Edition == EditionState.Dirty
-        ? FluentIcon.DocumentEdit
-        : FluentIcon.Document;
+    /// <summary>Icono del estado de edición.</summary>
+    public FluentIconKind EditionIcon => Edition == EditionState.Dirty
+        ? FluentIconKind.DocumentEdit
+        : FluentIconKind.Document;
 
     /// <summary>Texto visible del estado de edición.</summary>
     public string EditionText => Edition == EditionState.Dirty ? "Modificado" : "Sin cambios";
@@ -123,13 +123,13 @@ public partial class StatusDockViewModel : UiThreadRecipient,
         ? AccentBrush
         : MutedBrush;
 
-    /// <summary>Glifo del estado de compilación.</summary>
-    public string CompilationGlyph => Compilation switch
+    /// <summary>Icono del estado de compilación.</summary>
+    public FluentIconKind CompilationIcon => Compilation switch
     {
-        BuildState.Running => FluentIcon.Sync,
-        BuildState.Succeeded => FluentIcon.CheckmarkCircle,
-        BuildState.Failed => FluentIcon.Error,
-        _ => FluentIcon.Code
+        BuildState.Running => FluentIconKind.Sync,
+        BuildState.Succeeded => FluentIconKind.CheckmarkCircle,
+        BuildState.Failed => FluentIconKind.Error,
+        _ => FluentIconKind.Code
     };
 
     /// <summary>Texto visible del estado de compilación.</summary>
@@ -151,10 +151,10 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     };
 
     /// <summary>
-    /// Glifo de la zona de ejecución. En la Fase 2A la ejecución real no está
+    /// Icono de la zona de ejecución. En la Fase 2A la ejecución real no está
     /// disponible: la zona queda reservada y atenuada.
     /// </summary>
-    public string ExecuteGlyph => FluentIcon.Play;
+    public FluentIconKind ExecuteIcon => FluentIconKind.Play;
 
     /// <summary>Texto visible de la zona de ejecución.</summary>
     public string ExecuteText => "No disponible";
@@ -162,14 +162,14 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     /// <summary>Color atenuado de la zona de ejecución.</summary>
     public SolidColorBrush ExecuteBrush => MutedBrush;
 
-    /// <summary>Glifo del contador de errores.</summary>
-    public string DiagnosticErrorGlyph => FluentIcon.Error;
+    /// <summary>Icono del contador de errores.</summary>
+    public FluentIconKind DiagnosticErrorIcon => FluentIconKind.Error;
 
-    /// <summary>Glifo del contador de advertencias.</summary>
-    public string DiagnosticWarningGlyph => FluentIcon.Warning;
+    /// <summary>Icono del contador de advertencias.</summary>
+    public FluentIconKind DiagnosticWarningIcon => FluentIconKind.Warning;
 
-    /// <summary>Glifo de la acción de formatear.</summary>
-    public string FormatGlyph => FluentIcon.TextFormat;
+    /// <summary>Icono de la acción de formatear.</summary>
+    public FluentIconKind FormatIcon => FluentIconKind.TextFormat;
 
     public SolidColorBrush DiagnosticErrorBrush => _isDarkTheme ? ErrorCountBrushDark : ErrorCountBrushLight;
 

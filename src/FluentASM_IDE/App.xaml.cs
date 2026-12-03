@@ -15,6 +15,7 @@ using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Windows.Storage;
 
 // To learn more about WinUI, the WinUI project structure,
 // and more about our project templates, see: http://aka.ms/winui-project-info.
@@ -58,7 +59,7 @@ public partial class App : Application
     /// Argumentos de línea de comandos pasados al lanzamiento (por ejemplo,
     /// ruta de carpeta, archivo <c>.fproj</c> o archivo <c>.fasm</c>).
     /// </summary>
-    public static IReadOnlyList<string> LaunchArguments { get; private set; } = Array.Empty<string>();
+    public static IReadOnlyList<string> LaunchArguments { get; private set; } = [];
 
     /// <summary>
     /// Ruta activada por asociación de archivo (clic derecho → Abrir con FluentASM),
@@ -94,7 +95,7 @@ public partial class App : Application
         });
 
         services.AddSingleton<IMessenger>(WeakReferenceMessenger.Default);
-        services.AddSingleton<IncidentRecorder>(_ => new IncidentRecorder());
+        services.AddSingleton(_ => new IncidentRecorder());
 
         services.AddSingleton<ISettingsService, SettingsService>();
         services.AddSingleton<IFolderPickerService>(
@@ -129,11 +130,6 @@ public partial class App : Application
     /// <param name="args">Details about the launch request and process.</param>
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
-        // La familia de iconos se resuelve antes de crear la ventana: en una
-        // publicación desempaquetada la fuente MIT no se referencia por
-        // «ms-appx:///» sino por su ruta real junto al ejecutable.
-        FluentIconFont.Register();
-
         Window = new MainWindow();
         DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
 

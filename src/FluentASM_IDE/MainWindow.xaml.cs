@@ -1,21 +1,37 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Threading.Tasks;
 using FluentASM.Lsp.Diagnostics;
-using FluentASM_IDE.Models;
 using FluentASM_IDE.Services;
 using FluentASM_IDE.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Storage;
 
 namespace FluentASM_IDE;
 
 public sealed partial class MainWindow : Window
 {
+    /// <summary>Nombre del archivo del icono propio del IDE.</summary>
+    private const string ApplicationIconFileName = "AppIcon.ico";
+
+    /// <summary>Nombre del archivo del logotipo de la barra de título.</summary>
+    private const string ApplicationLogoFileName = "AppTitleBarIcon.png";
+
+    /// <summary>Carpeta de recursos del IDE, relativa al ejecutable.</summary>
+    private const string AssetsFolderName = "Assets";
+
     private readonly WindowGeometryService _geometryService;
 
     public string WindowTitle => MainPageViewModel.WindowTitle;
 
-    /// <summary>Glifo del icono de la aplicación en la barra de título.</summary>
-    public string AppIconGlyph => FluentIcon.Code;
+    /// <summary>
+    /// Logotipo de la aplicación, mostrado en la barra de título.
+    /// </summary>
+    public BitmapImage AppLogoSource { get; } = CreateApplicationLogo();
 
     public MainWindow()
     {
@@ -30,11 +46,7 @@ public sealed partial class MainWindow : Window
             UpdateTitleBarTheme(fe.ActualTheme);
         }
 
-        try
-        {
-            AppWindow.SetIcon("Assets/AppIcon.ico");
-        }
-        catch { }
+        ApplyApplicationIcon();
 
         AppWindow.Title = MainPageViewModel.WindowTitle;
 
@@ -46,6 +58,94 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) => _geometryService.Dispose();
 
         RootFrame.Navigate(typeof(MainPage));
+    }
+
+    /// <summary>
+    /// Carga el logotipo de la barra de título.
+    /// <para>
+    /// La URI «ms-appx:///» solo vale dentro de un paquete: en las
+    /// publicaciones desempaquetadas el archivo vive junto al ejecutable y se
+    /// carga por su ruta real. Si no se encuentra en ninguno de los dos
+    /// sitios, la barra de título se queda sin imagen en lugar de impedir el
+    /// arranque.
+    /// </para>
+    /// </summary>
+    /// <returns>La imagen del logotipo, lista para enlazar.</returns>
+    private static BitmapImage CreateApplicationLogo()
+    {
+        var image = new BitmapImage();
+
+        try
+        {
+            string localPath = Path.Combine(AppContext.BaseDirectory, AssetsFolderName, ApplicationLogoFileName);
+            image.UriSource = File.Exists(localPath)
+                ? new Uri(localPath, UriKind.Absolute)
+                : new Uri($"ms-appx:///{AssetsFolderName}/{ApplicationLogoFileName}", UriKind.Absolute);
+        }
+        catch (Exception exception)
+        {
+            Trace.WriteLine($"No se pudo cargar el logotipo de la barra de título: {exception.Message}");
+        }
+
+        return image;
+    }
+
+    /// <summary>
+    /// Aplica el icono propio del IDE a la ventana: título, barra de tareas
+    /// y lista de aplicaciones.
+    /// <para>
+    /// <c>AppWindow.SetIcon</c> exige la ruta completa de un archivo «.ico».
+    /// En las publicaciones desempaquetadas el icono se copia junto al
+    /// ejecutable; en MSIX forma parte del paquete y se resuelve desde él.
+    /// </para>
+    /// </summary>
+    private void ApplyApplicationIcon()
+    {
+        string localPath = Path.Combine(AppContext.BaseDirectory, AssetsFolderName, ApplicationIconFileName);
+        if (File.Exists(localPath))
+        {
+            SetWindowIcon(localPath);
+            return;
+        }
+
+        // Empaquetado (MSIX): el icono vive en el paquete, no junto al
+        // ejecutable.
+        _ = ApplyPackagedApplicationIconAsync();
+    }
+
+    /// <summary>
+    /// Resuelve el icono propio del IDE desde el paquete MSIX y lo aplica a
+    /// la ventana.
+    /// </summary>
+    private async Task ApplyPackagedApplicationIconAsync()
+    {
+        try
+        {
+            StorageFile file = await StorageFile.GetFileFromApplicationUriAsync(
+                new Uri($"ms-appx:///{AssetsFolderName}/{ApplicationIconFileName}"));
+            SetWindowIcon(file.Path);
+        }
+        catch (Exception exception)
+        {
+            Trace.WriteLine($"No se pudo aplicar el icono del paquete: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Aplica el icono a la ventana. El icono propio es un refuerzo: si
+    /// Windows lo rechaza, la ventana conserva el icono por defecto.
+    /// </summary>
+    /// <param name="path">Ruta completa del archivo «.ico».</param>
+    private void SetWindowIcon(string path)
+    {
+        try
+        {
+            AppWindow.SetIcon(path);
+        }
+        catch (Exception exception)
+        {
+            Trace.WriteLine($"No se pudo aplicar el icono de la ventana: {exception.Message}");
+        }
     }
 
     private void UpdateTitleBarTheme(ElementTheme theme)
@@ -74,5 +174,3 @@ public sealed partial class MainWindow : Window
         }
     }
 }
-
-
