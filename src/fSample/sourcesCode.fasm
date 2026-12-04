@@ -1,0 +1,96 @@
+// FluentASM — ejemplo integral para ejecutar en QEMU (F5 / /run).
+//
+// Muestra lo que hoy permite la Fase 1 + Fase 2B:
+//   - Datos iniciales en .data, incluida una cadena ASCII terminada en NUL.
+//   - Llamada a rutina con contrato visible (Ipr.flowCall).
+//   - Bucle con puntero, direccionamiento indirecto y salto condicional.
+//   - Aritmética, división y conservación del resto con Stack.push/pop.
+//   - Salida de caracteres por COM1 (puerto 0x03F8).
+//   - Cierre limpio con Cpu.halt().
+//
+// Resultado esperado en la consola de QEMU:
+//   FluentASM bare metal en QEMU
+//   10 + 20 = 30
+
+fSample
+    .data(dt -> {
+        // 39 caracteres visibles + NUL final = 40 bytes.
+        dt.define<Byte:40>(d -> d.id(anuncio).value("FluentASM bare metal en QEMU\n10 + 20 = \0"))
+        dt.define<Byte:8>(d -> d.id(numA).value(10))
+        dt.define<Byte:8>(d -> d.id(numB).value(20))
+        dt.define<Byte:8>(d -> d.id(diez).value(10))
+        dt.define<Byte:8>(d -> d.id(asciiCero).value(48)) // '0' en ASCII
+        dt.define<Byte:1>(d -> d.id(saltoLinea).value(10))
+    })
+    .execute(ex -> {
+        ex.routines(rt -> {
+
+            // Imprime una cadena ASCII terminada en NUL.
+            // Recibe la dirección inicial en Gpr1 y restaura Gpr3, que la
+            // convención x64 marca como registro preservado.
+            rt.define(d -> {
+                d.id(imprimirCadena)
+                d.run((cadena<Byte:8>) -> {
+                    Stack.push(Gpr3)
+                    Gpr3.copy(cadena)
+                @siguiente:
+                    Gpr0.copyUnsigned(Byte:1 [Gpr3])
+                    Gpr0.test(Gpr0)
+                    Ipr.flowJump(@fin if Frf.zero)
+                    Port[0x03F8].copy(Gpr0.low8)
+                    Gpr3.increment()
+                    Ipr.flowJump(@siguiente)
+                @fin:
+                    Gpr3.pop(Stack)
+                    Ipr.flowStackJump()
+                })
+            })
+
+            // Suma dos enteros y devuelve el resultado en Gpr0.
+            rt.define(d -> {
+                d.id(sumar)
+                d.returns(Gpr0)
+                d.run((arg1<Byte:8>, arg2<Byte:8>) -> {
+                    Gpr0.copy(arg1)
+                    Gpr0.add(arg2)
+                    Ipr.flowStackJump()
+                })
+            })
+
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    Frf.interrupt(0)
+
+                    Gpr1.loadAddress(anuncio)
+                    Ipr.flowCall(c -> c.target(imprimirCadena).inputs(Gpr1))
+
+                    // 10 + 20 = 30 en Gpr0.
+                    Gpr1.copy([numA])
+                    Gpr2.copy([numB])
+                    Ipr.flowCall(c -> c.target(sumar).inputs(Gpr1, Gpr2).output(Gpr0))
+
+                    // Dos dígitos decimales: cociente y resto de dividir por 10.
+                    Gpr3.copy([diez])
+                    Gpr2.copy(defaultValue)
+                    (Gpr0:Gpr2).divide(Gpr3)
+
+                    Stack.push(Gpr2)              // guarda el resto ('0')
+                    Gpr0.add([asciiCero])
+                    Port[0x03F8].copy(Gpr0.low8)  // imprime '3'
+                    Gpr2.pop(Stack)
+
+                    Gpr0.copy(Gpr2)
+                    Gpr0.add([asciiCero])
+                    Port[0x03F8].copy(Gpr0.low8)  // imprime '0'
+
+                    Gpr0.low8.copy([saltoLinea])
+                    Port[0x03F8].copy(Gpr0.low8)
+
+                    Cpu.halt()
+                })
+            })
+
+        })
+    })
+    .initialize()

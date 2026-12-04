@@ -13,7 +13,7 @@ miCalculadoraCli
                     Gpr1.copy([numA])
                     Gpr2.copy([numB])
                     //Ipr.flowCall(c -> c.target(sumar).inputs(Gpr1, Gpr2).output(Gpr0))
-                    Ipr.flowCall(c -> c.target(restar).inputs(Gpr2, Gpr1).output(Gpr0))
+                    Ipr.flowCall(c -> c.target(restar).inputs(Gpr1, Gpr2).output(Gpr0))
                     Ipr.flowStackJump()
                 })
             })

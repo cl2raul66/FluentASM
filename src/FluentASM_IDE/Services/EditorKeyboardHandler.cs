@@ -52,11 +52,6 @@ internal sealed class EditorKeyboardHandler
             e.Handled = true;
             HandleEnterKey();
         }
-        else if (e.Key == VirtualKey.F5)
-        {
-            e.Handled = true;
-            _vm.RequestShellCommand(ShellCommands.Run);
-        }
         else if (isCtrl && isShift && e.Key == VirtualKey.O)
         {
             e.Handled = true;

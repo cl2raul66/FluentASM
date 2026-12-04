@@ -83,7 +83,7 @@
                     VerticalAlignment="Center"
                     Fill="{ThemeResource OutlineVariantBrush}" />
 
-                <!--  Execute: reservada para la Fase 2B; atenuada en la 2A.  -->
+                <!--  Execute: estado del último intento de ejecución (F5).  -->
                 <StackPanel
                     MinWidth="112"
                     VerticalAlignment="Center"

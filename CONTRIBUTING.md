@@ -156,7 +156,8 @@ src/
   FluentASM_IDE.Common/     → Utilidades compartidas de la capa IDE (normalización de texto)
   FluentASM_IDE/            → Banco de trabajo WinUI 3: abre y edita la fuente de un proyecto y ofrece asistencia del lenguaje
   FluentASM.Sample/         → Validación manual (no se versiona ni se publica; sí se sube al origen)
-  miCalculadoraCli/         → Programa de ejemplo de Fase 1 (.fproj + sourcesCode.fasm)
+  miCalculadoraCli/         → Programa de ejemplo mínimo de Fase 1 (.fproj + sourcesCode.fasm)
+  fSample/                  → Proyecto único de validación manual de F2B: salida por COM1 y arranque en QEMU con F5 / /run
 ```
 
 La arquitectura sigue la dirección `FluentASM.Core` → `FluentASM.Lsp` → `FluentASM_IDE`: la UI consume `ILanguageService` y no mantiene catálogos del lenguaje ni expresiones regulares propias. `FluentASM.Lsp` y `FluentASM_IDE` participan en los flujos de publicación de releases generando ZIPs `FluentASM.Lsp-v<versión>.zip` y `FluentASM.IDE-v<versión>.zip`.
@@ -435,6 +436,28 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   6. **El logotipo en la barra de título:** la barra de título personalizada muestra el logotipo de la aplicación (`Assets/AppTitleBarIcon.png`, 64 × 64 y transparente, derivado de `rsc/logo.png`) y no un glifo de Fluent. La URI `ms-appx:///` no vale fuera de un paquete, así que `MainWindow` carga la imagen por su ruta real junto al ejecutable y solo recurre al paquete cuando el archivo no está en el disco; el `.png` se copia a la salida y a la publicación, y se empaqueta en MSIX.
 * **Consecuencias:** los iconos del IDE se ven igual en MSIX y en las publicaciones desempaquetadas, sin fuentes de iconos que licenciar ni que instalar; cada icono conserva el diseño oficial de Microsoft y es auditable contra el SVG del commit fijado; y el icono propio del IDE aparece en el título, en la barra de tareas y en la lista de aplicaciones en ambos modos de empaquetado.
 
+### Decisión 0017 — Ejecución bare metal en QEMU desde el IDE (2026-12-03)
+
+* **Contexto:** F2A dejó `Ctrl+B` / `/build` con compilación real, formateo predeterminado y estados de `Compilation`. `F5` / `/run` seguía siendo un stub y `StatusDock.Execute` mostraba un valor fijo. `FluentASM.Core` ya exponía `BareMetalBootImageBuilder` y el CLI ya sabía resolver QEMU y empaquetar la `.img`, mientras que #46 había retirado los toggles de formateo (`FormatOnBuild`, `/format al guardar`, `/format al compilar`).
+* **Decisión:**
+  1. **Una sola compilación por ejecución:** `/run` y `F5` reutilizan el mismo núcleo de build que `Ctrl+B`. No crean un segundo servicio de compilación ni vuelven a invocar `ProjectCompiler`. El formateo es siempre el comportamiento predeterminado y no se reintroducen preferencias retiradas.
+  2. **Una sola puerta de operación:** formateo, guardado, escritura del `.x64`, empaquetado de la `.img` y lanzamiento quedan cubiertos por la misma exclusión mutua. Abrir otro proyecto invalida la operación en curso; antes de lanzar se comprueba que el proyecto capturado sigue activo.
+  3. **Empaquetado sin releer disco:** `IdeBuildResult` conserva, solo en éxito, los bytes devueltos por el compilador. La `.img` se construye con `BareMetalBootImageBuilder.Build(...)`, se deriva de `project.OutputPath` con `Path.ChangeExtension(..., ".img")` y se escribe mediante temporal y sustitución atómica. No se usa una `.img` antigua como respaldo.
+  4. **Contratos del CLI intactos:** `fluentasm run` conserva la ejecución en memoria de `InMemoryRunner`; `fluentasm boot-image` conserva su comportamiento, rutas, mensajes, códigos de salida y `-serial stdio`. El IDE usa `-serial mon:stdio` porque necesita COM1 y el Monitor QEMU en una consola interactiva.
+  5. **`Execute` honesto:** los estados son `NotRun` («Sin ejecutar»), `Running` («En proceso»), `Launched` («Iniciada») y `Failed` («Fallida»). `Launched` solo significa que la consola aceptó el lanzamiento, no que el kernel haya arrancado ni terminado. Las advertencias de compilación no crean un estado de ejecución aparte.
+  6. **Consola externa y errores esperados:** QEMU se busca en `PATH`, `%ProgramFiles%\qemu\`, `%ProgramFiles(x86)%\qemu\`, `%LocalAppData%\qemu\` y `C:\msys64\mingw64\bin\`, y se abre con `cmd.exe /s /k` en el directorio de la imagen. La ausencia de QEMU, un fallo de empaquetado o un error de lanzamiento se registran como información de infraestructura (`IDE-RUN`), no como diagnósticos `FASM` ni como excepciones internas. `/disasm` sigue descartado; `/terminal` y `/certutil` no se añaden en esta fase.
+* **Consecuencias:** el IDE ejecuta exactamente el código que acaba de compilar, sin carreras entre build y lanzamiento, sin duplicar el empaquetador y sin afirmar un éxito del programa que no puede observar. El CLI mantiene sus contratos y la ejecución queda separada de la compilación tanto en la UI como en el registro de incidencias.
+
+### Decisión 0018 — Proyecto de validación manual `fSample` (2026-12-03)
+
+* **Contexto:** F2B necesita validar de extremo a extremo el flujo `F5` / `/run` (formateo, guardado, compilación, empaquetado `.img` y lanzamiento de QEMU) con un proyecto que produzca salida observable por COM1. `src/miCalculadoraCli` conserva su valor como ejemplo mínimo de compilación y llamada entre rutinas, pero no escribe por el puerto serie, así que una consola vacía no distingue un arranque correcto de un fallo silencioso. Los `samples` de `FluentASM.Sample` son entradas estables de las comprobaciones byte a byte del compilador y no deben usarse como banco de pruebas libre. El modo multi-proyecto con `.fworkspace` pertenece a F2C y todavía no está disponible.
+* **Decisión:**
+  1. **Un solo proyecto, no un workspace:** `src/fSample/` contiene un único proyecto (`fSample.fproj` + `sourcesCode.fasm`) pensado para abrirse y ejecutarse manualmente desde el IDE. No introduce `.fworkspace`, no agrupa varios proyectos y no se añade a `FluentASM.slnx`.
+  2. **Ejemplo integral y observable:** el programa declara datos y una cadena ASCII terminada en NUL, usa una rutina con contrato (`imprimirCadena`), un bucle con direccionamiento indirecto, una llamada a `sumar`, aritmética, división, `Stack.push` / `pop` y salida por COM1 (`0x03F8`), y termina con `Cpu.halt()`. La salida esperada es `FluentASM bare metal en QEMU` y `10 + 20 = 30`.
+  3. **Separación de responsabilidades:** `src/miCalculadoraCli` se conserva sin cambios como ejemplo mínimo; `src/FluentASM.Sample/samples/` sigue siendo el banco estable de validación automática; `src/fSample/` es el banco manual de F2B.
+  4. **Artefactos generados:** `fSample.x64` y `fSample.img` se generan con el flujo normal y quedan ignorados por `.gitignore` (`*.x64`, `*.img`); no se versionan binarios.
+* **Consecuencias:** F2B dispone de una validación manual reproducible con salida visible en QEMU sin alterar los ejemplos existentes ni anticipar el modelo multi-proyecto de F2C; los samples automáticos y los ejemplos de usuario quedan claramente separados.
+
 ## CI-CD (Integración y Despliegue Continuos)
 
 GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minutos de ejecución por cambios que aún están en revisión. La validación es local y obligatoria antes de abrir el PR:
@@ -443,6 +466,7 @@ GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minut
 2. `dotnet run --project src/FluentASM.Sample` con el `RESUMEN` final en orden; incluye la ejecución en memoria de M4 y, si QEMU está instalado, el arranque real de `serialBareMetal.img` (si no lo está, imprime la ruta y el comando sin fallar).
 3. Si el cambio toca el codificador x64, contraste de bytes con NASM y prueba de la `.img` en QEMU.
 4. Si el cambio toca los iconos del IDE, `pwsh -File src/FluentASM_IDE/Assets/Icons/verify-fluent-icons.ps1` (contrasta el catálogo, el enum y el manifiesto de Fluent UI System Icons con los SVG oficiales del commit fijado; `-RefreshOfficial` vuelve a descargarlos).
+5. Si el cambio toca F2B, abrir `src/fSample/fSample.fproj` y ejecutar `F5` o `/run`: la consola de QEMU debe mostrar `FluentASM bare metal en QEMU` y `10 + 20 = 30`. Este proyecto es el banco manual; los `samples` de `FluentASM.Sample` siguen siendo el banco automático.
 
 La automatización solo actúa cuando un PR **ya está mergeado**:
 

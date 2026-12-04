@@ -333,6 +333,9 @@ FodyWeavers.xsd
 *.x86.reloc
 *.arm.reloc
 
+# Imágenes de arranque generadas por `boot-image` o por el IDE (F5).
+*.img
+
 # Objetos intermedios de herramientas externas (NASM, MSVC...) usados solo en
 # pruebas de concepto dentro de rsc/poc/.
 *.o

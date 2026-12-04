@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using FluentASM.Core.Execution;
 using FluentASM.Lsp.Diagnostics;
 using FluentASM_IDE.Common.Services;
 using FluentASM_IDE.Messages;
@@ -29,9 +30,10 @@ public partial class MainPageViewModel : UiThreadRecipient,
 
     private readonly ProjectService _projectService;
     private readonly IBuildService _buildService;
+    private readonly IQemuRunnerService _qemuRunner;
     private readonly IncidentRecorder _incidentRecorder;
-    private bool _buildInProgress;
-    private int _buildSequence;
+    private bool _operationInProgress;
+    private int _operationSequence;
 
     /// <summary>Componente de edición independiente del shell.</summary>
     public EditorViewModel Editor { get; }
@@ -69,6 +71,24 @@ public partial class MainPageViewModel : UiThreadRecipient,
 
             _compilation = value;
             Messenger.Send(new BuildStateChangedMessage(value));
+        }
+    }
+
+    private ExecutionState _execution = ExecutionState.NotRun;
+
+    /// <summary>Estado persistente del último intento de ejecución.</summary>
+    public ExecutionState Execution
+    {
+        get => _execution;
+        private set
+        {
+            if (_execution == value)
+            {
+                return;
+            }
+
+            _execution = value;
+            Messenger.Send(new ExecutionStateChangedMessage(value));
         }
     }
 
@@ -120,6 +140,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
     public MainPageViewModel(
         ProjectService projectService,
         IBuildService buildService,
+        IQemuRunnerService qemuRunner,
         IncidentRecorder incidentRecorder,
         IMessenger messenger,
         EditorViewModel editor,
@@ -130,6 +151,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
     {
         ArgumentNullException.ThrowIfNull(projectService);
         ArgumentNullException.ThrowIfNull(buildService);
+        ArgumentNullException.ThrowIfNull(qemuRunner);
         ArgumentNullException.ThrowIfNull(incidentRecorder);
         ArgumentNullException.ThrowIfNull(editor);
         ArgumentNullException.ThrowIfNull(statusDock);
@@ -138,6 +160,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
 
         _projectService = projectService;
         _buildService = buildService;
+        _qemuRunner = qemuRunner;
         _incidentRecorder = incidentRecorder;
         Editor = editor;
         StatusDock = statusDock;
@@ -243,7 +266,9 @@ public partial class MainPageViewModel : UiThreadRecipient,
         // publica el texto normalizado para que la vista lo muestre.
         Editor.OpenDocument(DocumentText.Normalize(sourceText), SourceFilePath);
         Editor.ClearBuildDiagnostics();
+        _operationSequence++;
         Compilation = BuildState.NotCompiled;
+        Execution = ExecutionState.NotRun;
 
         UpdateDocumentTitle();
         StatusText = IsProjectOpen
@@ -275,43 +300,84 @@ public partial class MainPageViewModel : UiThreadRecipient,
     }
 
     /// <summary>
-    /// Compila el proyecto abierto: formatea el documento completo, guarda los
-    /// cambios pendientes y ejecuta el motor compartido en segundo plano.
+    /// Compila el proyecto abierto (Ctrl+B / <c>/build</c>): formatea el
+    /// documento completo, guarda los cambios pendientes y ejecuta el motor
+    /// compartido en segundo plano.
     /// </summary>
     [RelayCommand]
-    public async Task BuildProjectAsync()
+    public Task BuildProjectAsync() => CompileProjectAsync(launch: false);
+
+    /// <summary>
+    /// Compila y ejecuta el proyecto abierto en QEMU (F5 / <c>/run</c>).
+    /// </summary>
+    public Task RunProjectAsync() => CompileProjectAsync(launch: true);
+
+    /// <summary>
+    /// Núcleo compartido por compilación y ejecución. La puerta de operación
+    /// cubre formateo, guardado, <c>.x64</c>, <c>.img</c> y lanzamiento para que
+    /// dos solicitudes nunca se solapen.
+    /// </summary>
+    private async Task CompileProjectAsync(bool launch)
     {
         if (!IsProjectOpen || _projectService.ProjectFilePath is not { } projectFilePath)
         {
-            StatusText = "Compilación no disponible: abre un proyecto FluentASM.";
+            if (launch)
+            {
+                Execution = ExecutionState.NotRun;
+            }
+
+            StatusText = launch
+                ? "Ejecución no disponible: abre un proyecto FluentASM."
+                : "Compilación no disponible: abre un proyecto FluentASM.";
             return;
         }
 
         if (string.IsNullOrWhiteSpace(Editor.CurrentText))
         {
-            StatusText = "Compilación no disponible: escribe código antes de compilar.";
+            if (launch)
+            {
+                Execution = ExecutionState.NotRun;
+            }
+
+            StatusText = launch
+                ? "Ejecución no disponible: escribe código antes de ejecutar."
+                : "Compilación no disponible: escribe código antes de compilar.";
             return;
         }
 
-        if (_buildInProgress)
+        if (_operationInProgress)
         {
-            StatusText = "Ya hay una compilación en proceso.";
+            StatusText = launch
+                ? "Ya hay una compilación o ejecución en proceso."
+                : "Ya hay una compilación en proceso.";
             return;
         }
 
-        _buildInProgress = true;
-        int buildId = ++_buildSequence;
+        _operationInProgress = true;
+        int operationId = ++_operationSequence;
         string capturedProject = projectFilePath;
 
         try
         {
+            if (launch)
+            {
+                Execution = ExecutionState.Running;
+            }
+
             Compilation = BuildState.Running;
             Editor.ClearBuildDiagnostics();
 
             if (!Editor.RequestFormatForBuild())
             {
                 Compilation = BuildState.Failed;
-                StatusText = "No se pudo formatear el documento; no se compiló.";
+                if (launch)
+                {
+                    Execution = ExecutionState.Failed;
+                }
+
+                StatusText = launch
+                    ? "No se pudo formatear el documento; no se ejecutó."
+                    : "No se pudo formatear el documento; no se compiló.";
                 return;
             }
 
@@ -321,7 +387,14 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 if (!_projectService.SaveSource(capturedText))
                 {
                     Compilation = BuildState.Failed;
-                    StatusText = "No se pudo guardar el archivo; no se compiló.";
+                    if (launch)
+                    {
+                        Execution = ExecutionState.Failed;
+                    }
+
+                    StatusText = launch
+                        ? "No se pudo guardar el archivo; no se ejecutó."
+                        : "No se pudo guardar el archivo; no se compiló.";
                     return;
                 }
 
@@ -329,27 +402,206 @@ public partial class MainPageViewModel : UiThreadRecipient,
             }
 
             IdeBuildResult result = await _buildService.BuildAsync(capturedProject);
-            if (buildId != _buildSequence)
+            if (operationId != _operationSequence)
             {
                 return;
             }
 
             ApplyBuildResult(result, capturedProject, capturedText);
+            if (!launch)
+            {
+                return;
+            }
+
+            if (result.Outcome != BuildOutcome.Succeeded)
+            {
+                Execution = ExecutionState.Failed;
+                return;
+            }
+
+            LaunchBuiltImage(result, capturedProject, operationId);
         }
         catch (OperationCanceledException)
         {
             Compilation = BuildState.Failed;
-            StatusText = "Compilación cancelada.";
+            if (launch)
+            {
+                Execution = ExecutionState.Failed;
+            }
+
+            StatusText = launch ? "Ejecución cancelada." : "Compilación cancelada.";
         }
         catch (Exception ex)
         {
-            _incidentRecorder.RecordException(ex, "MainPageViewModel.BuildProjectAsync", capturedProject);
+            _incidentRecorder.RecordException(
+                ex,
+                "MainPageViewModel.CompileProjectAsync",
+                capturedProject);
             Compilation = BuildState.Failed;
-            StatusText = $"Error inesperado al compilar: {ex.Message}";
+            if (launch)
+            {
+                Execution = ExecutionState.Failed;
+            }
+
+            StatusText = launch
+                ? $"Error inesperado al ejecutar: {ex.Message}"
+                : $"Error inesperado al compilar: {ex.Message}";
         }
         finally
         {
-            _buildInProgress = false;
+            _operationInProgress = false;
+        }
+    }
+
+    /// <summary>
+    /// Empaqueta los bytes del build recién terminado y lanza QEMU. Solo se
+    /// llama desde una operación de ejecución que todavía posee la puerta.
+    /// </summary>
+    private void LaunchBuiltImage(
+        IdeBuildResult result,
+        string projectPath,
+        int operationId)
+    {
+        if (operationId != _operationSequence
+            || !IsProjectOpen
+            || !string.Equals(
+                _projectService.ProjectFilePath,
+                projectPath,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        string? outputPath = result.OutputPath;
+        if (string.IsNullOrWhiteSpace(outputPath)
+            || result.ImageBytes is not { Length: > 0 } imageBytes)
+        {
+            Execution = ExecutionState.Failed;
+            StatusText =
+                "No se pudo empaquetar la imagen de arranque: el build no conservó los bytes compilados.";
+            _incidentRecorder.RecordInfo(
+                "IDE-RUN",
+                "El build exitoso no devolvió los bytes de la imagen .x64.",
+                "MainPageViewModel.LaunchBuiltImage",
+                projectPath);
+            return;
+        }
+
+        string imagePath;
+        try
+        {
+            imagePath = Path.ChangeExtension(outputPath, ".img");
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException
+            or NotSupportedException
+            or PathTooLongException)
+        {
+            Execution = ExecutionState.Failed;
+            StatusText =
+                $"No se pudo derivar la ruta de la imagen de arranque: {exception.Message}";
+            _incidentRecorder.RecordInfo(
+                "IDE-RUN",
+                $"No se pudo derivar la ruta .img de '{outputPath}': {exception.Message}",
+                "MainPageViewModel.LaunchBuiltImage",
+                projectPath);
+            return;
+        }
+
+        if (!TryWriteBootImage(imageBytes, imagePath, out string imageError))
+        {
+            Execution = ExecutionState.Failed;
+            StatusText = $"No se pudo generar la imagen de arranque: {imageError}";
+            _incidentRecorder.RecordInfo(
+                "IDE-RUN",
+                $"No se pudo generar '{imagePath}': {imageError}",
+                "MainPageViewModel.LaunchBuiltImage",
+                projectPath);
+            return;
+        }
+
+        QemuLaunchResult launch = _qemuRunner.Launch(imagePath);
+        switch (launch.Outcome)
+        {
+            case QemuLaunchOutcome.Succeeded:
+                Execution = ExecutionState.Launched;
+                StatusText = $"QEMU iniciado: {imagePath}";
+                break;
+
+            case QemuLaunchOutcome.NotFound:
+                Execution = ExecutionState.Failed;
+                StatusText =
+                    $"No se encontró qemu-system-x86_64.exe. La imagen quedó generada en: {imagePath}";
+                _incidentRecorder.RecordInfo(
+                    "IDE-RUN",
+                    "No se encontró qemu-system-x86_64.exe en PATH ni en las rutas estándar.",
+                    "MainPageViewModel.LaunchBuiltImage",
+                    imagePath);
+                break;
+
+            default:
+                Execution = ExecutionState.Failed;
+                StatusText = $"No se pudo iniciar QEMU: {launch.ErrorMessage}";
+                _incidentRecorder.RecordInfo(
+                    "IDE-RUN",
+                    $"No se pudo iniciar QEMU: {launch.ErrorMessage}",
+                    "MainPageViewModel.LaunchBuiltImage",
+                    imagePath);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Empaqueta el kernel con el generador de <c>FluentASM.Core</c> y escribe
+    /// la <c>.img</c> mediante un temporal en el mismo directorio.
+    /// </summary>
+    private static bool TryWriteBootImage(
+        byte[] kernel,
+        string imagePath,
+        out string error)
+    {
+        error = string.Empty;
+
+        BootImageResult boot = BareMetalBootImageBuilder.Build(kernel);
+        if (!boot.Success)
+        {
+            error = boot.Error ?? "El empaquetado de la imagen de arranque falló.";
+            return false;
+        }
+
+        string temporaryPath = imagePath + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllBytes(temporaryPath, boot.Image);
+            File.Move(temporaryPath, imagePath, overwrite: true);
+            return true;
+        }
+        catch (Exception exception) when (
+            exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException
+            or NotSupportedException)
+        {
+            TryDeleteFile(temporaryPath);
+            error = exception.Message;
+            return false;
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            // El temporal se deja para que el sistema lo limpie; el fallo real
+            // ya se comunica al usuario.
         }
     }
 
@@ -503,7 +755,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 break;
 
             case ShellCommands.Run:
-                StatusText = "La ejecución real estará disponible en Fase 2.";
+                _ = RunProjectAsync();
                 break;
 
             default:

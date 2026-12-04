@@ -105,6 +105,7 @@ public partial class App : Application
 
         services.AddSingleton<ProjectService>();
         services.AddSingleton<IBuildService, BuildService>();
+        services.AddSingleton<IQemuRunnerService, QemuRunnerService>();
         services.AddSingleton<QuickFixService>();
         services.AddSingleton<FluentLanguageServer>(provider =>
             new FluentLanguageServer(

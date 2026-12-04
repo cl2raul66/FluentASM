@@ -20,6 +20,7 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     IRecipient<DocumentTitleChangedMessage>,
     IRecipient<DocumentDirtyChangedMessage>,
     IRecipient<BuildStateChangedMessage>,
+    IRecipient<ExecutionStateChangedMessage>,
     IRecipient<StatusTextChangedMessage>,
     IRecipient<ThemeChangedMessage>
 {
@@ -81,6 +82,12 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     [NotifyPropertyChangedFor(nameof(CompilationText))]
     [NotifyPropertyChangedFor(nameof(CompilationBrush))]
     public partial BuildState Compilation { get; set; } = BuildState.NotCompiled;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ExecuteIcon))]
+    [NotifyPropertyChangedFor(nameof(ExecuteText))]
+    [NotifyPropertyChangedFor(nameof(ExecuteBrush))]
+    public partial ExecutionState Execution { get; set; } = ExecutionState.NotRun;
 
     public string CursorPositionFormatted => $"Ln {CurrentLine}, Col {CurrentCol}";
 
@@ -150,17 +157,32 @@ public partial class StatusDockViewModel : UiThreadRecipient,
         _ => MutedBrush
     };
 
-    /// <summary>
-    /// Icono de la zona de ejecución. En la Fase 2A la ejecución real no está
-    /// disponible: la zona queda reservada y atenuada.
-    /// </summary>
-    public FluentIconKind ExecuteIcon => FluentIconKind.Play;
+    /// <summary>Icono del estado del intento de ejecución.</summary>
+    public FluentIconKind ExecuteIcon => Execution switch
+    {
+        ExecutionState.Running => FluentIconKind.Sync,
+        ExecutionState.Launched => FluentIconKind.CheckmarkCircle,
+        ExecutionState.Failed => FluentIconKind.Error,
+        _ => FluentIconKind.Play
+    };
 
-    /// <summary>Texto visible de la zona de ejecución.</summary>
-    public string ExecuteText => "No disponible";
+    /// <summary>Texto visible del estado del intento de ejecución.</summary>
+    public string ExecuteText => Execution switch
+    {
+        ExecutionState.Running => "En proceso",
+        ExecutionState.Launched => "Iniciada",
+        ExecutionState.Failed => "Fallida",
+        _ => "Sin ejecutar"
+    };
 
-    /// <summary>Color atenuado de la zona de ejecución.</summary>
-    public SolidColorBrush ExecuteBrush => MutedBrush;
+    /// <summary>Color del icono del estado del intento de ejecución.</summary>
+    public SolidColorBrush ExecuteBrush => Execution switch
+    {
+        ExecutionState.Running => AccentBrush,
+        ExecutionState.Launched => SuccessBrush,
+        ExecutionState.Failed => DiagnosticErrorBrush,
+        _ => MutedBrush
+    };
 
     /// <summary>Icono del contador de errores.</summary>
     public FluentIconKind DiagnosticErrorIcon => FluentIconKind.Error;
@@ -235,6 +257,12 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     {
         ArgumentNullException.ThrowIfNull(message);
         RunOnUiThread(() => Compilation = message.State);
+    }
+
+    void IRecipient<ExecutionStateChangedMessage>.Receive(ExecutionStateChangedMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RunOnUiThread(() => Execution = message.State);
     }
 
     void IRecipient<StatusTextChangedMessage>.Receive(StatusTextChangedMessage message)

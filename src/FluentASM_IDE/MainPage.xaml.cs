@@ -352,6 +352,20 @@ public sealed partial class MainPage : Page
             return;
         }
 
+        // F5 se centraliza aquí para que funcione con el foco dentro o fuera
+        // del editor y para que la auto-repetición no abra varias consolas.
+        if (e.Key == VirtualKey.F5)
+        {
+            e.Handled = true;
+
+            if (!ViewModel.IsAnyPaletteOpen)
+            {
+                _ = ViewModel.RunProjectAsync();
+            }
+
+            return;
+        }
+
         bool isCtrl = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) &
                        CoreVirtualKeyStates.Down) != 0;
         if (!isCtrl)
