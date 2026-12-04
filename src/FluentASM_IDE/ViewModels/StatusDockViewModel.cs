@@ -6,6 +6,7 @@ using FluentASM_IDE.Models;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
+using System.Collections.ObjectModel;
 
 namespace FluentASM_IDE.ViewModels;
 
@@ -22,7 +23,8 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     IRecipient<BuildStateChangedMessage>,
     IRecipient<ExecutionStateChangedMessage>,
     IRecipient<StatusTextChangedMessage>,
-    IRecipient<ThemeChangedMessage>
+    IRecipient<ThemeChangedMessage>,
+    IRecipient<WorkspaceProjectsChangedMessage>
 {
     private static readonly SolidColorBrush ErrorCountBrushDark = new(Color.FromArgb(255, 255, 180, 171));
     private static readonly SolidColorBrush ErrorCountBrushLight = new(Color.FromArgb(255, 186, 26, 26));
@@ -41,6 +43,11 @@ public partial class StatusDockViewModel : UiThreadRecipient,
 
     [ObservableProperty]
     public partial string DocumentTitle { get; set; } = string.Empty;
+
+    /// <summary>Indica si hay un documento real para el selector del dock.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProjectSelectorVisibility))]
+    public partial bool HasOpenDocument { get; set; }
 
     [ObservableProperty]
     public partial string Encoding { get; set; } = "UTF-8";
@@ -88,6 +95,23 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     [NotifyPropertyChangedFor(nameof(ExecuteText))]
     [NotifyPropertyChangedFor(nameof(ExecuteBrush))]
     public partial ExecutionState Execution { get; set; } = ExecutionState.NotRun;
+
+    /// <summary>Indica si el selector del dock representa un workspace.</summary>
+    [ObservableProperty]
+    public partial bool IsWorkspace { get; set; }
+
+    /// <summary>Proyectos del workspace en orden de publicación.</summary>
+    public ObservableCollection<WorkspaceProjectItem> WorkspaceProjects { get; } = [];
+
+    /// <summary>Fuentes del proyecto activo del workspace.</summary>
+    public ObservableCollection<WorkspaceSourceItem> WorkspaceSources { get; } = [];
+
+    /// <summary>Icono del selector de proyecto del dock.</summary>
+    public FluentIconKind ProjectSelectorIcon => FluentIconKind.FolderOpen;
+
+    /// <summary>El selector solo ocupa espacio cuando hay un documento abierto.</summary>
+    public Visibility ProjectSelectorVisibility =>
+        HasOpenDocument ? Visibility.Visible : Visibility.Collapsed;
 
     public string CursorPositionFormatted => $"Ln {CurrentLine}, Col {CurrentCol}";
 
@@ -244,7 +268,11 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     void IRecipient<DocumentTitleChangedMessage>.Receive(DocumentTitleChangedMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        RunOnUiThread(() => DocumentTitle = message.Title);
+        RunOnUiThread(() =>
+        {
+            DocumentTitle = message.Title;
+            HasOpenDocument = message.HasDocument;
+        });
     }
 
     void IRecipient<DocumentDirtyChangedMessage>.Receive(DocumentDirtyChangedMessage message)
@@ -284,4 +312,34 @@ public partial class StatusDockViewModel : UiThreadRecipient,
             OnPropertyChanged(nameof(ExecuteBrush));
         });
     }
+
+    void IRecipient<WorkspaceProjectsChangedMessage>.Receive(WorkspaceProjectsChangedMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RunOnUiThread(() =>
+        {
+            IsWorkspace = message.IsWorkspace;
+            WorkspaceProjects.Clear();
+            foreach (WorkspaceProjectItem project in message.Projects)
+            {
+                WorkspaceProjects.Add(project);
+            }
+
+            WorkspaceSources.Clear();
+            foreach (WorkspaceSourceItem source in message.Sources)
+            {
+                WorkspaceSources.Add(source);
+            }
+        });
+    }
+
+    /// <summary>Solicita activar un proyecto del workspace desde el dock.</summary>
+    /// <param name="projectName">Nombre declarado del proyecto.</param>
+    public void RequestProjectActivation(string projectName) =>
+        Messenger.Send(new ActivateWorkspaceProjectMessage(projectName));
+
+    /// <summary>Solicita activar una fuente del workspace desde el dock.</summary>
+    /// <param name="fullPath">Ruta absoluta de la fuente.</param>
+    public void RequestDocumentActivation(string fullPath) =>
+        Messenger.Send(new ActivateWorkspaceDocumentMessage(fullPath));
 }

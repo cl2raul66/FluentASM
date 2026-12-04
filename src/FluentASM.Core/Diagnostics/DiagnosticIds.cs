@@ -101,8 +101,14 @@ public static class DiagnosticIds
     /// <summary>Valor de datos con forma no admitida (solo entero, cadena o <c>defaultValue</c>).</summary>
     public const string InvalidDataValue = "FASM2018";
 
+    /// <summary>Valor desconocido en la clave <c>kind</c> del <c>.fproj</c>.</summary>
+    public const string ProjectKindInvalid = "FASM2017";
+
     /// <summary>Identificador reservado por el modelo físico usado como símbolo de usuario.</summary>
     public const string ReservedIdentifier = "FASM2019";
+
+    /// <summary>Una parte declara <c>entryPoint</c> u <c>output</c> propios.</summary>
+    public const string ProjectPartHasEntryOrOutput = "FASM2020";
 
     // FASM3xxx — ATM (Bit/Byte), registros, vistas y banderas.
 

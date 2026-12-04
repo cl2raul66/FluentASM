@@ -2,16 +2,17 @@ using FluentASM.Build;
 using FluentASM.Core.Diagnostics;
 using FluentASM.Core.Projects;
 using FluentASM.Lsp.Diagnostics;
+using FluentASM.Projects;
 using FluentASM_IDE.Models;
 
 namespace FluentASM_IDE.Services;
 
 /// <summary>
 /// Implementación de <see cref="IBuildService"/> sobre el motor compartido
-/// <see cref="ProjectCompiler"/>.
+/// <see cref="ProjectCompiler"/> y el publicador <see cref="WorkspacePublisher"/>.
 /// </summary>
 /// <remarks>
-/// El servicio no conoce el editor ni el <em>shell</em>: lee el <c>.fproj</c>,
+/// El servicio no conoce el editor ni el <em>shell</em>: lee los proyectos,
 /// compila en un hilo de trabajo y escribe la imagen de forma atómica. La
 /// política de estados y de diagnósticos vive en <c>MainPageViewModel</c>.
 /// </remarks>
@@ -39,6 +40,15 @@ public sealed class BuildService : IBuildService
         return Task.Run(() => BuildCore(fullPath, cancellationToken), cancellationToken);
     }
 
+    /// <inheritdoc />
+    public Task<IdeBuildResult> PublishAsync(
+        FluentWorkspace workspace,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        return Task.Run(() => PublishCore(workspace, cancellationToken), cancellationToken);
+    }
+
     private IdeBuildResult BuildCore(string projectFilePath, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -56,17 +66,10 @@ public sealed class BuildService : IBuildService
         }
 
         var snapshots = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (SourceFile source in project.Sources)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            snapshots[source.FullPath] = File.ReadAllText(source.FullPath);
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-
         CompileResult compilation;
         try
         {
+            ReadSnapshots([project], snapshots, cancellationToken);
             compilation = ProjectCompiler.Compile(project, snapshots);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -85,11 +88,7 @@ public sealed class BuildService : IBuildService
                 exception.Message);
         }
 
-        var diagnostics = new List<Diagnostic>(
-            read.Diagnostics.Items.Count + compilation.Diagnostics.Items.Count);
-        diagnostics.AddRange(read.Diagnostics.Items);
-        diagnostics.AddRange(compilation.Diagnostics.Items);
-
+        var diagnostics = Combine(read.Diagnostics, compilation.Diagnostics);
         if (!compilation.Success || compilation.Image is not { } image)
         {
             return new IdeBuildResult(
@@ -102,13 +101,133 @@ public sealed class BuildService : IBuildService
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        return WriteResult(
+            project.Name,
+            project.OutputPath,
+            projectFilePath,
+            image.Image,
+            diagnostics,
+            snapshots);
+    }
 
-        string outputPath = project.OutputPath;
+    private IdeBuildResult PublishCore(
+        FluentWorkspace workspace,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var snapshots = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        CompileResult compilation;
+        try
+        {
+            ReadSnapshots(workspace.Projects, snapshots, cancellationToken);
+            compilation = WorkspacePublisher.Publish(workspace, snapshots);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _incidents.RecordInfo(
+                "IDE-BUILD",
+                $"No se pudo leer una fuente del workspace: {exception.Message}",
+                "BuildService.Publish",
+                workspace.WorkspaceFilePath);
+            return new IdeBuildResult(
+                BuildOutcome.FailedInfrastructure,
+                workspace.Application.Name,
+                workspace.OutputPath,
+                [],
+                snapshots,
+                exception.Message);
+        }
+
+        var diagnostics = new List<Diagnostic>(compilation.Diagnostics.Items.Count);
+        diagnostics.AddRange(compilation.Diagnostics.Items);
+
+        if (!compilation.Success || compilation.Image is not { } image)
+        {
+            return new IdeBuildResult(
+                BuildOutcome.FailedDiagnostics,
+                workspace.Application.Name,
+                OutputPath: null,
+                diagnostics,
+                snapshots,
+                ErrorMessage: null);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return WriteResult(
+            workspace.Application.Name,
+            workspace.OutputPath,
+            workspace.WorkspaceFilePath,
+            image.Image,
+            diagnostics,
+            snapshots);
+    }
+
+    private IdeBuildResult WriteResult(
+        string projectName,
+        string outputPath,
+        string projectFilePath,
+        byte[] image,
+        IReadOnlyList<Diagnostic> diagnostics,
+        IReadOnlyDictionary<string, string> snapshots)
+    {
+        if (!TryWriteImage(image, outputPath, projectFilePath, out string? error))
+        {
+            return new IdeBuildResult(
+                BuildOutcome.FailedInfrastructure,
+                projectName,
+                outputPath,
+                diagnostics,
+                snapshots,
+                error);
+        }
+
+        return new IdeBuildResult(
+            BuildOutcome.Succeeded,
+            projectName,
+            outputPath,
+            diagnostics,
+            snapshots,
+            ErrorMessage: null,
+            ImageBytes: image);
+    }
+
+    private static void ReadSnapshots(
+        IReadOnlyList<FluentProject> projects,
+        Dictionary<string, string> snapshots,
+        CancellationToken cancellationToken)
+    {
+        foreach (FluentProject project in projects)
+        {
+            foreach (SourceFile source in project.Sources)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                snapshots[source.FullPath] = File.ReadAllText(source.FullPath);
+            }
+        }
+    }
+
+    private static List<Diagnostic> Combine(DiagnosticBag first, DiagnosticBag second)
+    {
+        var diagnostics = new List<Diagnostic>(first.Items.Count + second.Items.Count);
+        diagnostics.AddRange(first.Items);
+        diagnostics.AddRange(second.Items);
+        return diagnostics;
+    }
+
+    private bool TryWriteImage(
+        byte[] image,
+        string outputPath,
+        string projectFilePath,
+        out string? error)
+    {
         string temporaryPath = outputPath + ".tmp-" + Guid.NewGuid().ToString("N");
         try
         {
-            File.WriteAllBytes(temporaryPath, image.Image);
+            File.WriteAllBytes(temporaryPath, image);
             File.Move(temporaryPath, outputPath, overwrite: true);
+            error = null;
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -118,23 +237,9 @@ public sealed class BuildService : IBuildService
                 $"No se pudo escribir '{outputPath}': {exception.Message}",
                 "BuildService.WriteImage",
                 projectFilePath);
-            return new IdeBuildResult(
-                BuildOutcome.FailedInfrastructure,
-                project.Name,
-                outputPath,
-                diagnostics,
-                snapshots,
-                exception.Message);
+            error = exception.Message;
+            return false;
         }
-
-        return new IdeBuildResult(
-            BuildOutcome.Succeeded,
-            project.Name,
-            outputPath,
-            diagnostics,
-            snapshots,
-            ErrorMessage: null,
-            ImageBytes: image.Image);
     }
 
     private static void TryDelete(string path)

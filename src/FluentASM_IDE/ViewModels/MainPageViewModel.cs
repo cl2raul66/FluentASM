@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using FluentASM.Core.Execution;
 using FluentASM.Lsp.Diagnostics;
+using FluentASM.Projects;
 using FluentASM_IDE.Common.Services;
 using FluentASM_IDE.Messages;
 using FluentASM_IDE.Models;
@@ -24,11 +25,14 @@ namespace FluentASM_IDE.ViewModels;
 public partial class MainPageViewModel : UiThreadRecipient,
     IRecipient<PaletteCommandExecutedMessage>,
     IRecipient<DocumentDirtyChangedMessage>,
-    IRecipient<OpenIncidentsPaletteMessage>
+    IRecipient<OpenIncidentsPaletteMessage>,
+    IRecipient<ActivateWorkspaceProjectMessage>,
+    IRecipient<ActivateWorkspaceDocumentMessage>
 {
     public const string WindowTitle = "FluentASM IDE";
 
     private readonly ProjectService _projectService;
+    private readonly WorkspaceService _workspaceService;
     private readonly IBuildService _buildService;
     private readonly IQemuRunnerService _qemuRunner;
     private readonly IncidentRecorder _incidentRecorder;
@@ -50,6 +54,12 @@ public partial class MainPageViewModel : UiThreadRecipient,
     /// <summary>Servicio de apertura y guardado de proyectos (.fproj + .fasm).</summary>
     public ProjectService ProjectService => _projectService;
 
+    /// <summary>Servicio de workspaces multi-proyecto y sesiones por fuente.</summary>
+    public WorkspaceService WorkspaceService => _workspaceService;
+
+    /// <summary>Indica si hay un workspace multi-proyecto abierto.</summary>
+    public bool IsWorkspaceOpen => _workspaceService.IsWorkspaceOpen;
+
     public string StatusText
     {
         get => StatusDock.StatusText;
@@ -70,6 +80,11 @@ public partial class MainPageViewModel : UiThreadRecipient,
             }
 
             _compilation = value;
+            if (_workspaceService.IsWorkspaceOpen)
+            {
+                _workspaceService.Publication.Compilation = value;
+            }
+
             Messenger.Send(new BuildStateChangedMessage(value));
         }
     }
@@ -88,6 +103,11 @@ public partial class MainPageViewModel : UiThreadRecipient,
             }
 
             _execution = value;
+            if (_workspaceService.IsWorkspaceOpen)
+            {
+                _workspaceService.Publication.Execution = value;
+            }
+
             Messenger.Send(new ExecutionStateChangedMessage(value));
         }
     }
@@ -118,8 +138,8 @@ public partial class MainPageViewModel : UiThreadRecipient,
     /// <summary>Indica si hay un proyecto real abierto (no el ejemplo en memoria).</summary>
     public bool IsProjectOpen { get; private set; }
 
-    /// <summary>Indica si hay cambios sin guardar en el archivo fuente abierto.</summary>
-    public bool HasUnsavedChanges => Editor.IsDirty;
+    /// <summary>Indica si hay cambios sin guardar en el documento o workspace abierto.</summary>
+    public bool HasUnsavedChanges => Editor.IsDirty || _workspaceService.HasDirtyDocuments;
 
     /// <summary>Se dispara cuando el usuario pide abrir un proyecto o archivo.</summary>
     public event Action? OpenProjectRequested;
@@ -139,6 +159,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
     /// </summary>
     public MainPageViewModel(
         ProjectService projectService,
+        WorkspaceService workspaceService,
         IBuildService buildService,
         IQemuRunnerService qemuRunner,
         IncidentRecorder incidentRecorder,
@@ -150,6 +171,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
         : base(messenger)
     {
         ArgumentNullException.ThrowIfNull(projectService);
+        ArgumentNullException.ThrowIfNull(workspaceService);
         ArgumentNullException.ThrowIfNull(buildService);
         ArgumentNullException.ThrowIfNull(qemuRunner);
         ArgumentNullException.ThrowIfNull(incidentRecorder);
@@ -159,6 +181,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
         ArgumentNullException.ThrowIfNull(incidentsPalette);
 
         _projectService = projectService;
+        _workspaceService = workspaceService;
         _buildService = buildService;
         _qemuRunner = qemuRunner;
         _incidentRecorder = incidentRecorder;
@@ -220,8 +243,8 @@ public partial class MainPageViewModel : UiThreadRecipient,
     public void CloseIncidentsPalette() => IncidentsPalette.Close();
 
     /// <summary>
-    /// Abre un proyecto o archivo fuente, lo carga en el componente de edición
-    /// y sincroniza el título y el estado del shell.
+    /// Abre un proyecto simple o archivo fuente, lo carga en el componente de
+    /// edición y sincroniza el título y el estado del shell.
     /// </summary>
     public void OpenProject(string sourcePath, string? projectFilePath = null)
     {
@@ -258,6 +281,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
             return;
         }
 
+        _workspaceService.Close();
         IsProjectOpen = _projectService.HasProject;
         ProjectName = _projectService.ProjectName ?? string.Empty;
         SourceFilePath = _projectService.SourceFilePath ?? string.Empty;
@@ -269,16 +293,136 @@ public partial class MainPageViewModel : UiThreadRecipient,
         _operationSequence++;
         Compilation = BuildState.NotCompiled;
         Execution = ExecutionState.NotRun;
+        PublishWorkspaceProjects();
 
         UpdateDocumentTitle();
-        StatusText = IsProjectOpen
-            ? $"Proyecto abierto: {ProjectName} ({SourceFilePath})"
-            : $"Archivo abierto: {SourceFilePath}";
+        if (!IsProjectOpen)
+        {
+            StatusText = $"Archivo abierto: {SourceFilePath}";
+        }
+        else if (_projectService.IsPart)
+        {
+            StatusText = $"Parte abierta: {ProjectName} ({SourceFilePath}). "
+                + "Solo se publica desde su workspace.";
+        }
+        else
+        {
+            StatusText = $"Proyecto abierto: {ProjectName} ({SourceFilePath})";
+        }
     }
 
     /// <summary>
-    /// Guarda el documento vigente en el archivo fuente abierto. El formateo
-    /// al guardar es el comportamiento predeterminado del editor.
+    /// Abre un workspace multi-proyecto y activa su primer proyecto declarado
+    /// sin añadir pestañas.
+    /// </summary>
+    /// <param name="workspaceFilePath">Ruta del archivo <c>.fworkspace</c>.</param>
+    public bool OpenWorkspace(string workspaceFilePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workspaceFilePath);
+
+        WorkspaceOpenResult result = _workspaceService.OpenWorkspace(workspaceFilePath);
+        if (!result.Success)
+        {
+            StatusText = $"Error al abrir workspace: {result.Error}";
+            return false;
+        }
+
+        _projectService.Clear();
+        IsProjectOpen = true;
+        _operationSequence++;
+        Compilation = _workspaceService.Publication.Compilation;
+        Execution = _workspaceService.Publication.Execution;
+        ActivateActiveWorkspaceDocument();
+
+        StatusText = $"Workspace abierto: {_workspaceService.Workspace?.Name} "
+            + $"({_workspaceService.Projects.Count} proyecto(s))";
+        return true;
+    }
+
+    /// <summary>Activa un proyecto del workspace y restaura su documento recordado.</summary>
+    /// <param name="projectName">Nombre del proyecto declarado en el workspace.</param>
+    public bool ActivateWorkspaceProject(string projectName)
+    {
+        if (!_workspaceService.IsWorkspaceOpen)
+        {
+            return false;
+        }
+
+        if (string.Equals(
+                _workspaceService.ActiveProject?.Name,
+                projectName,
+                StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        CaptureActiveWorkspaceDocument();
+        if (!_workspaceService.ActivateProject(projectName))
+        {
+            return false;
+        }
+
+        ActivateActiveWorkspaceDocument();
+        StatusText = $"Proyecto activo: {ProjectName}";
+        Editor.RequestFocus();
+        return true;
+    }
+
+    /// <summary>Activa una fuente concreta sin cambiar de proyecto.</summary>
+    /// <param name="fullPath">Ruta absoluta de la fuente.</param>
+    public bool ActivateWorkspaceDocument(string fullPath)
+    {
+        if (!_workspaceService.IsWorkspaceOpen)
+        {
+            return false;
+        }
+
+        if (string.Equals(
+                _workspaceService.ActiveDocument?.FullPath,
+                fullPath,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        CaptureActiveWorkspaceDocument();
+        if (!_workspaceService.ActivateDocument(fullPath))
+        {
+            return false;
+        }
+
+        ActivateActiveWorkspaceDocument();
+        StatusText = $"Documento activo: {Path.GetFileName(fullPath)}";
+        Editor.RequestFocus();
+        return true;
+    }
+
+    /// <summary>
+    /// Cambia al proyecto siguiente o anterior del workspace con <em>wrap</em>.
+    /// No recorre fuentes dentro de un mismo proyecto.
+    /// </summary>
+    /// <param name="delta"><c>1</c> para avanzar, <c>-1</c> para retroceder.</param>
+    public void CycleWorkspaceProject(int delta)
+    {
+        if (!_workspaceService.IsWorkspaceOpen || _workspaceService.Projects.Count <= 1)
+        {
+            return;
+        }
+
+        CaptureActiveWorkspaceDocument();
+        if (_workspaceService.StepProject(delta) is null)
+        {
+            return;
+        }
+
+        ActivateActiveWorkspaceDocument();
+        StatusText = $"Proyecto activo: {ProjectName}";
+    }
+
+    /// <summary>
+    /// Guarda el documento vigente. En un workspace se formatea y guarda la
+    /// fuente activa; el resto de documentos conserva sus cambios en memoria
+    /// hasta el siguiente build, que guarda toda la publicación.
     /// </summary>
     public bool SaveSource()
     {
@@ -288,6 +432,21 @@ public partial class MainPageViewModel : UiThreadRecipient,
         }
 
         string text = Editor.CurrentText;
+        if (_workspaceService.IsWorkspaceOpen)
+        {
+            CaptureActiveWorkspaceDocument();
+            if (!_workspaceService.SaveActiveDocument(text, out string? error))
+            {
+                StatusText = $"No se pudo guardar el archivo: {error}";
+                return false;
+            }
+
+            Editor.MarkSaved(text);
+            PublishWorkspaceProjects();
+            StatusText = $"Guardado: {SourceFilePath}";
+            return true;
+        }
+
         if (!_projectService.SaveSource(text))
         {
             StatusText = "No se pudo guardar el archivo.";
@@ -298,6 +457,94 @@ public partial class MainPageViewModel : UiThreadRecipient,
         StatusText = $"Guardado: {SourceFilePath}";
         return true;
     }
+
+    private void CaptureActiveWorkspaceDocument()
+    {
+        if (!_workspaceService.IsWorkspaceOpen)
+        {
+            return;
+        }
+
+        EditorDocumentState? state = Editor.CaptureDocumentState();
+        _workspaceService.CaptureActiveDocument(
+            state?.Text ?? DocumentText.Normalize(Editor.CurrentText),
+            state);
+    }
+
+    private void ActivateActiveWorkspaceDocument()
+    {
+        WorkspaceDocumentSession? session = _workspaceService.ActiveDocument;
+        if (session is null)
+        {
+            return;
+        }
+
+        Editor.OpenDocument(session.Text, session.FullPath);
+        Editor.RestoreDocumentState(session.EditorState);
+        Editor.MarkSaved(session.SavedText);
+        SourceFilePath = session.FullPath;
+        ProjectName = _workspaceService.ActiveProject?.Project.Name ?? string.Empty;
+        ApplyPublicationDiagnostics();
+        UpdateDocumentTitle();
+        PublishWorkspaceProjects();
+    }
+
+    private void ApplyPublicationDiagnostics()
+    {
+        if (_workspaceService.Publication.Diagnostics.Count == 0)
+        {
+            Editor.ClearBuildDiagnostics();
+            return;
+        }
+
+        Editor.ApplyBuildDiagnostics(
+            _workspaceService.Publication.Diagnostics,
+            _workspaceService.Publication.SourceSnapshots);
+    }
+
+    private void PublishWorkspaceProjects()
+    {
+        if (!_workspaceService.IsWorkspaceOpen)
+        {
+            Messenger.Send(new WorkspaceProjectsChangedMessage(
+                IsWorkspace: false,
+                ActiveProjectName: string.Empty,
+                Projects: [],
+                Sources: []));
+            return;
+        }
+
+        WorkspaceProjectState? activeProject = _workspaceService.ActiveProject;
+        var projects = _workspaceService.Projects
+            .Select(project => new WorkspaceProjectItem(
+                project.Name,
+                project.Project.IsPart ? "part" : "application",
+                ReferenceEquals(project, activeProject),
+                IsProjectDirty(project)))
+            .ToList();
+
+        var sources = activeProject?.Documents
+            .Select(document => new WorkspaceSourceItem(
+                document.FileName,
+                document.FullPath,
+                document == _workspaceService.ActiveDocument,
+                IsDocumentDirty(document)))
+            .ToList() ?? [];
+
+        Messenger.Send(new WorkspaceProjectsChangedMessage(
+            IsWorkspace: true,
+            ActiveProjectName: activeProject?.Name ?? string.Empty,
+            Projects: projects,
+            Sources: sources));
+    }
+
+    private bool IsProjectDirty(WorkspaceProjectState project) =>
+        project.Documents.Any(IsDocumentDirty);
+
+    private bool IsDocumentDirty(WorkspaceDocumentSession document) =>
+        ReferenceEquals(document, _workspaceService.ActiveDocument)
+            ? Editor.IsDirty
+            : document.IsDirty;
 
     /// <summary>
     /// Compila el proyecto abierto (Ctrl+B / <c>/build</c>): formatea el
@@ -319,7 +566,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
     /// </summary>
     private async Task CompileProjectAsync(bool launch)
     {
-        if (!IsProjectOpen || _projectService.ProjectFilePath is not { } projectFilePath)
+        if (!IsProjectOpen || GetCurrentPublicationId() is not { } publicationId)
         {
             if (launch)
             {
@@ -329,6 +576,21 @@ public partial class MainPageViewModel : UiThreadRecipient,
             StatusText = launch
                 ? "Ejecución no disponible: abre un proyecto FluentASM."
                 : "Compilación no disponible: abre un proyecto FluentASM.";
+            return;
+        }
+
+        // Una parte abierta fuera de su workspace se puede editar, pero no
+        // publica ni lanza QEMU por sí misma.
+        if (!_workspaceService.IsWorkspaceOpen && _projectService.IsPart)
+        {
+            if (launch)
+            {
+                Execution = ExecutionState.NotRun;
+            }
+
+            StatusText = launch
+                ? "Ejecución no disponible: una parte solo se publica desde su workspace."
+                : "Compilación no disponible: una parte solo se publica desde su workspace.";
             return;
         }
 
@@ -355,7 +617,10 @@ public partial class MainPageViewModel : UiThreadRecipient,
 
         _operationInProgress = true;
         int operationId = ++_operationSequence;
-        string capturedProject = projectFilePath;
+        string capturedPublication = publicationId;
+        FluentWorkspace? workspace = _workspaceService.IsWorkspaceOpen
+            ? _workspaceService.Workspace
+            : null;
 
         try
         {
@@ -382,7 +647,46 @@ public partial class MainPageViewModel : UiThreadRecipient,
             }
 
             string capturedText = Editor.CurrentText;
-            if (Editor.IsDirty)
+            if (workspace is not null)
+            {
+                CaptureActiveWorkspaceDocument();
+                if (Editor.IsDirty)
+                {
+                    if (!_workspaceService.SaveActiveDocument(capturedText, out string? saveError))
+                    {
+                        Compilation = BuildState.Failed;
+                        if (launch)
+                        {
+                            Execution = ExecutionState.Failed;
+                        }
+
+                        StatusText = launch
+                            ? $"No se pudo guardar el archivo; no se ejecutó: {saveError}"
+                            : $"No se pudo guardar el archivo; no se compiló: {saveError}";
+                        return;
+                    }
+
+                    Editor.MarkSaved(capturedText);
+                }
+
+                _workspaceService.SaveDirtyDocuments(out string? workspaceError);
+                if (workspaceError is not null)
+                {
+                    Compilation = BuildState.Failed;
+                    if (launch)
+                    {
+                        Execution = ExecutionState.Failed;
+                    }
+
+                    StatusText = launch
+                        ? $"No se pudo guardar el workspace; no se ejecutó: {workspaceError}"
+                        : $"No se pudo guardar el workspace; no se compiló: {workspaceError}";
+                    return;
+                }
+
+                PublishWorkspaceProjects();
+            }
+            else if (Editor.IsDirty)
             {
                 if (!_projectService.SaveSource(capturedText))
                 {
@@ -401,13 +705,15 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 Editor.MarkSaved(capturedText);
             }
 
-            IdeBuildResult result = await _buildService.BuildAsync(capturedProject);
+            IdeBuildResult result = workspace is not null
+                ? await _buildService.PublishAsync(workspace)
+                : await _buildService.BuildAsync(capturedPublication);
             if (operationId != _operationSequence)
             {
                 return;
             }
 
-            ApplyBuildResult(result, capturedProject, capturedText);
+            ApplyBuildResult(result, capturedPublication, capturedText, workspace is not null);
             if (!launch)
             {
                 return;
@@ -419,7 +725,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 return;
             }
 
-            LaunchBuiltImage(result, capturedProject, operationId);
+            LaunchBuiltImage(result, capturedPublication, operationId);
         }
         catch (OperationCanceledException)
         {
@@ -436,7 +742,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
             _incidentRecorder.RecordException(
                 ex,
                 "MainPageViewModel.CompileProjectAsync",
-                capturedProject);
+                capturedPublication);
             Compilation = BuildState.Failed;
             if (launch)
             {
@@ -459,15 +765,12 @@ public partial class MainPageViewModel : UiThreadRecipient,
     /// </summary>
     private void LaunchBuiltImage(
         IdeBuildResult result,
-        string projectPath,
+        string publicationId,
         int operationId)
     {
         if (operationId != _operationSequence
             || !IsProjectOpen
-            || !string.Equals(
-                _projectService.ProjectFilePath,
-                projectPath,
-                StringComparison.OrdinalIgnoreCase))
+            || !IsCurrentPublication(publicationId))
         {
             return;
         }
@@ -483,7 +786,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 "IDE-RUN",
                 "El build exitoso no devolvió los bytes de la imagen .x64.",
                 "MainPageViewModel.LaunchBuiltImage",
-                projectPath);
+                publicationId);
             return;
         }
 
@@ -504,7 +807,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 "IDE-RUN",
                 $"No se pudo derivar la ruta .img de '{outputPath}': {exception.Message}",
                 "MainPageViewModel.LaunchBuiltImage",
-                projectPath);
+                publicationId);
             return;
         }
 
@@ -516,7 +819,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 "IDE-RUN",
                 $"No se pudo generar '{imagePath}': {imageError}",
                 "MainPageViewModel.LaunchBuiltImage",
-                projectPath);
+                publicationId);
             return;
         }
 
@@ -607,19 +910,25 @@ public partial class MainPageViewModel : UiThreadRecipient,
 
     private void ApplyBuildResult(
         IdeBuildResult result,
-        string projectPath,
-        string capturedText)
+        string publicationId,
+        string capturedText,
+        bool isWorkspace)
     {
-        bool sameProject = IsProjectOpen
-            && string.Equals(
-                _projectService.ProjectFilePath,
-                projectPath,
-                StringComparison.OrdinalIgnoreCase);
+        bool samePublication = IsCurrentPublication(publicationId);
         bool sameText = string.Equals(Editor.CurrentText, capturedText, StringComparison.Ordinal);
 
-        if (sameProject && sameText)
+        // En un workspace la compilación abarca varios documentos: los
+        // diagnósticos se filtran por URI en el editor, así que basta con que
+        // siga abierta la misma publicación.
+        if (samePublication && (isWorkspace || sameText))
         {
             Editor.ApplyBuildDiagnostics(result.Diagnostics, result.SourceSnapshots);
+        }
+
+        if (isWorkspace)
+        {
+            _workspaceService.Publication.Diagnostics = result.Diagnostics;
+            _workspaceService.Publication.SourceSnapshots = result.SourceSnapshots;
         }
 
         int errors = result.Diagnostics.Count(diagnostic => diagnostic.Severity is CoreSeverity.Error);
@@ -634,7 +943,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
 
             case BuildOutcome.FailedDiagnostics:
                 Compilation = BuildState.Failed;
-                StatusText = sameProject && sameText
+                StatusText = samePublication && (isWorkspace || sameText)
                     ? $"Compilación fallida: {errors} error(es), {warnings} advertencia(s)."
                     : $"Compilación fallida: {errors} error(es), {warnings} advertencia(s). "
                       + "Los diagnósticos corresponden a la captura guardada.";
@@ -651,6 +960,21 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 break;
         }
     }
+
+    /// <summary>
+    /// Identifica la publicación vigente: el <c>.fproj</c> en modo simple o el
+    /// <c>.fworkspace</c> en modo multi-proyecto.
+    /// </summary>
+    private string? GetCurrentPublicationId() => _workspaceService.IsWorkspaceOpen
+        ? _workspaceService.Workspace?.WorkspaceFilePath
+        : _projectService.ProjectFilePath;
+
+    private bool IsCurrentPublication(string publicationId) =>
+        IsProjectOpen
+        && string.Equals(
+            GetCurrentPublicationId(),
+            publicationId,
+            StringComparison.OrdinalIgnoreCase);
 
     private static string FormatSuccessStatus(IdeBuildResult result)
     {
@@ -692,6 +1016,20 @@ public partial class MainPageViewModel : UiThreadRecipient,
     {
         ArgumentNullException.ThrowIfNull(message);
         RunOnUiThread(() => OpenIncidentsPalette(message.Section));
+    }
+
+    void IRecipient<ActivateWorkspaceProjectMessage>.Receive(
+        ActivateWorkspaceProjectMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RunOnUiThread(() => ActivateWorkspaceProject(message.ProjectName));
+    }
+
+    void IRecipient<ActivateWorkspaceDocumentMessage>.Receive(
+        ActivateWorkspaceDocumentMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RunOnUiThread(() => ActivateWorkspaceDocument(message.FullPath));
     }
 
     /// <summary>
@@ -774,7 +1112,12 @@ public partial class MainPageViewModel : UiThreadRecipient,
     /// </summary>
     private void UpdateDocumentTitle()
     {
-        var suffix = Editor.IsDirty ? " *" : string.Empty;
+        bool hasPendingChanges = _workspaceService.IsWorkspaceOpen
+            ? (_workspaceService.ActiveProject?.Documents.Any(document =>
+                !ReferenceEquals(document, _workspaceService.ActiveDocument)
+                && document.IsDirty) ?? false) || Editor.IsDirty
+            : Editor.IsDirty;
+        var suffix = hasPendingChanges ? " *" : string.Empty;
         string title = WindowTitle;
         if (IsProjectOpen && !string.IsNullOrEmpty(ProjectName))
         {
@@ -785,6 +1128,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
             title = Path.GetFileName(SourceFilePath) + suffix;
         }
 
-        Messenger.Send(new DocumentTitleChangedMessage(title));
+        bool hasDocument = IsProjectOpen || !string.IsNullOrEmpty(SourceFilePath);
+        Messenger.Send(new DocumentTitleChangedMessage(title, hasDocument));
     }
 }

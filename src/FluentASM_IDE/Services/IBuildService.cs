@@ -1,3 +1,4 @@
+using FluentASM.Projects;
 using FluentASM_IDE.Models;
 
 namespace FluentASM_IDE.Services;
@@ -14,5 +15,15 @@ public interface IBuildService
     /// <param name="cancellationToken">Cancelación cooperativa entre fases.</param>
     Task<IdeBuildResult> BuildAsync(
         string projectFilePath,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Publica la aplicación de un workspace componiendo sus fuentes con las de
+    /// sus partes y escribe únicamente el <c>.x64</c> de la aplicación.
+    /// </summary>
+    /// <param name="workspace">Workspace leído y validado.</param>
+    /// <param name="cancellationToken">Cancelación cooperativa entre fases.</param>
+    Task<IdeBuildResult> PublishAsync(
+        FluentWorkspace workspace,
         CancellationToken cancellationToken = default);
 }

@@ -31,6 +31,12 @@ public sealed class ProjectService
     /// <summary>Nombre del proyecto (del campo <c>name</c> del <c>.fproj</c>).</summary>
     public string? ProjectName { get; private set; }
 
+    /// <summary>Rol declarado por el <c>.fproj</c> abierto.</summary>
+    public ProjectKind Kind { get; private set; } = ProjectKind.Application;
+
+    /// <summary>Indica si el proyecto simple abierto es una parte.</summary>
+    public bool IsPart => Kind is ProjectKind.Part;
+
     /// <summary>Indica si hay un proyecto real abierto (no el ejemplo en memoria).</summary>
     public bool HasProject => ProjectFilePath is not null;
 
@@ -100,6 +106,7 @@ public sealed class ProjectService
         ProjectFilePath = fullPath;
         ProjectDirectory = Path.GetDirectoryName(fullPath) ?? string.Empty;
         ProjectName = project.Name;
+        Kind = project.Kind;
 
         var source = project.Sources.Count > 0
             ? project.Sources[0]
@@ -147,6 +154,7 @@ public sealed class ProjectService
         ProjectDirectory = folder;
         ProjectName = Path.GetFileNameWithoutExtension(fullPath);
         ProjectFilePath = null;
+        Kind = ProjectKind.Application;
 
         _logger?.LogInformation("Archivo fuente abierto sin proyecto: {Path}", fullPath);
         return ProjectOpenResult.Succeeded(null, fullPath);
@@ -191,6 +199,7 @@ public sealed class ProjectService
         ProjectDirectory = null;
         SourceFilePath = null;
         ProjectName = null;
+        Kind = ProjectKind.Application;
     }
 }
 

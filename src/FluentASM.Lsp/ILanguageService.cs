@@ -19,6 +19,16 @@ public interface ILanguageService
     /// <summary>Cierra un documento y libera sus recursos de análisis.</summary>
     void CloseDocument(string uri);
 
+    /// <summary>
+    /// Declara las fuentes que comparten análisis semántico con el documento
+    /// indicado, en orden de composición. Los diagnósticos se filtran por la
+    /// ubicación de cada fuente.
+    /// </summary>
+    void SetDocumentGroup(string documentUri, IReadOnlyList<string> sourceUris);
+
+    /// <summary>Elimina el documento del grupo de análisis al que pertenezca.</summary>
+    void ClearDocumentGroup(string documentUri);
+
     /// <summary>Devuelve el texto vigente del documento, o <c>null</c> si no está abierto.</summary>
     string? GetDocumentText(string uri);
 

@@ -104,6 +104,7 @@ public partial class App : Application
             _ => new DialogService(() => Window));
 
         services.AddSingleton<ProjectService>();
+        services.AddSingleton<WorkspaceService>();
         services.AddSingleton<IBuildService, BuildService>();
         services.AddSingleton<IQemuRunnerService, QemuRunnerService>();
         services.AddSingleton<QuickFixService>();

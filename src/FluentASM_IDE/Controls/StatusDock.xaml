@@ -139,20 +139,49 @@
                     VerticalAlignment="Center"
                     Fill="{ThemeResource OutlineVariantBrush}" />
 
-                <!--  File Name  -->
-                <TextBlock
-                    VerticalAlignment="Center"
-                    FontFamily="{StaticResource CodeFontFamily}"
-                    FontSize="11"
-                    Foreground="{ThemeResource OnSurfaceVariantBrush}"
-                    Text="{x:Bind ViewModel.DocumentTitle, Mode=OneWay}" />
+                <!--  Selector split: clic avanza; la flecha abre proyectos y fuentes  -->
+                <SplitButton
+                    x:Name="ProjectSelectorButton"
+                    Height="24"
+                    Padding="4,1"
+                    AutomationProperties.Name="{x:Bind ViewModel.DocumentTitle, Mode=OneWay}"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Click="OnProjectSelectorClick"
+                    ToolTipService.ToolTip="Clic: siguiente proyecto. Flecha: elegir proyecto o fuente (Ctrl+Tab / Ctrl+Shift+Tab)"
+                    Visibility="{x:Bind ViewModel.ProjectSelectorVisibility, Mode=OneWay}">
+                    <StackPanel
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="4">
+                        <controls:FluentIconView
+                            Size="13"
+                            Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                            Icon="{x:Bind ViewModel.ProjectSelectorIcon}" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontFamily="{StaticResource CodeFontFamily}"
+                            FontSize="11"
+                            Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                            Text="{x:Bind ViewModel.DocumentTitle, Mode=OneWay}" />
+                    </StackPanel>
+                    <SplitButton.Flyout>
+                        <MenuFlyout
+                            x:Name="ProjectMenu"
+                            Closed="OnProjectMenuClosed"
+                            Opened="OnProjectMenuOpened"
+                            Opening="OnProjectMenuOpening"
+                            Placement="Top" />
+                    </SplitButton.Flyout>
+                </SplitButton>
 
                 <!--  Divider  -->
                 <Rectangle
                     Width="1"
                     Height="12"
                     VerticalAlignment="Center"
-                    Fill="{ThemeResource OutlineVariantBrush}" />
+                    Fill="{ThemeResource OutlineVariantBrush}"
+                    Visibility="{x:Bind ViewModel.ProjectSelectorVisibility, Mode=OneWay}" />
 
                 <!--  Contadores reales de errores y advertencias  -->
                 <Button
