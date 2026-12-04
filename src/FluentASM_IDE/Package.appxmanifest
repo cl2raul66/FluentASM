@@ -62,6 +62,7 @@
           <uap:FileTypeAssociation Name="fluentasm">
             <uap:DisplayName>FluentASM</uap:DisplayName>
             <uap:SupportedFileTypes>
+              <uap:FileType>.fworkspace</uap:FileType>
               <uap:FileType>.fproj</uap:FileType>
               <uap:FileType>.fasm</uap:FileType>
             </uap:SupportedFileTypes>

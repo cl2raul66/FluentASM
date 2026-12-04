@@ -147,6 +147,7 @@
     <ProjectReference Include="..\FluentASM.Build\FluentASM.Build.csproj" />
     <ProjectReference Include="..\FluentASM.Core\FluentASM.Core.csproj" />
     <ProjectReference Include="..\FluentASM.Lsp\FluentASM.Lsp.csproj" />
+    <ProjectReference Include="..\FluentASM.Projects\FluentASM.Projects.csproj" />
     <ProjectReference Include="..\FluentASM_IDE.Common\FluentASM_IDE.Common.csproj" />
   </ItemGroup>
 

@@ -38,23 +38,49 @@ public static class ProjectCompiler
         IReadOnlyDictionary<string, string>? sourceTexts)
     {
         ArgumentNullException.ThrowIfNull(project);
+        return CompileComposition(project.EntryPoint, [project], sourceTexts);
+    }
+
+    /// <summary>
+    /// Compila una publicación formada por una aplicación y sus partes como una
+    /// única unidad de programa. Cada fuente valida su raíz contra su propio
+    /// <c>.fproj</c>; los símbolos se resuelven entre todas las fuentes.
+    /// </summary>
+    /// <param name="entryPoint">Rutina de entrada de la aplicación.</param>
+    /// <param name="projects">Proyectos en orden de composición.</param>
+    /// <param name="sourceTexts">
+    /// Texto por ruta absoluta de origen. Si un archivo no está en el mapa, se
+    /// lee de disco.
+    /// </param>
+    public static CompileResult CompileComposition(
+        string entryPoint,
+        IReadOnlyList<FluentProject> projects,
+        IReadOnlyDictionary<string, string>? sourceTexts)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(entryPoint);
+        ArgumentNullException.ThrowIfNull(projects);
 
         var diagnostics = new DiagnosticBag();
-        var parsed = new List<ParsedSource>(project.Sources.Count);
+        var parsed = new List<ParsedSource>();
+        var roots = new List<CompilationUnitSyntax>();
 
-        foreach (var source in project.Sources)
+        foreach (var project in projects)
         {
-            var text = sourceTexts is not null
-                && sourceTexts.TryGetValue(source.FullPath, out var snapshot)
-                ? snapshot
-                : File.ReadAllText(source.FullPath);
-            var parseResult = Parser.Parse(Lexer.Tokenize(text, source.FullPath));
-            foreach (var diagnostic in parseResult.Diagnostics)
+            foreach (var source in project.Sources)
             {
-                diagnostics.Add(diagnostic);
-            }
+                var text = sourceTexts is not null
+                    && sourceTexts.TryGetValue(source.FullPath, out var snapshot)
+                    ? snapshot
+                    : File.ReadAllText(source.FullPath);
+                var parseResult = Parser.Parse(Lexer.Tokenize(text, source.FullPath));
+                foreach (var diagnostic in parseResult.Diagnostics)
+                {
+                    diagnostics.Add(diagnostic);
+                }
 
-            parsed.Add(new ParsedSource(source, parseResult.Root));
+                parsed.Add(new ParsedSource(project, source, parseResult.Root));
+                roots.Add(parseResult.Root);
+            }
         }
 
         if (parsed.Count == 0)
@@ -70,7 +96,7 @@ public static class ProjectCompiler
             return new CompileResult(null, diagnostics);
         }
 
-        foreach (var (source, root) in parsed)
+        foreach (var (project, source, root) in parsed)
         {
             ValidateProjectName(project, source, root, diagnostics);
         }
@@ -80,14 +106,14 @@ public static class ProjectCompiler
             return new CompileResult(null, diagnostics);
         }
 
-        var unit = Combine(parsed);
+        var unit = SourceComposer.Combine(roots);
         var semantics = SemanticAnalyzer.Analyze(unit, diagnostics);
         if (!semantics.Success)
         {
             return new CompileResult(null, diagnostics);
         }
 
-        var image = X64ImageBuilder.Build(unit, semantics, project.EntryPoint, diagnostics);
+        var image = X64ImageBuilder.Build(unit, semantics, entryPoint, diagnostics);
         return new CompileResult(image.Success ? image : null, diagnostics);
     }
 
@@ -114,37 +140,10 @@ public static class ProjectCompiler
             name.Span);
     }
 
-    private static CompilationUnitSyntax Combine(IReadOnlyList<ParsedSource> sources)
-    {
-        if (sources.Count == 1)
-        {
-            return sources[0].Root;
-        }
-
-        var definitions = sources
-            .Where(source => source.Root.Data is not null)
-            .SelectMany(source => source.Root.Data!.Definitions)
-            .ToList();
-        var routines = sources
-            .Where(source => source.Root.Execute is not null)
-            .SelectMany(source => source.Root.Execute!.Routines)
-            .ToList();
-        var initialize = sources
-            .Select(source => source.Root.Initialize)
-            .FirstOrDefault(token => token is not null);
-        var span = new TextSpan(
-            0,
-            sources.Max(source => source.Root.Span.End));
-
-        return new CompilationUnitSyntax(
-            sources[0].Root.ProjectName,
-            definitions.Count == 0 ? null : new DataSectionSyntax(null, definitions, span),
-            new ExecuteSectionSyntax(null, routines, span),
-            initialize,
-            span);
-    }
-
-    private sealed record ParsedSource(SourceFile Source, CompilationUnitSyntax Root);
+    private sealed record ParsedSource(
+        FluentProject Project,
+        SourceFile Source,
+        CompilationUnitSyntax Root);
 }
 
 /// <summary>

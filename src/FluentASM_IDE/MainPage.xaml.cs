@@ -8,6 +8,7 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.System;
 using Windows.UI.Core;
 using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
@@ -69,14 +70,14 @@ public sealed partial class MainPage : Page
 
         // Asegurar foco para atajos de teclado de página (Ctrl+O, Ctrl+S, etc.).
         this.Focus(FocusState.Programmatic);
-        this.GotFocus += (_, _) =>
+        this.GotFocus += (_, e) =>
         {
-            // GotFocus se emite de forma asíncrona y se propaga desde
-            // cualquier descendiente que reciba el foco. Con una paleta
-            // abierta, el foco pertenece a su control de entrada: sin esta
-            // guarda la página devolvía el foco al editor en cuanto el
-            // evento llegaba hasta ella y la paleta perdía el foco.
-            if (ViewModel.IsAnyPaletteOpen)
+            // GotFocus se propaga desde cualquier descendiente. El foco de las
+            // paletas, del dock y de su menú pertenece a esos controles: si se
+            // devolviera al editor, el menú del selector se cerraría al abrirse.
+            if (ViewModel.IsAnyPaletteOpen
+                || StatusDockControl.IsProjectMenuOpen
+                || IsDescendantOf(e.OriginalSource as DependencyObject, StatusDockControl))
             {
                 return;
             }
@@ -121,7 +122,7 @@ public sealed partial class MainPage : Page
             }
 
             var extension = Path.GetExtension(fullPath).ToLowerInvariant();
-            if (extension == ".fproj" || extension == ".fasm")
+            if (extension == ".fworkspace" || extension == ".fproj" || extension == ".fasm")
             {
                 OpenProjectOrFolder(fullPath);
                 return;
@@ -175,13 +176,24 @@ public sealed partial class MainPage : Page
 
         if (Directory.Exists(fullPath))
         {
+            string? workspaceFile = WorkspaceService.FindWorkspaceFile(fullPath);
+            if (workspaceFile is not null)
+            {
+                OpenWorkspaceFile(workspaceFile);
+                return;
+            }
+
             var result = _projectService.OpenFolder(fullPath);
             ApplyProjectOpenResult(result, fullPath);
         }
         else if (File.Exists(fullPath))
         {
             var extension = Path.GetExtension(fullPath).ToLowerInvariant();
-            if (extension == ".fproj")
+            if (extension == ".fworkspace")
+            {
+                OpenWorkspaceFile(fullPath);
+            }
+            else if (extension == ".fproj")
             {
                 var result = _projectService.OpenFproj(fullPath);
                 ApplyProjectOpenResult(result, Path.GetDirectoryName(fullPath));
@@ -216,6 +228,20 @@ public sealed partial class MainPage : Page
         }
 
         ViewModel.OpenProject(result.SourcePath!, result.Project?.ProjectFilePath);
+    }
+
+    private void OpenWorkspaceFile(string workspaceFilePath)
+    {
+        if (!ViewModel.OpenWorkspace(workspaceFilePath))
+        {
+            return;
+        }
+
+        string? folder = Path.GetDirectoryName(workspaceFilePath);
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            _settingsService.SaveLastOpenedFolder(folder);
+        }
     }
 
     private async void OpenFolderPickerAsync()
@@ -268,6 +294,21 @@ public sealed partial class MainPage : Page
     private void OnStatusDockFormatRequested(object sender, EventArgs e)
     {
         ViewModel.Editor.RequestFormat();
+        ViewModel.Editor.RequestFocus();
+    }
+
+    /// <summary>
+    /// La parte principal del selector avanza al siguiente proyecto; la flecha
+    /// sigue abriendo la lista para elegir proyecto o fuente directamente.
+    /// </summary>
+    private void OnStatusDockNextProjectRequested(object sender, EventArgs e)
+    {
+        if (!ViewModel.IsWorkspaceOpen)
+        {
+            return;
+        }
+
+        ViewModel.CycleWorkspaceProject(1);
         ViewModel.Editor.RequestFocus();
     }
 
@@ -345,9 +386,11 @@ public sealed partial class MainPage : Page
     /// </summary>
     private void OnPagePreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        // Ignora la repetición automática de la tecla: una pulsación física
-        // equivale a una sola acción.
-        if (e.KeyStatus.WasKeyDown)
+        // Solo se suprime la auto-repetición de acciones que lanzan procesos o
+        // navegan. Las paletas son idempotentes y su atajo debe seguir siendo
+        // fiable aunque el control con foco cambie el estado de la tecla.
+        if (e.KeyStatus.WasKeyDown
+            && (e.Key == VirtualKey.F5 || e.Key == VirtualKey.B || e.Key == VirtualKey.Tab))
         {
             return;
         }
@@ -376,6 +419,15 @@ public sealed partial class MainPage : Page
         bool isShift = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) &
                         CoreVirtualKeyStates.Down) != 0;
 
+        // Ctrl+Tab / Ctrl+Shift+Tab recorren los proyectos del workspace con
+        // wrap. En modo proyecto simple no hay nada que recorrer.
+        if (e.Key == VirtualKey.Tab && ViewModel.IsWorkspaceOpen && !ViewModel.IsAnyPaletteOpen)
+        {
+            e.Handled = true;
+            ViewModel.CycleWorkspaceProject(isShift ? -1 : 1);
+            return;
+        }
+
         if (e.Key == VirtualKey.B)
         {
             e.Handled = true;
@@ -399,9 +451,7 @@ public sealed partial class MainPage : Page
         // Ctrl+/ abre la paleta de comandos y ayuda. Se acepta OEM_2 y, en
         // teclados donde «/» exige Mayús (por ejemplo el español, Shift+7),
         // esa combinación.
-        if (e.Key == VirtualKey.Divide ||
-            (int)e.Key == 191 ||
-            (isShift && e.Key == VirtualKey.Number7))
+        if (IsCommandPaletteShortcut(e, isShift))
         {
             e.Handled = true;
             ViewModel.OpenCommandPalette();
@@ -412,6 +462,8 @@ public sealed partial class MainPage : Page
     {
         bool isCtrl = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) &
                        CoreVirtualKeyStates.Down) != 0;
+        bool isShift = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) &
+                        CoreVirtualKeyStates.Down) != 0;
 
         if (e.Key == VirtualKey.Escape)
         {
@@ -425,6 +477,13 @@ public sealed partial class MainPage : Page
                 ViewModel.CloseIncidentsPalette();
                 e.Handled = true;
             }
+        }
+        else if (isCtrl && IsCommandPaletteShortcut(e, isShift))
+        {
+            // Respaldo para controles que no propagan PreviewKeyDown: el
+            // atajo de la paleta nunca depende del foco del editor.
+            ViewModel.OpenCommandPalette();
+            e.Handled = true;
         }
         else if (isCtrl && e.Key == VirtualKey.O)
         {
@@ -441,6 +500,26 @@ public sealed partial class MainPage : Page
     #endregion
 
     #region Helpers
+
+    private static bool IsCommandPaletteShortcut(KeyRoutedEventArgs e, bool isShift) =>
+        e.Key == VirtualKey.Divide
+        || (int)e.Key == 191
+        || (isShift && e.Key == VirtualKey.Number7);
+
+    private static bool IsDescendantOf(DependencyObject? element, DependencyObject ancestor)
+    {
+        while (element is not null)
+        {
+            if (ReferenceEquals(element, ancestor))
+            {
+                return true;
+            }
+
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return false;
+    }
 
     private static bool TryGetExistingPath(string? argument, out string fullPath)
     {

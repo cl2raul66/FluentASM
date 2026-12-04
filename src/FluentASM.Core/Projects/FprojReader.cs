@@ -107,6 +107,7 @@ public static class FprojReader
         FieldValue? architectureName = null;
         FieldValue? entryPoint = null;
         FieldValue? output = null;
+        FieldValue? kindValue = null;
         var sources = new List<FieldValue>();
 
         var lines = text.Split('\n');
@@ -170,6 +171,10 @@ public static class FprojReader
                     AssignSingle(bag, key, value, valueLocation, ref output);
                     break;
 
+                case FprojSyntax.KindKey:
+                    AssignSingle(bag, key, value, valueLocation, ref kindValue);
+                    break;
+
                 case FprojSyntax.SourceKey:
                     if (sources.Exists(source => string.Equals(source.Value, value, StringComparison.Ordinal)))
                     {
@@ -194,6 +199,28 @@ public static class FprojReader
 
         ValidateProjectName(bag, fullPath, name);
         ValidateEntryPoint(bag, entryPoint);
+
+        var kind = ProjectKind.Application;
+        if (kindValue is { } declaredKind
+            && !FprojSyntax.TryParseKind(declaredKind.Value, out kind))
+        {
+            bag.Error(
+                DiagnosticIds.ProjectKindInvalid,
+                $"Valor de 'kind' no válido: '{declaredKind.Value}'. "
+                + $"Solo se admite '{FprojSyntax.KindApplication}' o '{FprojSyntax.KindPart}'.",
+                declaredKind.Location);
+        }
+
+        if (kind is ProjectKind.Part && (entryPoint is not null || output is not null))
+        {
+            var location = entryPoint?.Location
+                ?? output?.Location;
+            bag.Error(
+                DiagnosticIds.ProjectPartHasEntryOrOutput,
+                "Una parte no declara 'entryPoint' ni 'output': su entrada y salida "
+                + "pertenecen a la aplicación de su workspace.",
+                location);
+        }
 
         var architecture = Architecture.X64;
         if (architectureName is { } declaredArchitecture
@@ -236,6 +263,7 @@ public static class FprojReader
         {
             Name = projectName.Value,
             Architecture = architecture,
+            Kind = kind,
             EntryPoint = entryPoint?.Value ?? FprojSyntax.DefaultEntryPoint,
             OutputFileName = outputFileName,
             ProjectFilePath = fullPath,

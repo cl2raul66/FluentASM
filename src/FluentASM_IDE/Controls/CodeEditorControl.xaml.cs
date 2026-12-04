@@ -91,7 +91,7 @@ public sealed partial class CodeEditorControl : UserControl
     }
 
     private readonly RichEditBoxCodeEditor _codeEditor;
-    private readonly EditorUndoHistory _undoHistory = new();
+    private EditorUndoHistory _undoHistory = new();
     private readonly DispatcherTimer _analysisDebounceTimer = new();
     private readonly DispatcherTimer _completionDebounceTimer = new();
     private readonly ObservableCollection<DiagnosticGutterItem> _gutterRows = [];
@@ -206,6 +206,8 @@ public sealed partial class CodeEditorControl : UserControl
         {
             previous.DocumentOpened -= OnDocumentOpened;
             previous.DocumentTextReplaced -= OnDocumentTextReplaced;
+            previous.DocumentStateCaptureRequested -= CaptureDocumentState;
+            previous.DocumentStateRestoreRequested -= RestoreDocumentState;
             previous.DiagnosticNavigationRequested -= NavigateToDiagnostic;
             previous.DiagnosticPreviewRequested -= PreviewDiagnostic;
             previous.DiagnosticsChanged -= OnDiagnosticsChanged;
@@ -231,6 +233,8 @@ public sealed partial class CodeEditorControl : UserControl
 
         current.DocumentOpened += OnDocumentOpened;
         current.DocumentTextReplaced += OnDocumentTextReplaced;
+        current.DocumentStateCaptureRequested += CaptureDocumentState;
+        current.DocumentStateRestoreRequested += RestoreDocumentState;
         current.DiagnosticNavigationRequested += NavigateToDiagnostic;
         current.DiagnosticPreviewRequested += PreviewDiagnostic;
         current.DiagnosticsChanged += OnDiagnosticsChanged;
@@ -359,8 +363,7 @@ public sealed partial class CodeEditorControl : UserControl
     }
 
     private void OnDocumentTextReplaced(string sourceText, int caretOffset)
-    {
-        ArgumentNullException.ThrowIfNull(sourceText);
+    {        ArgumentNullException.ThrowIfNull(sourceText);
 
         CancelPendingCompletionRequest();
         Editor.InvalidateCompletions();
@@ -397,6 +400,75 @@ public sealed partial class CodeEditorControl : UserControl
         {
             HandleEmptyDocument();
         }
+    }
+
+    /// <summary>
+    /// Captura el texto, la selección, el desplazamiento y el historial de
+    /// deshacer del documento abierto para restaurarlos al volver a él.
+    /// </summary>
+    private EditorDocumentState? CaptureDocumentState()
+    {
+        EditorBox.Document.GetText(TextGetOptions.None, out string text);
+        text ??= string.Empty;
+        string normalized = DocumentText.Normalize(text);
+        int[] normalizedToEditor = DocumentText.BuildNormalizedToEditorMap(text);
+        int start = Math.Clamp(
+            DocumentText.ToNormalizedOffset(text, EditorBox.Document.Selection.StartPosition),
+            0,
+            normalizedToEditor.Length - 1);
+        int end = Math.Clamp(
+            DocumentText.ToNormalizedOffset(text, EditorBox.Document.Selection.EndPosition),
+            0,
+            normalizedToEditor.Length - 1);
+
+        return new EditorDocumentState(
+            normalized,
+            start,
+            end,
+            _editorInternalScrollViewer?.VerticalOffset ?? Editor.ScrollOffset,
+            _undoHistory,
+            _lastNormalizedText);
+    }
+
+    /// <summary>
+    /// Restaura la selección, el desplazamiento y el historial de deshacer de
+    /// un documento ya cargado con <see cref="OnDocumentOpened"/>.
+    /// </summary>
+    private void RestoreDocumentState(EditorDocumentState? state)
+    {
+        if (state is null)
+        {
+            return;
+        }
+
+        EditorBox.Document.GetText(TextGetOptions.None, out string text);
+        text ??= string.Empty;
+        int[] normalizedToEditor = DocumentText.BuildNormalizedToEditorMap(text);
+        int lastIndex = normalizedToEditor.Length - 1;
+        int start = normalizedToEditor[Math.Clamp(state.SelectionStart, 0, lastIndex)];
+        int end = normalizedToEditor[Math.Clamp(state.SelectionEnd, 0, lastIndex)];
+
+        _applyingUndo = true;
+        try
+        {
+            EditorBox.Document.Selection.SetRange(start, end);
+        }
+        finally
+        {
+            _applyingUndo = false;
+        }
+
+        _undoHistory = state.UndoHistory;
+        _lastNormalizedText = state.LastNormalizedText;
+
+        if (_editorInternalScrollViewer is not null)
+        {
+            _editorInternalScrollViewer.ChangeView(null, state.ScrollOffset, null, true);
+            GutterScrollViewer.ChangeView(null, state.ScrollOffset, null, true);
+            Editor.ScrollOffset = state.ScrollOffset;
+        }
+
+        UpdateCursorCoordinates();
     }
 
     private void ConfigureEditorParagraphFormat()

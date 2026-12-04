@@ -1,0 +1,9 @@
+// Unidad de publicación myCalculator (Fase 2C).
+// La aplicación core compone sus fuentes con las partes additionOperation y
+// subtractionOperation. Solo core declara entryPoint y output.
+
+name = myCalculator
+
+project = src/core/core.fproj
+project = src/additionOperation/additionOperation.fproj
+project = src/subtractionOperation/subtractionOperation.fproj

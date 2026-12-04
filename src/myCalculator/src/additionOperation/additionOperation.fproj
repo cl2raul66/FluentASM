@@ -1,0 +1,7 @@
+// Parte del workspace myCalculator — no se publica de forma independiente.
+// Aporta la rutina sumar a la composición de core.
+
+name = additionOperation
+architecture = x64
+kind = part
+source = sourcesCode.fasm

@@ -23,7 +23,14 @@ namespace FluentASM.Lsp.Server;
 public sealed class DocumentStore
 {
     private readonly ConcurrentDictionary<string, DocumentState> documents = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, string[]> groups = new(StringComparer.OrdinalIgnoreCase);
     private readonly ILogger<DocumentStore> logger;
+
+    /// <summary>
+    /// Revisión global de textos y grupos. Un snapshot de un documento agrupado
+    /// solo se reutiliza si ningún miembro del grupo cambió desde que se calculó.
+    /// </summary>
+    private long revision;
 
     /// <summary>Crea un almacén sin registro estructurado.</summary>
     public DocumentStore()
@@ -67,6 +74,102 @@ public sealed class DocumentStore
         return true;
     }
 
+    /// <summary>
+    /// Declara el grupo de fuentes que se analiza junto al documento indicado.
+    /// El grupo comparte una única composición semántica: los símbolos de las
+    /// demás fuentes se resuelven y solo se publican en este documento los
+    /// diagnósticos cuya ubicación le pertenece.
+    /// </summary>
+    /// <param name="documentUri">URI del documento que activa el grupo.</param>
+    /// <param name="sourceUris">
+    /// URIs de todas las fuentes del grupo, en orden de composición. Si
+    /// <paramref name="documentUri"/> no aparece, se añade al final.
+    /// </param>
+    public void SetDocumentGroup(string documentUri, IReadOnlyList<string> sourceUris)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(documentUri);
+        ArgumentNullException.ThrowIfNull(sourceUris);
+
+        var members = new List<string>(sourceUris.Count + 1);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string uri in sourceUris)
+        {
+            if (!string.IsNullOrWhiteSpace(uri) && seen.Add(uri))
+            {
+                members.Add(uri);
+            }
+        }
+
+        if (seen.Add(documentUri))
+        {
+            members.Add(documentUri);
+        }
+
+        RemoveGroupsIntersecting(seen);
+        string[] group = [.. members];
+        foreach (string member in group)
+        {
+            groups[member] = group;
+        }
+
+        Interlocked.Increment(ref revision);
+        logger.LogDebug(
+            "Grupo de documentos actualizado para {Uri}: {Miembros} fuente(s).",
+            documentUri,
+            group.Length);
+    }
+
+    /// <summary>
+    /// Elimina el grupo al que pertenece el documento, si existe. Los demás
+    /// documentos del grupo dejan de analizarse junto a él.
+    /// </summary>
+    /// <param name="documentUri">URI de cualquier miembro del grupo.</param>
+    public void ClearDocumentGroup(string documentUri)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(documentUri);
+
+        if (!groups.TryGetValue(documentUri, out string[]? members))
+        {
+            return;
+        }
+
+        foreach (string member in members)
+        {
+            groups.TryRemove(member, out _);
+        }
+
+        Interlocked.Increment(ref revision);
+        logger.LogDebug("Grupo de documentos eliminado para {Uri}.", documentUri);
+    }
+
+    /// <summary>Elimina todos los grupos de documentos registrados.</summary>
+    public void ClearDocumentGroups()
+    {
+        groups.Clear();
+        Interlocked.Increment(ref revision);
+    }
+
+    private void RemoveGroupsIntersecting(IReadOnlySet<string> members)
+    {
+        var stale = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in groups)
+        {
+            if (members.Contains(pair.Key)
+                || pair.Value.Any(members.Contains))
+            {
+                stale.Add(pair.Key);
+            }
+        }
+
+        foreach (string member in stale)
+        {
+            groups.TryRemove(member, out _);
+        }
+    }
+
+    private IReadOnlyList<string>? GetDocumentGroup(string uri) =>
+        groups.TryGetValue(uri, out string[]? members) ? members : null;
+
     /// <summary>Devuelve el texto vigente del documento, o <c>null</c> si no está abierto.</summary>
     public string? GetText(string uri)
     {
@@ -93,6 +196,10 @@ public sealed class DocumentStore
             return null;
         }
 
+        IReadOnlyList<string>? group = GetDocumentGroup(uri);
+        bool grouped = group is { Count: > 1 };
+        long groupRevision = grouped ? Volatile.Read(ref revision) : 0;
+
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -106,7 +213,9 @@ public sealed class DocumentStore
                 }
 
                 document = state.Document;
-                if (state.Snapshot is { } cached && cached.Version == document.Version)
+                if (state.Snapshot is { } cached
+                    && cached.Version == document.Version
+                    && (!grouped || state.SnapshotRevision == groupRevision))
                 {
                     return cached;
                 }
@@ -123,7 +232,9 @@ public sealed class DocumentStore
                         return null;
                     }
 
-                    if (state.Snapshot is { } completed && completed.Version == state.Document.Version)
+                    if (state.Snapshot is { } completed
+                        && completed.Version == state.Document.Version
+                        && (!grouped || state.SnapshotRevision == groupRevision))
                     {
                         return completed;
                     }
@@ -131,7 +242,7 @@ public sealed class DocumentStore
                     document = state.Document;
                 }
 
-                var snapshot = Build(document, cancellationToken);
+                var snapshot = Build(document, group, cancellationToken);
 
                 lock (state.Gate)
                 {
@@ -144,6 +255,7 @@ public sealed class DocumentStore
                         string.Equals(state.Document.Text, document.Text, StringComparison.Ordinal))
                     {
                         state.Snapshot = snapshot;
+                        state.SnapshotRevision = grouped ? groupRevision : 0;
                         return snapshot;
                     }
 
@@ -200,6 +312,7 @@ public sealed class DocumentStore
             state.Document = new TextDocumentItem(uri, "fluentasm", effectiveVersion, text);
             state.Snapshot = null;
 
+            Interlocked.Increment(ref revision);
             logger.LogDebug(
                 "Documento sincronizado: {Uri} v{Version} ({Length} caracteres).",
                 uri,
@@ -208,7 +321,20 @@ public sealed class DocumentStore
         }
     }
 
-    private DocumentSnapshot Build(TextDocumentItem document, CancellationToken cancellationToken)
+    private DocumentSnapshot Build(
+        TextDocumentItem document,
+        IReadOnlyList<string>? group,
+        CancellationToken cancellationToken)
+    {
+        if (group is not { Count: > 1 })
+        {
+            return BuildSingle(document, cancellationToken);
+        }
+
+        return BuildComposed(document, group, cancellationToken);
+    }
+
+    private DocumentSnapshot BuildSingle(TextDocumentItem document, CancellationToken cancellationToken)
     {
         var lines = new DocumentLines(document.Text);
         var bag = new DiagnosticBag();
@@ -321,6 +447,190 @@ public sealed class DocumentStore
         };
     }
 
+    private DocumentSnapshot BuildComposed(
+        TextDocumentItem document,
+        IReadOnlyList<string> group,
+        CancellationToken cancellationToken)
+    {
+        var lines = new DocumentLines(document.Text);
+        var ownBag = new DiagnosticBag();
+        var semanticBag = new DiagnosticBag();
+        var roots = new List<CompilationUnitSyntax>(group.Count);
+        LexResult? ownLexResult = null;
+        ParseResult? ownParseResult = null;
+        string? analysisError = null;
+
+        foreach (string uri in group)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            bool isCurrent = string.Equals(uri, document.Uri, StringComparison.OrdinalIgnoreCase);
+            string? text = isCurrent ? document.Text : GetText(uri);
+            if (text is null)
+            {
+                continue;
+            }
+
+            var bag = isCurrent ? ownBag : new DiagnosticBag();
+
+            LexResult lexResult;
+            try
+            {
+                lexResult = Lexer.Tokenize(text, uri, bag);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (isCurrent)
+                {
+                    analysisError ??= ex.Message;
+                }
+
+                logger.LogError(
+                    ex,
+                    "Fallo en la fase {Fase} para {Uri}.",
+                    "Lexer",
+                    uri);
+                continue;
+            }
+
+            ParseResult parseResult;
+            try
+            {
+                parseResult = Parser.Parse(lexResult.Tokens, bag);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (isCurrent)
+                {
+                    analysisError ??= ex.Message;
+                }
+
+                logger.LogError(
+                    ex,
+                    "Fallo en la fase {Fase} para {Uri}.",
+                    "Parser",
+                    uri);
+                continue;
+            }
+
+            roots.Add(parseResult.Root);
+            if (isCurrent)
+            {
+                ownLexResult = lexResult;
+                ownParseResult = parseResult;
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (ownLexResult is null || ownParseResult is null || roots.Count == 0)
+        {
+            return BuildSingle(document, cancellationToken);
+        }
+
+        SemanticResult? semanticResult = null;
+        try
+        {
+            semanticResult = SemanticAnalyzer.Analyze(SourceComposer.Combine(roots), semanticBag);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            analysisError ??= ex.Message;
+            logger.LogError(
+                ex,
+                "Fallo en la fase {Fase} para {Uri} v{Version}.",
+                "SemanticAnalyzer",
+                document.Uri,
+                document.Version);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Los diagnósticos léxicos y sintácticos del documento ya están en su
+        // bolsa; del análisis semántico solo se publican los que apuntan a este
+        // archivo (o los globales sin ubicación).
+        var relevant = new List<Diagnostic>(ownBag.Count + semanticBag.Count);
+        relevant.AddRange(ownBag.Items);
+        foreach (Diagnostic diagnostic in semanticBag.Items)
+        {
+            if (diagnostic.Location is not { } location || MatchesDocument(location.FilePath, document.Uri))
+            {
+                relevant.Add(diagnostic);
+            }
+        }
+
+        var diagnostics = DiagnosticTranslator.Translate(relevant, lines, document.Text.Length);
+        if (analysisError is not null)
+        {
+            var internalDiagnostics = new List<LspDiagnostic>
+            {
+                new(
+                    new LspRange(Position.Zero, Position.Zero),
+                    LspDiagnosticSeverity.Error,
+                    $"Error interno en análisis LSP: {analysisError}"),
+            };
+            internalDiagnostics.AddRange(diagnostics);
+            diagnostics = internalDiagnostics;
+        }
+
+        var highlightTokens = TokenClassifier.Classify(
+            document.Text,
+            ownLexResult.Tokens,
+            ownLexResult.Comments,
+            lines,
+            semanticResult);
+
+        logger.LogDebug(
+            "Análisis agrupado completado para {Uri} v{Version}: {Fuentes} fuente(s), {Diagnosticos} diagnóstico(s), {Tokens} token(s) resaltados.",
+            document.Uri,
+            document.Version,
+            roots.Count,
+            diagnostics.Count,
+            highlightTokens.Count);
+
+        return new DocumentSnapshot
+        {
+            Uri = document.Uri,
+            Version = document.Version,
+            Text = document.Text,
+            Lines = lines,
+            LexResult = ownLexResult,
+            ParseResult = ownParseResult,
+            SemanticResult = semanticResult,
+            Diagnostics = diagnostics,
+            HighlightTokens = highlightTokens,
+            AnalysisError = analysisError,
+        };
+    }
+
+    private static bool MatchesDocument(string? locationPath, string documentUri)
+    {
+        if (string.IsNullOrWhiteSpace(locationPath))
+        {
+            return false;
+        }
+
+        if (string.Equals(locationPath, documentUri, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return string.Equals(
+            NormalizePath(locationPath),
+            NormalizePath(documentUri),
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizePath(string value)
+    {
+        if (Uri.TryCreate(value, UriKind.Absolute, out Uri? parsed) && parsed.IsFile)
+        {
+            return Path.GetFullPath(parsed.LocalPath);
+        }
+
+        return Path.IsPathRooted(value) ? Path.GetFullPath(value) : value;
+    }
+
     private sealed class DocumentState
     {
         public object Gate { get; } = new();
@@ -335,5 +645,8 @@ public sealed class DocumentStore
         public TextDocumentItem? Document { get; set; }
 
         public DocumentSnapshot? Snapshot { get; set; }
+
+        /// <summary>Revisión global del grupo con la que se calculó el snapshot.</summary>
+        public long SnapshotRevision { get; set; }
     }
 }

@@ -158,6 +158,17 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     /// <param name="caretOffset">Posición del caret en el texto normalizado.</param>
     public event Action<string, int>? DocumentTextReplaced;
 
+    /// <summary>
+    /// Solicita al control de edición el estado de vista del documento activo
+    /// (selección, desplazamiento e historial de deshacer).
+    /// </summary>
+    public event Func<EditorDocumentState?>? DocumentStateCaptureRequested;
+
+    /// <summary>
+    /// Restaura en el control de edición el estado de vista de un documento.
+    /// </summary>
+    public event Action<EditorDocumentState?>? DocumentStateRestoreRequested;
+
     /// <summary>Se dispara cuando hay que formatear el documento o la selección.</summary>
     public event Action? FormatRequested;
 
@@ -367,6 +378,21 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
 
         DocumentOpened?.Invoke(normalizedText);
     }
+
+    /// <summary>
+    /// Captura el estado de vista del documento activo para poder restaurarlo
+    /// al volver a él. Devuelve <see langword="null"/> si no hay editor suscrito.
+    /// </summary>
+    public EditorDocumentState? CaptureDocumentState() =>
+        DocumentStateCaptureRequested?.Invoke();
+
+    /// <summary>
+    /// Restaura la selección, el desplazamiento y el historial de deshacer del
+    /// documento activo. Debe llamarse después de <see cref="OpenDocument"/>.
+    /// </summary>
+    /// <param name="state">Estado capturado previamente, o <see langword="null"/>.</param>
+    public void RestoreDocumentState(EditorDocumentState? state) =>
+        DocumentStateRestoreRequested?.Invoke(state);
 
     /// <summary>Solicita el formateo del documento o de la selección.</summary>
     public void RequestFormat() => FormatRequested?.Invoke();
@@ -859,6 +885,20 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
         var lineStarts = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
         foreach (CoreDiagnostic diagnostic in diagnostics)
         {
+            // En una publicación multi-proyecto el build abarca todas las
+            // fuentes, pero el editor solo muestra los diagnósticos del
+            // documento activo. Los diagnósticos sin ubicación (proyecto o
+            // workspace) se conservan.
+            string? diagnosticPath = diagnostic.Location?.FilePath;
+            if (!string.IsNullOrWhiteSpace(diagnosticPath)
+                && !string.Equals(
+                    diagnosticPath,
+                    SourceFilePath,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             buildDiagnostics.Add(CreateBuildDiagnostic(diagnostic, snapshots, lineStarts));
         }
 

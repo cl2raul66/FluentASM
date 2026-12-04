@@ -1,0 +1,9 @@
+// Aplicación del workspace myCalculator — x64 bare metal.
+// Declara la entrada y la salida pública de toda la publicación.
+
+name = core
+architecture = x64
+kind = application
+entryPoint = main
+source = sourcesCode.fasm
+output = myCalculator.x64

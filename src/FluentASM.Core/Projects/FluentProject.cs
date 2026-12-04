@@ -11,6 +11,18 @@ public sealed record FluentProject
     /// <summary>Arquitectura destino.</summary>
     public required Architecture Architecture { get; init; }
 
+    /// <summary>
+    /// Papel dentro de una publicación multi-proyecto. Los <c>.fproj</c>
+    /// existentes sin <c>kind</c> se resuelven como <see cref="ProjectKind.Application"/>.
+    /// </summary>
+    public ProjectKind Kind { get; init; } = ProjectKind.Application;
+
+    /// <summary>Indica si el proyecto es la aplicación de su publicación.</summary>
+    public bool IsApplication => Kind is ProjectKind.Application;
+
+    /// <summary>Indica si el proyecto es una parte interna de una aplicación.</summary>
+    public bool IsPart => Kind is ProjectKind.Part;
+
     /// <summary>Rutina de entrada del programa.</summary>
     public required string EntryPoint { get; init; }
 

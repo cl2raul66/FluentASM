@@ -1,0 +1,7 @@
+// Parte del workspace myCalculator — no se publica de forma independiente.
+// Aporta la rutina restar a la composición de core.
+
+name = subtractionOperation
+architecture = x64
+kind = part
+source = sourcesCode.fasm

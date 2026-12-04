@@ -33,6 +33,7 @@
             x:Name="StatusDockControl"
             Grid.Row="1"
             FormatRequested="OnStatusDockFormatRequested"
+            NextProjectRequested="OnStatusDockNextProjectRequested"
             ViewModel="{x:Bind ViewModel.StatusDock, Mode=OneWay}" />
 
         <!--  ==============================================  -->

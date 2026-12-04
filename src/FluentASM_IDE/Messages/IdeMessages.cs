@@ -13,9 +13,10 @@ public sealed record CursorPositionChangedMessage(int Line, int Column);
 public sealed record DiagnosticsSummaryChangedMessage(int ErrorCount, int WarningCount);
 
 /// <summary>
-/// Título visible del documento activo (incluye el indicador de cambios).
+/// Título visible del documento activo (incluye el indicador de cambios) y si
+/// hay un documento real que justifique mostrar su selector en el dock.
 /// </summary>
-public sealed record DocumentTitleChangedMessage(string Title);
+public sealed record DocumentTitleChangedMessage(string Title, bool HasDocument);
 
 /// <summary>
 /// URI del documento vigente en el servicio de lenguaje.
@@ -90,3 +91,26 @@ public sealed record StatusTextChangedMessage(string Text);
 /// guardado.
 /// </summary>
 public sealed record DocumentDirtyChangedMessage(bool IsDirty);
+
+/// <summary>
+/// El dock de estado solicita activar un proyecto del workspace abierto.
+/// </summary>
+public sealed record ActivateWorkspaceProjectMessage(string ProjectName);
+
+/// <summary>
+/// El dock de estado solicita activar una fuente concreta del workspace.
+/// </summary>
+public sealed record ActivateWorkspaceDocumentMessage(string FullPath);
+
+/// <summary>
+/// Proyectos y fuentes del workspace vigente para el selector del dock.
+/// </summary>
+/// <param name="IsWorkspace">Indica si hay un workspace multi-proyecto abierto.</param>
+/// <param name="ActiveProjectName">Nombre del proyecto activo.</param>
+/// <param name="Projects">Proyectos en orden de publicación.</param>
+/// <param name="Sources">Fuentes del proyecto activo.</param>
+public sealed record WorkspaceProjectsChangedMessage(
+    bool IsWorkspace,
+    string ActiveProjectName,
+    IReadOnlyList<WorkspaceProjectItem> Projects,
+    IReadOnlyList<WorkspaceSourceItem> Sources);

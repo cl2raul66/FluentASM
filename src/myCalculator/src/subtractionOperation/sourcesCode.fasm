@@ -1,0 +1,17 @@
+subtractionOperation
+    .execute(ex -> {
+        ex.routines(rt -> {
+
+            rt.define(d -> {
+                d.id(restar)
+                d.returns(Gpr0)
+                d.run((arg1<Bit:64>, arg2<Bit:64>) -> {
+                    Gpr0.copy(arg1)
+                    Gpr0.sub(arg2)
+                    Ipr.flowStackJump()
+                })
+            })
+
+        })
+    })
+    .initialize()

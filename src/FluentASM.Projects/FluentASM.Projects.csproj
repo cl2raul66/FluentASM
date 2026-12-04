@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>FluentASM.Projects</RootNamespace>
+    <AssemblyName>FluentASM.Projects</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FluentASM.Core\FluentASM.Core.csproj" />
+  </ItemGroup>
+
+</Project>
