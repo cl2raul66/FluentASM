@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using FluentASM.Lsp.Diagnostics;
+using FluentASM_IDE.Models;
 using Microsoft.Windows.Storage;
 using Windows.ApplicationModel;
 
@@ -26,6 +27,7 @@ namespace FluentASM_IDE.Services;
 public sealed class SettingsService : ISettingsService, IDisposable
 {
     private const string LastOpenedFolderKey = "LastOpenedFolder";
+    private const string StatusDockViewModeKey = "StatusDockViewMode";
 
     // Valores verificados en Package.appxmanifest: Properties/PublisherDisplayName
     // ("cl2ra") y Properties/DisplayName ("FluentASM_IDE"). No se usa
@@ -48,6 +50,9 @@ public sealed class SettingsService : ISettingsService, IDisposable
 
     /// <inheritdoc />
     public string? LastOpenedFolder => ReadLastOpenedFolder();
+
+    /// <inheritdoc />
+    public StatusDockViewMode StatusDockViewMode => ReadStatusDockViewMode();
 
     /// <inheritdoc />
     public string GetInitialFolder()
@@ -113,6 +118,63 @@ public sealed class SettingsService : ISettingsService, IDisposable
         }
 
         return null;
+    }
+
+    /// <inheritdoc />
+    public void SaveStatusDockViewMode(StatusDockViewMode mode)
+    {
+        try
+        {
+            ApplicationData? applicationData = GetApplicationData();
+            if (applicationData is null)
+            {
+                return;
+            }
+
+            applicationData.LocalSettings.Values[StatusDockViewModeKey] = mode.ToString();
+        }
+        catch (Exception ex)
+        {
+            _incidents.RecordException(
+                ex,
+                "SettingsService.SaveStatusDockViewMode",
+                mode.ToString());
+        }
+    }
+
+    private StatusDockViewMode ReadStatusDockViewMode()
+    {
+        try
+        {
+            ApplicationData? applicationData = GetApplicationData();
+            if (applicationData is null)
+            {
+                return StatusDockViewMode.Normal;
+            }
+
+            if (applicationData.LocalSettings.Values.TryGetValue(
+                    StatusDockViewModeKey,
+                    out object? value))
+            {
+                if (value is string text
+                    && Enum.TryParse(text, ignoreCase: true, out StatusDockViewMode mode))
+                {
+                    return mode;
+                }
+
+                if (value is int number
+                    && Enum.IsDefined(typeof(StatusDockViewMode), number))
+                {
+                    return (StatusDockViewMode)number;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _incidents.RecordException(ex, "SettingsService.ReadStatusDockViewMode");
+        }
+
+        return StatusDockViewMode.Normal;
     }
 
     private ApplicationData? GetApplicationData()

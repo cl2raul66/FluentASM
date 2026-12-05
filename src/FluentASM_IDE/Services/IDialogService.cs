@@ -1,3 +1,5 @@
+using FluentASM_IDE.Models;
+
 namespace FluentASM_IDE.Services;
 
 /// <summary>
@@ -6,6 +8,13 @@ namespace FluentASM_IDE.Services;
 /// </summary>
 public interface IDialogService
 {
+    /// <summary>
+    /// Muestra el diálogo de cierre con documentos sin guardar y devuelve la
+    /// acción elegida por el usuario.
+    /// </summary>
+    /// <param name="documentCount">Número real de documentos con cambios pendientes.</param>
+    Task<SaveChangesChoice> ShowSaveChangesAsync(int documentCount);
+
     /// <summary>
     /// Muestra una confirmación modal y devuelve <c>true</c> solo si el
     /// usuario elige el botón principal.

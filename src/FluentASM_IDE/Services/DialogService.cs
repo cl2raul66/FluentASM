@@ -1,3 +1,4 @@
+using FluentASM_IDE.Models;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -42,5 +43,38 @@ public sealed class DialogService : IDialogService
 
         ContentDialogResult result = await dialog.ShowAsync();
         return result is ContentDialogResult.Primary;
+    }
+
+    /// <inheritdoc />
+    public async Task<SaveChangesChoice> ShowSaveChangesAsync(int documentCount)
+    {
+        Window? window = _windowProvider();
+        if (window?.Content is not FrameworkElement root || root.XamlRoot is not { } xamlRoot)
+        {
+            return SaveChangesChoice.Cancel;
+        }
+
+        string message = documentCount == 1
+            ? "Hay 1 documento con cambios sin guardar."
+            : $"Hay {documentCount} documentos con cambios sin guardar.";
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = xamlRoot,
+            Title = "Cambios sin guardar",
+            Content = message,
+            PrimaryButtonText = "Guardar todo",
+            SecondaryButtonText = "No guardar",
+            CloseButtonText = "Cancelar",
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        ContentDialogResult result = await dialog.ShowAsync();
+        return result switch
+        {
+            ContentDialogResult.Primary => SaveChangesChoice.SaveAll,
+            ContentDialogResult.Secondary => SaveChangesChoice.Discard,
+            _ => SaveChangesChoice.Cancel
+        };
     }
 }
