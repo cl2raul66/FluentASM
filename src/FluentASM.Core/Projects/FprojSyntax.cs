@@ -25,14 +25,44 @@ public static class FprojSyntax
     /// <summary>Clave del nombre de la imagen generada (opcional).</summary>
     public const string OutputKey = "output";
 
+    /// <summary>Clave del papel del proyecto dentro de una publicación (opcional).</summary>
+    public const string KindKey = "kind";
+
+    /// <summary>Proyecto que declara la entrada y produce el artefacto público.</summary>
+    public const string KindApplication = "application";
+
+    /// <summary>Proyecto de código que se integra en una aplicación.</summary>
+    public const string KindPart = "part";
+
     /// <summary>Inicio de comentario de línea.</summary>
     public const string CommentToken = "//";
 
     /// <summary>Lista de claves válidas, para mensajes de diagnóstico.</summary>
-    public const string ValidKeys = "name, architecture, entryPoint, source, output";
+    public const string ValidKeys = "name, architecture, entryPoint, source, output, kind";
 
     /// <summary>Rutina de entrada usada cuando el <c>.fproj</c> no la declara.</summary>
     public const string DefaultEntryPoint = "main";
+
+    /// <summary>
+    /// Interpreta el valor de <c>kind</c>. Un valor desconocido no se acepta.
+    /// </summary>
+    public static bool TryParseKind(string? value, out ProjectKind kind)
+    {
+        switch (value)
+        {
+            case KindApplication:
+                kind = ProjectKind.Application;
+                return true;
+
+            case KindPart:
+                kind = ProjectKind.Part;
+                return true;
+
+            default:
+                kind = ProjectKind.Application;
+                return false;
+        }
+    }
 
     /// <summary>Extensión de la imagen plana de Fase 1.</summary>
     public const string OutputExtension = ".x64";

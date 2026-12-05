@@ -72,6 +72,13 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
     public void CloseDocument(string uri) => store.Close(uri);
 
     /// <inheritdoc />
+    public void SetDocumentGroup(string documentUri, IReadOnlyList<string> sourceUris) =>
+        store.SetDocumentGroup(documentUri, sourceUris);
+
+    /// <inheritdoc />
+    public void ClearDocumentGroup(string documentUri) => store.ClearDocumentGroup(documentUri);
+
+    /// <inheritdoc />
     public string? GetDocumentText(string uri) => store.GetText(uri);
 
     /// <inheritdoc />
@@ -201,14 +208,16 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
     private string? ResolveFormattingPath(string uri)
     {
-        if (!string.IsNullOrWhiteSpace(DocumentFilePath))
-        {
-            return DocumentFilePath;
-        }
-
+        // El URI identifica siempre el documento correcto; DocumentFilePath es
+        // solo un respaldo para documentos sin archivo asociado.
         if (Uri.TryCreate(uri, UriKind.Absolute, out Uri? parsed) && parsed.IsFile)
         {
             return parsed.LocalPath;
+        }
+
+        if (!string.IsNullOrWhiteSpace(DocumentFilePath))
+        {
+            return DocumentFilePath;
         }
 
         return Path.IsPathRooted(uri) ? uri : null;

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
+<?xml version="1.0" encoding="utf-8" ?>
 <Page
     x:Class="FluentASM_IDE.MainPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -8,6 +8,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     Background="Transparent"
     KeyDown="OnPageKeyDown"
+    PreviewKeyDown="OnPagePreviewKeyDown"
     mc:Ignorable="d">
 
     <Grid>
@@ -18,7 +19,7 @@
         </Grid.RowDefinitions>
 
         <!--  ==============================================  -->
-        <!--  FILA 0: COMPONENTE DE EDITOR INDEPENDIENTE.     -->
+        <!--  FILA 0: COMPONENTE DE EDITOR INDEPENDIENTE.  -->
         <!--  ==============================================  -->
         <controls:CodeEditorControl
             x:Name="EditorControl"
@@ -26,16 +27,17 @@
             ViewModel="{x:Bind ViewModel.Editor, Mode=OneWay}" />
 
         <!--  ==============================================  -->
-        <!--  ROW 1: FLOATING AMBIENT STATUS DOCK (28px)      -->
+        <!--  ROW 1: FLOATING AMBIENT STATUS DOCK (28px)  -->
         <!--  ==============================================  -->
         <controls:StatusDock
             x:Name="StatusDockControl"
             Grid.Row="1"
             FormatRequested="OnStatusDockFormatRequested"
+            NextProjectRequested="OnStatusDockNextProjectRequested"
             ViewModel="{x:Bind ViewModel.StatusDock, Mode=OneWay}" />
 
         <!--  ==============================================  -->
-        <!--  COMMAND PALETTE MODAL OVERLAY (Ctrl+P / '/')    -->
+        <!--  COMMAND PALETTE MODAL OVERLAY (Ctrl+/)  -->
         <!--  ==============================================  -->
         <controls:CommandPaletteOverlay
             x:Name="CommandPaletteControl"
@@ -45,5 +47,16 @@
             IsOpen="{x:Bind ViewModel.CommandPalette.IsOpen, Mode=TwoWay}"
             ItemsSource="{x:Bind ViewModel.CommandPalette.FilteredCommands, Mode=OneWay}"
             ViewModel="{x:Bind ViewModel.CommandPalette, Mode=OneWay}" />
+
+        <!--  ==============================================  -->
+        <!--  INCIDENTS PALETTE MODAL OVERLAY (Ctrl+.)  -->
+        <!--  ==============================================  -->
+        <controls:IncidentsPaletteOverlay
+            x:Name="IncidentsPaletteControl"
+            Canvas.ZIndex="51"
+            Closed="OnIncidentsPaletteClosed"
+            IsOpen="{x:Bind ViewModel.IncidentsPalette.IsOpen, Mode=TwoWay}"
+            ItemsSource="{x:Bind ViewModel.IncidentsPalette.Items, Mode=OneWay}"
+            ViewModel="{x:Bind ViewModel.IncidentsPalette, Mode=OneWay}" />
     </Grid>
 </Page>

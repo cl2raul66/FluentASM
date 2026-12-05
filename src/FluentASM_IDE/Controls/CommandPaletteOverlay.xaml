@@ -3,6 +3,7 @@
     x:Class="FluentASM_IDE.Controls.CommandPaletteOverlay"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FluentASM_IDE.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
@@ -41,22 +42,13 @@
                     BorderThickness="0,0,0,1">
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <FontIcon
-                            Grid.Column="0"
-                            Margin="0,0,10,0"
-                            VerticalAlignment="Center"
-                            FontSize="16"
-                            Foreground="{ThemeResource PrimaryBrush}"
-                            Glyph="&#xE756;" />
-
+                        <!--  Search field: no icon, the whole row is the input.  -->
                         <TextBox
                             x:Name="CommandInputBox"
-                            Grid.Column="1"
+                            Grid.Column="0"
                             VerticalAlignment="Center"
                             Background="Transparent"
                             BorderThickness="0"
@@ -65,112 +57,112 @@
                             IsEnabled="True"
                             IsTabStop="True"
                             KeyDown="OnCommandInputKeyDown"
-                            PlaceholderText="Escribe un comando con '/' o busca ayuda... (ej. /problema, /reanalizar, Gpr)"
+                            PlaceholderText="Escribe un comando con '/' o busca ayuda... (ej. /revalidate, /build, Gpr)"
                             Text="{x:Bind CommandQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-
-                        <Border
-                            Grid.Column="2"
-                            Padding="8,2"
-                            VerticalAlignment="Center"
-                            Background="{ThemeResource SurfaceContainerHighestBrush}"
-                            BorderBrush="{ThemeResource OutlineVariantBrush}"
-                            BorderThickness="1"
-                            CornerRadius="4"
-                            PointerPressed="OnEscBadgeClicked">
-                            <TextBlock
-                                FontFamily="{StaticResource CodeFontFamily}"
-                                FontSize="11"
-                                Foreground="{ThemeResource OnSurfaceVariantBrush}"
-                                Text="Esc para salir" />
-                        </Border>
                     </Grid>
                 </Border>
 
                 <!--  Command Suggestions List  -->
                 <ScrollViewer
+                    x:Name="CommandListScrollViewer"
                     Grid.Row="1"
                     MaxHeight="360"
-                    VerticalScrollBarVisibility="Auto">
-                    <ItemsControl ItemsSource="{x:Bind ItemsSource, Mode=OneWay}">
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Visible">
+                    <ItemsControl x:Name="CommandItemsControl" ItemsSource="{x:Bind ItemsSource, Mode=OneWay}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border
-                                    Margin="6,2"
-                                    Padding="12,8"
-                                    Background="{Binding ItemBackground, Mode=OneWay}"
-                                    CornerRadius="6"
-                                    PointerEntered="OnPaletteItemHover"
-                                    PointerExited="OnPaletteItemUnhover"
-                                    PointerPressed="OnPaletteItemClicked">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
+                                <Grid>
+                                    <!--  Section header (not selectable)  -->
+                                    <TextBlock
+                                        Margin="20,12,14,4"
+                                        FontFamily="Segoe UI Variable, Segoe UI, sans-serif"
+                                        FontSize="11"
+                                        FontWeight="SemiBold"
+                                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                        Text="{Binding Command}"
+                                        Visibility="{Binding HeaderVisibility, Mode=OneWay}" />
 
-                                        <!--  Active indicator bar  -->
-                                        <Border
-                                            Grid.Column="0"
-                                            Width="3"
-                                            Height="16"
-                                            Margin="0,0,8,0"
-                                            VerticalAlignment="Center"
-                                            Background="{ThemeResource PrimaryBrush}"
-                                            CornerRadius="1.5"
-                                            Visibility="{Binding ActiveIndicatorVisibility, Mode=OneWay}" />
+                                    <!--  Selectable row  -->
+                                    <Border
+                                        Margin="6,2"
+                                        Padding="12,8"
+                                        Background="{Binding ItemBackground, Mode=OneWay}"
+                                        CornerRadius="6"
+                                        PointerEntered="OnPaletteItemHover"
+                                        PointerExited="OnPaletteItemUnhover"
+                                        PointerPressed="OnPaletteItemClicked"
+                                        Visibility="{Binding RowVisibility, Mode=OneWay}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
 
-                                        <!--  Command title + description  -->
-                                        <StackPanel
-                                            Grid.Column="1"
-                                            VerticalAlignment="Center"
-                                            Orientation="Horizontal"
-                                            Spacing="10">
-                                            <FontIcon
+                                            <!--  Active indicator bar  -->
+                                            <Border
+                                                Grid.Column="0"
+                                                Width="3"
+                                                Height="16"
+                                                Margin="0,0,8,0"
                                                 VerticalAlignment="Center"
-                                                FontSize="14"
-                                                Foreground="{Binding IconBrush}"
-                                                Glyph="{Binding IconGlyph}" />
+                                                Background="{ThemeResource PrimaryBrush}"
+                                                CornerRadius="1.5"
+                                                Visibility="{Binding ActiveIndicatorVisibility, Mode=OneWay}" />
 
-                                            <TextBlock
+                                            <!--  Command title + description  -->
+                                            <StackPanel
+                                                Grid.Column="1"
                                                 VerticalAlignment="Center"
-                                                FontFamily="{StaticResource CodeFontFamily}"
-                                                FontSize="13"
-                                                FontWeight="SemiBold"
-                                                Foreground="{Binding IconBrush}"
-                                                Text="{Binding Command}" />
+                                                Orientation="Horizontal"
+                                                Spacing="10">
+                                                <controls:FluentIconView
+                                                    VerticalAlignment="Center"
+                                                    Size="14"
+                                                    Foreground="{Binding IconBrush}"
+                                                    Icon="{Binding Icon}" />
 
-                                            <TextBlock
+                                                <TextBlock
+                                                    VerticalAlignment="Center"
+                                                    FontFamily="{StaticResource CodeFontFamily}"
+                                                    FontSize="13"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{Binding IconBrush}"
+                                                    Text="{Binding Command}" />
+
+                                                <TextBlock
+                                                    VerticalAlignment="Center"
+                                                    FontFamily="Segoe UI Variable, Segoe UI, sans-serif"
+                                                    FontSize="12.5"
+                                                    Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                    Text="{Binding Description}" />
+                                            </StackPanel>
+
+                                            <!--  Shortcut badge (if any)  -->
+                                            <Border
+                                                Grid.Column="2"
+                                                Padding="6,2"
                                                 VerticalAlignment="Center"
-                                                FontFamily="Segoe UI Variable, Segoe UI, sans-serif"
-                                                FontSize="12.5"
-                                                Foreground="{ThemeResource OnSurfaceVariantBrush}"
-                                                Text="{Binding Description}" />
-                                        </StackPanel>
-
-                                        <!--  Shortcut badge (if any)  -->
-                                        <Border
-                                            Grid.Column="2"
-                                            Padding="6,2"
-                                            VerticalAlignment="Center"
-                                            Background="{ThemeResource SurfaceContainerBrush}"
-                                            BorderBrush="{ThemeResource OutlineVariantBrush}"
-                                            BorderThickness="1"
-                                            CornerRadius="4">
-                                            <TextBlock
-                                                FontFamily="{StaticResource CodeFontFamily}"
-                                                FontSize="10.5"
-                                                Foreground="{ThemeResource OnSurfaceVariantBrush}"
-                                                Text="{Binding Shortcut}" />
-                                        </Border>
-                                    </Grid>
-                                </Border>
+                                                Background="{ThemeResource SurfaceContainerBrush}"
+                                                BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="4">
+                                                <TextBlock
+                                                    FontFamily="{StaticResource CodeFontFamily}"
+                                                    FontSize="10.5"
+                                                    Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                    Text="{Binding Shortcut}" />
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
 
-                <!--  AutoSuggestBox Footer hint  -->
+                <!--  Footer hints  -->
                 <Border
                     Grid.Row="2"
                     Padding="14,0"
@@ -182,6 +174,28 @@
                             VerticalAlignment="Center"
                             Orientation="Horizontal"
                             Spacing="14">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Border
+                                    Padding="4,1"
+                                    Background="{ThemeResource SurfaceContainerHighBrush}"
+                                    BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3"
+                                    PointerPressed="OnEscBadgeClicked">
+                                    <TextBlock
+                                        FontFamily="{StaticResource CodeFontFamily}"
+                                        FontSize="10"
+                                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                        Text="Esc" />
+                                </Border>
+                                <TextBlock
+                                    Margin="2,0,0,0"
+                                    VerticalAlignment="Center"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource OutlineBrush}"
+                                    Text="salir" />
+                            </StackPanel>
+
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <Border
                                     Padding="4,1"
@@ -243,7 +257,7 @@
                             FontFamily="{StaticResource CodeFontFamily}"
                             FontSize="11"
                             Foreground="{ThemeResource PrimaryBrush}"
-                            Text="Paleta de comandos FluentASM" />
+                            Text="Paleta de comandos" />
                     </Grid>
                 </Border>
             </Grid>

@@ -12,7 +12,7 @@ using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority
 namespace FluentASM_IDE.Controls;
 
 /// <summary>
-/// Superficie modal de la paleta de comandos.
+/// Superficie modal de la paleta de comandos y ayuda.
 /// <para>
 /// El control recibe su <see cref="CommandPaletteViewModel"/> por propiedad de
 /// dependencia y expone el estado de presentación (<see cref="IsOpen"/>,
@@ -110,7 +110,7 @@ public sealed partial class CommandPaletteOverlay : UserControl
     /// con una tecla: el <c>RichEditBox</c> todavía está procesando el evento
     /// y recupera el foco al terminarlo. Por eso el intento se hace también
     /// de forma diferida, en el dispatcher, cuando el control ya es visible,
-    /// tiene layout y el evento de teclado ha concluded.
+    /// tiene layout y el evento de teclado ha concluido.
     /// </para>
     /// </summary>
     public void FocusInput()
@@ -264,25 +264,77 @@ public sealed partial class CommandPaletteOverlay : UserControl
             return;
         }
 
-        if (SelectedItem is not null && IndexOf(SelectedItem) >= 0)
+        if (SelectedItem is not null &&
+            IsSelectable(SelectedItem) &&
+            IndexOf(SelectedItem) >= 0)
         {
             return;
         }
 
-        SelectedItem = ItemsSource.Count > 0 ? ItemsSource[0] : null;
+        SelectedItem = FirstSelectableItem();
+    }
+
+    private static bool IsSelectable(CommandPaletteItem? item) =>
+        item is { IsSelectable: true, IsSectionHeader: false };
+
+    private CommandPaletteItem? FirstSelectableItem()
+    {
+        if (ItemsSource is null)
+        {
+            return null;
+        }
+
+        foreach (CommandPaletteItem item in ItemsSource)
+        {
+            if (IsSelectable(item))
+            {
+                return item;
+            }
+        }
+
+        return null;
     }
 
     private void ApplyActiveState(CommandPaletteItem? selected)
     {
-        if (selected is null || ItemsSource is null)
+        if (ItemsSource is null)
         {
             return;
         }
 
         foreach (CommandPaletteItem item in ItemsSource)
         {
-            item.IsActive = ReferenceEquals(item, selected);
+            item.IsActive = IsSelectable(item) && ReferenceEquals(item, selected);
         }
+
+        if (IsSelectable(selected))
+        {
+            BringSelectedIntoView(selected!);
+        }
+    }
+
+    /// <summary>
+    /// Desplaza la lista para que el comando activo quede visible al navegar
+    /// con el teclado.
+    /// </summary>
+    private void BringSelectedIntoView(CommandPaletteItem selected)
+    {
+        DispatcherQueue? queue = DispatcherQueue;
+        if (queue is null)
+        {
+            return;
+        }
+
+        queue.TryEnqueue(() =>
+        {
+            if (CommandItemsControl.ContainerFromItem(selected) is FrameworkElement element)
+            {
+                element.StartBringIntoView(new BringIntoViewOptions
+                {
+                    AnimationDesired = false
+                });
+            }
+        });
     }
 
     private int IndexOf(CommandPaletteItem item)
@@ -310,9 +362,18 @@ public sealed partial class CommandPaletteOverlay : UserControl
             return;
         }
 
+        int count = ItemsSource.Count;
         int index = SelectedItem is null ? -1 : IndexOf(SelectedItem);
-        int next = (index + 1) % ItemsSource.Count;
-        SelectedItem = ItemsSource[next];
+
+        for (int step = 1; step <= count; step++)
+        {
+            int candidate = (index + step) % count;
+            if (IsSelectable(ItemsSource[candidate]))
+            {
+                SelectedItem = ItemsSource[candidate];
+                return;
+            }
+        }
     }
 
     private void SelectPrevious()
@@ -322,41 +383,34 @@ public sealed partial class CommandPaletteOverlay : UserControl
             return;
         }
 
+        int count = ItemsSource.Count;
         int index = SelectedItem is null ? 0 : IndexOf(SelectedItem);
         if (index < 0)
         {
             index = 0;
         }
 
-        int previous = (index - 1 + ItemsSource.Count) % ItemsSource.Count;
-        SelectedItem = ItemsSource[previous];
+        for (int step = 1; step <= count; step++)
+        {
+            int candidate = ((index - step) % count + count) % count;
+            if (IsSelectable(ItemsSource[candidate]))
+            {
+                SelectedItem = ItemsSource[candidate];
+                return;
+            }
+        }
     }
 
     private void CommitSelected()
     {
-        CommandPaletteItem? item = FindActiveItem() ?? ItemsSource?.FirstOrDefault();
+        CommandPaletteItem? item = IsSelectable(SelectedItem)
+            ? SelectedItem
+            : FirstSelectableItem();
+
         if (item is not null)
         {
             ViewModel?.Execute(item);
         }
-    }
-
-    private CommandPaletteItem? FindActiveItem()
-    {
-        if (ItemsSource is null)
-        {
-            return null;
-        }
-
-        foreach (CommandPaletteItem item in ItemsSource)
-        {
-            if (item.IsActive)
-            {
-                return item;
-            }
-        }
-
-        return null;
     }
 
     private void Close()
@@ -385,7 +439,9 @@ public sealed partial class CommandPaletteOverlay : UserControl
 
     private void OnPaletteItemHover(object sender, PointerRoutedEventArgs e)
     {
-        if (sender is FrameworkElement element && element.DataContext is CommandPaletteItem item)
+        if (sender is FrameworkElement element &&
+            element.DataContext is CommandPaletteItem item &&
+            IsSelectable(item))
         {
             SelectedItem = item;
         }
@@ -399,7 +455,9 @@ public sealed partial class CommandPaletteOverlay : UserControl
 
     private void OnPaletteItemClicked(object sender, PointerRoutedEventArgs e)
     {
-        if (sender is FrameworkElement element && element.DataContext is CommandPaletteItem item)
+        if (sender is FrameworkElement element &&
+            element.DataContext is CommandPaletteItem item &&
+            IsSelectable(item))
         {
             ViewModel?.Execute(item);
         }

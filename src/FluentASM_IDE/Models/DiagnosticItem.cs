@@ -35,9 +35,25 @@ public sealed class DiagnosticItem
 
     public required bool IsWarning { get; init; }
 
-    public string Location => Line == EndLine
-        ? $"{Line}:{Column}"
-        : $"{Line}:{Column}-{EndLine}:{EndColumn}";
+    /// <summary>Origen del diagnóstico (LSP, build o ambos).</summary>
+    public DiagnosticOrigin Origin { get; set; } = DiagnosticOrigin.LanguageService;
+
+    /// <summary>Ruta absoluta del archivo al que pertenece el rango, si se conoce.</summary>
+    public string? SourceFilePath { get; init; }
+
+    /// <summary>Indica si el diagnóstico tiene una ubicación física utilizable.</summary>
+    public bool HasLocation { get; init; } = true;
+
+    /// <summary>Indica si el diagnóstico puede seleccionarse en el documento activo.</summary>
+    public bool CanNavigate { get; init; } = true;
+
+    public string Location => !HasLocation
+        ? (string.IsNullOrWhiteSpace(SourceFilePath)
+            ? "proyecto"
+            : Path.GetFileName(SourceFilePath))
+        : Line == EndLine
+            ? $"{Line}:{Column}"
+            : $"{Line}:{Column}-{EndLine}:{EndColumn}";
 
     public SolidColorBrush SeverityBrush => IsError
         ? ErrorBrush
@@ -45,17 +61,3 @@ public sealed class DiagnosticItem
             ? WarningBrush
             : InformationBrush;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-

@@ -5,13 +5,13 @@ using FluentASM.Core.Semantics;
 using FluentASM.Core.Syntax;
 using FluentASM.Core.Syntax.Ast;
 
-namespace FluentASM.Compiler;
+namespace FluentASM.Build;
 
 /// <summary>
 /// Compila un proyecto FluentASM completo: léxico, sintaxis, análisis semántico
 /// y emisión de la imagen plana <c>.x64</c> (<c>CONTRIBUTING.md</c> §«Pipeline»).
 /// </summary>
-internal static class ProjectCompiler
+public static class ProjectCompiler
 {
     /// <summary>
     /// Encadena todas las fases sobre los archivos declarados en el
@@ -22,23 +22,65 @@ internal static class ProjectCompiler
     /// definiciones de datos y rutinas se combinan en un solo programa antes de
     /// analizar y emitir, en el orden en que aparecen en el <c>.fproj</c>.
     /// </remarks>
-    public static CompileResult Compile(FluentProject project)
+    public static CompileResult Compile(FluentProject project) => Compile(project, sourceTexts: null);
+
+    /// <summary>
+    /// Compila el proyecto usando capturas de texto ya leídas, de modo que los
+    /// diagnósticos y sus rangos correspondan exactamente al texto compilado.
+    /// </summary>
+    /// <param name="project">Proyecto resuelto desde el <c>.fproj</c>.</param>
+    /// <param name="sourceTexts">
+    /// Texto por ruta absoluta de origen. Si un archivo no está en el mapa, se
+    /// lee de disco.
+    /// </param>
+    public static CompileResult Compile(
+        FluentProject project,
+        IReadOnlyDictionary<string, string>? sourceTexts)
     {
         ArgumentNullException.ThrowIfNull(project);
+        return CompileComposition(project.EntryPoint, [project], sourceTexts);
+    }
+
+    /// <summary>
+    /// Compila una publicación formada por una aplicación y sus partes como una
+    /// única unidad de programa. Cada fuente valida su raíz contra su propio
+    /// <c>.fproj</c>; los símbolos se resuelven entre todas las fuentes.
+    /// </summary>
+    /// <param name="entryPoint">Rutina de entrada de la aplicación.</param>
+    /// <param name="projects">Proyectos en orden de composición.</param>
+    /// <param name="sourceTexts">
+    /// Texto por ruta absoluta de origen. Si un archivo no está en el mapa, se
+    /// lee de disco.
+    /// </param>
+    public static CompileResult CompileComposition(
+        string entryPoint,
+        IReadOnlyList<FluentProject> projects,
+        IReadOnlyDictionary<string, string>? sourceTexts)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(entryPoint);
+        ArgumentNullException.ThrowIfNull(projects);
 
         var diagnostics = new DiagnosticBag();
-        var parsed = new List<ParsedSource>(project.Sources.Count);
+        var parsed = new List<ParsedSource>();
+        var roots = new List<CompilationUnitSyntax>();
 
-        foreach (var source in project.Sources)
+        foreach (var project in projects)
         {
-            var text = File.ReadAllText(source.FullPath);
-            var parseResult = Parser.Parse(Lexer.Tokenize(text, source.FullPath));
-            foreach (var diagnostic in parseResult.Diagnostics)
+            foreach (var source in project.Sources)
             {
-                diagnostics.Add(diagnostic);
-            }
+                var text = sourceTexts is not null
+                    && sourceTexts.TryGetValue(source.FullPath, out var snapshot)
+                    ? snapshot
+                    : File.ReadAllText(source.FullPath);
+                var parseResult = Parser.Parse(Lexer.Tokenize(text, source.FullPath));
+                foreach (var diagnostic in parseResult.Diagnostics)
+                {
+                    diagnostics.Add(diagnostic);
+                }
 
-            parsed.Add(new ParsedSource(source, parseResult.Root));
+                parsed.Add(new ParsedSource(project, source, parseResult.Root));
+                roots.Add(parseResult.Root);
+            }
         }
 
         if (parsed.Count == 0)
@@ -54,7 +96,7 @@ internal static class ProjectCompiler
             return new CompileResult(null, diagnostics);
         }
 
-        foreach (var (source, root) in parsed)
+        foreach (var (project, source, root) in parsed)
         {
             ValidateProjectName(project, source, root, diagnostics);
         }
@@ -64,14 +106,14 @@ internal static class ProjectCompiler
             return new CompileResult(null, diagnostics);
         }
 
-        var unit = Combine(parsed);
+        var unit = SourceComposer.Combine(roots);
         var semantics = SemanticAnalyzer.Analyze(unit, diagnostics);
         if (!semantics.Success)
         {
             return new CompileResult(null, diagnostics);
         }
 
-        var image = X64ImageBuilder.Build(unit, semantics, project.EntryPoint, diagnostics);
+        var image = X64ImageBuilder.Build(unit, semantics, entryPoint, diagnostics);
         return new CompileResult(image.Success ? image : null, diagnostics);
     }
 
@@ -98,37 +140,10 @@ internal static class ProjectCompiler
             name.Span);
     }
 
-    private static CompilationUnitSyntax Combine(IReadOnlyList<ParsedSource> sources)
-    {
-        if (sources.Count == 1)
-        {
-            return sources[0].Root;
-        }
-
-        var definitions = sources
-            .Where(source => source.Root.Data is not null)
-            .SelectMany(source => source.Root.Data!.Definitions)
-            .ToList();
-        var routines = sources
-            .Where(source => source.Root.Execute is not null)
-            .SelectMany(source => source.Root.Execute!.Routines)
-            .ToList();
-        var initialize = sources
-            .Select(source => source.Root.Initialize)
-            .FirstOrDefault(token => token is not null);
-        var span = new TextSpan(
-            0,
-            sources.Max(source => source.Root.Span.End));
-
-        return new CompilationUnitSyntax(
-            sources[0].Root.ProjectName,
-            definitions.Count == 0 ? null : new DataSectionSyntax(null, definitions, span),
-            new ExecuteSectionSyntax(null, routines, span),
-            initialize,
-            span);
-    }
-
-    private sealed record ParsedSource(SourceFile Source, CompilationUnitSyntax Root);
+    private sealed record ParsedSource(
+        FluentProject Project,
+        SourceFile Source,
+        CompilationUnitSyntax Root);
 }
 
 /// <summary>
@@ -137,10 +152,8 @@ internal static class ProjectCompiler
 /// </summary>
 /// <param name="Image">Imagen plana construida, o <see langword="null"/> si hubo errores.</param>
 /// <param name="Diagnostics">Diagnósticos de léxico, sintaxis, semántica y layout.</param>
-internal sealed record CompileResult(ImageBuildResult? Image, DiagnosticBag Diagnostics)
+public sealed record CompileResult(ImageBuildResult? Image, DiagnosticBag Diagnostics)
 {
     /// <summary>Indica si la imagen se generó sin diagnósticos de error.</summary>
     public bool Success => Image is not null && !Diagnostics.HasErrors;
 }
-
-

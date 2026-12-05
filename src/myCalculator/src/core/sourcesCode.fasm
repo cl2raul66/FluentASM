@@ -1,0 +1,50 @@
+core
+    .data(dt -> {
+        dt.define<Byte:2>(d -> d.id(puertoCom1).value(0xF8, 0x03)) // 0x03F8 little-endian
+        dt.define<Byte:8>(d -> d.id(numA).value(5, 0, 0, 0, 0, 0, 0, 0))
+        dt.define<Byte:8>(d -> d.id(numB).value(3, 0, 0, 0, 0, 0, 0, 0))
+        dt.define<Byte:1>(d -> d.id(asciiZero).value(48))
+        dt.define<Byte:1>(d -> d.id(cr).value(13))
+        dt.define<Byte:1>(d -> d.id(lf).value(10))
+    })
+    .execute(ex -> {
+        ex.routines(rt -> {
+
+            rt.define(d -> {
+                d.id(main)
+                d.returns(Gpr0)
+                d.run(() -> {
+                    Frf.interrupt(0)
+
+                    // 5 + 3 = 8: la parte additionOperation define sumar.
+                    Gpr1.copy([numA])
+                    Gpr2.copy([numB])
+                    Ipr.flowCall(c -> c.target(sumar).inputs(Gpr1, Gpr2).output(Gpr0))
+                    Gpr0.low8.add([asciiZero])
+                    Gpr2.low16.copy([puertoCom1])
+                    Port[Gpr2.low16].copy(Gpr0.low8)    
+
+                    // 5 - 3 = 2: la parte subtractionOperation define restar.
+                    Gpr1.copy([numA])
+                    Gpr2.copy([numB])
+                    Ipr.flowCall(c -> c.target(restar).inputs(Gpr1, Gpr2).output(Gpr0))
+                    Gpr0.low8.add([asciiZero])
+                    Gpr2.low16.copy([puertoCom1])
+                    Port[Gpr2.low16].copy(Gpr0.low8)
+
+                    // Salto de línea para que QEMU muestre "82\r\n".
+                    Gpr0.low8.copy([cr])
+                    Gpr2.low16.copy([puertoCom1])
+                    Port[Gpr2.low16].copy(Gpr0.low8)
+                    Gpr0.low8.copy([lf])
+                    Gpr2.low16.copy([puertoCom1])
+                    Port[Gpr2.low16].copy(Gpr0.low8)
+
+                    Cpu.halt()
+                })
+            })
+
+        })
+    })
+    .initialize()
+

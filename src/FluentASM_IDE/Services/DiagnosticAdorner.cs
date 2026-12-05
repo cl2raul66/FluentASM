@@ -46,7 +46,7 @@ public sealed class DiagnosticAdorner
     private Point _lastPointerPosition;
     private bool _isApplying;
     private bool _isLoaded;
-    private bool _flyoutOpenedByKeyboard;
+    private bool _flyoutPinned;
 
     public DiagnosticAdorner(RichEditBox editor, IEditorViewModel vm)
     {
@@ -116,6 +116,12 @@ public sealed class DiagnosticAdorner
 
     public void SetLoaded(bool loaded) => _isLoaded = loaded;
 
+    /// <summary>
+    /// Cierra cualquier flyout de diagnóstico abierto. Se usa cuando el
+    /// documento queda vacío y sus diagnósticos dejan de ser aplicables.
+    /// </summary>
+    public void Dismiss() => HideFlyout();
+
     public void OnPointerMoved(PointerRoutedEventArgs e)
     {
         if (!_isLoaded || _vm.Diagnostics.Count == 0)
@@ -126,11 +132,12 @@ public sealed class DiagnosticAdorner
 
         var position = e.GetCurrentPoint(_editor).Position;
 
-        // Si el flyout fue abierto por teclado, no dejar que el ratón lo oculte
-        // ni reinicie el temporizador. Solo cambiar a modo ratón si el puntero
-        // entra en un diagnóstico diferente O si está sobre el mismo (para que
+        // Si la tarjeta se abrió con una acción explícita (teclado o clic en
+        // el gutter), no dejar que el ratón la oculte ni reinicie el
+        // temporizador. Solo cambiar a modo ratón si el puntero entra en un
+        // diagnóstico diferente O si está sobre el mismo (para que
         // PointerExited pueda cerrarlo al salir).
-        if (_flyoutOpenedByKeyboard && _flyout.IsOpen)
+        if (_flyoutPinned && _flyout.IsOpen)
         {
             // Verificar si el puntero está sobre un diagnóstico (el mismo o diferente)
             var diagAtPointer = FindDiagnosticAtPoint(position, out _);
@@ -138,11 +145,11 @@ public sealed class DiagnosticAdorner
             {
                 // Ratón sobre un diagnóstico (sea el mismo u otro): cambiar a modo ratón
                 // para que PointerExited funcione correctamente.
-                _flyoutOpenedByKeyboard = false;
+                _flyoutPinned = false;
             }
             else
             {
-                // Ratón fuera de cualquier diagnóstico: ignorar, mantener modo teclado
+                // Ratón fuera de cualquier diagnóstico: ignorar, mantener la tarjeta fijada.
                 return;
             }
         }
@@ -161,8 +168,8 @@ public sealed class DiagnosticAdorner
 
     public void OnPointerExited()
     {
-        // No ocultar si el flyout fue abierto por teclado
-        if (!_flyoutOpenedByKeyboard)
+        // No ocultar si la tarjeta se abrió con una acción explícita.
+        if (!_flyoutPinned)
         {
             HideFlyout();
         }
@@ -189,7 +196,7 @@ public sealed class DiagnosticAdorner
         if (diag is null)
         {
             // No hay diagnóstico en el caret: ocultar si estaba abierto por teclado
-            if (_flyoutOpenedByKeyboard)
+            if (_flyoutPinned)
             {
                 HideFlyout();
             }
@@ -205,9 +212,10 @@ public sealed class DiagnosticAdorner
                 range.GetRect(PointOptions.ClientCoordinates, out Rect rect, out _);
                 if (rect.Width > 0 && rect.Height > 0)
                 {
-                    // Convertir a coordenadas del control (viewport).
-                    var visual = new Point(rect.X, rect.Y - _vm.ScrollOffset);
-                    _flyoutOpenedByKeyboard = true;
+                    // Las coordenadas del cliente ya son las de la vista: el
+                    // Flyout se ancla en el mismo sistema que el editor.
+                    var visual = new Point(rect.X, rect.Y);
+                    _flyoutPinned = true;
                     ShowFlyoutAt(visual, diag);
                 }
             }
@@ -215,10 +223,74 @@ public sealed class DiagnosticAdorner
             {
                 // Fallback: usar posición del caret.
                 _editor.Document.Selection.GetRect(PointOptions.ClientCoordinates, out Rect caretRect, out _);
-                var visual = new Point(caretRect.X, caretRect.Y - _vm.ScrollOffset);
-                _flyoutOpenedByKeyboard = true;
+                var visual = new Point(caretRect.X, caretRect.Y);
+                _flyoutPinned = true;
                 ShowFlyoutAt(visual, diag);
             }
+        }
+    }
+
+    /// <summary>
+    /// Muestra la tarjeta de detalle de un diagnóstico concreto en la posición
+    /// de su rango dentro del editor.
+    /// <para>
+    /// La usa el gutter de diagnósticos al pulsar una fila: la tarjeta queda
+    /// fijada y no exige que el puntero permanezca sobre el icono.
+    /// </para>
+    /// </summary>
+    public void ShowDiagnostic(DiagnosticItem diagnostic)
+    {
+        if (!_isLoaded || diagnostic is null)
+        {
+            return;
+        }
+
+        if (!TryGetDiagnosticRect(diagnostic, out Rect rect))
+        {
+            ShowAtCaret();
+            return;
+        }
+
+        // Se descarta el diagnóstico anterior para que la tarjeta se repinte
+        // aunque ya estuviera abierta con el mismo contenido.
+        _hoveredDiagnostic = null;
+        _flyoutPinned = true;
+        ShowFlyoutAt(new Point(rect.X, rect.Y), diagnostic);
+    }
+
+    /// <summary>
+    /// Calcula el rectángulo que ocupa un diagnóstico dentro del editor.
+    /// </summary>
+    private bool TryGetDiagnosticRect(DiagnosticItem diagnostic, out Rect rect)
+    {
+        rect = default;
+
+        _editor.Document.GetText(TextGetOptions.None, out string text);
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        if (!TryGetDiagnosticOffsets(text, diagnostic, out int start, out int end))
+        {
+            return false;
+        }
+
+        try
+        {
+            var range = _editor.Document.GetRange(start, Math.Min(end, text.Length));
+            range.GetRect(PointOptions.ClientCoordinates, out Rect measured, out _);
+            if (measured.Width <= 0 || measured.Height <= 0)
+            {
+                return false;
+            }
+
+            rect = measured;
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -281,10 +353,11 @@ public sealed class DiagnosticAdorner
         if (string.IsNullOrEmpty(text)) return null;
 
         // 1) Prueba geométrica: el rectángulo del diagnóstico cubre la palabra
-        //    completa. GetRect devuelve coordenadas del documento, así que se
-        //    restaura el scroll para compararlo con el puntero del viewport.
+        //    completa. GetRect devuelve coordenadas de la vista (las mismas
+        //    en las que llega el puntero), así que se comparan directamente.
         foreach (var d in _vm.Diagnostics)
         {
+            if (!d.CanNavigate) continue;
             if (!TryGetDiagnosticOffsets(text, d, out int s, out int e)) continue;
 
             try
@@ -295,7 +368,7 @@ public sealed class DiagnosticAdorner
 
                 var visual = new Rect(
                     rect.X,
-                    rect.Y - _vm.ScrollOffset,
+                    rect.Y,
                     rect.Width,
                     rect.Height);
                 var padded = new Rect(
@@ -316,9 +389,22 @@ public sealed class DiagnosticAdorner
             }
         }
 
-        // 2) Respaldo por offset ya corregido con el scroll.
-        int offset = EditorHitTesting.GetOffset(_editor, position, _vm.ScrollOffset);
+        // 2) Respaldo por offset. Primero se prueba el punto de la vista y,
+        //    si no coincide con ninguna incidencia, el punto desplazado por
+        //    el scroll: hay versiones del control que resuelven el punto
+        //    contra el documento sin aplicar el desplazamiento interno.
+        int offset = EditorHitTesting.GetOffset(_editor, position, 0);
         var fallback = FindDiagnosticAtOffset(offset);
+        if (fallback is null && _vm.ScrollOffset > 0.5)
+        {
+            int shifted = EditorHitTesting.GetOffset(_editor, position, _vm.ScrollOffset);
+            fallback = FindDiagnosticAtOffset(shifted);
+            if (fallback is not null)
+            {
+                offset = shifted;
+            }
+        }
+
         if (fallback is not null)
         {
             matchedOffset = offset;
@@ -350,6 +436,7 @@ public sealed class DiagnosticAdorner
 
         foreach (var d in _vm.Diagnostics)
         {
+            if (!d.CanNavigate) continue;
             if (TryGetDiagnosticOffsets(text, d, out int s, out int e) && offset >= s && offset < e)
             {
                 return d;
@@ -364,7 +451,7 @@ public sealed class DiagnosticAdorner
         _hoveredDiagnostic = null;
         _hoveredQuickFix = null;
         _flyoutQuickFixButton.Visibility = Visibility.Collapsed;
-        _flyoutOpenedByKeyboard = false;
+        _flyoutPinned = false;
         if (_flyout.IsOpen) _flyout.Hide();
     }
 
@@ -407,6 +494,8 @@ public sealed class DiagnosticAdorner
 
                 foreach (var diag in _vm.Diagnostics)
                 {
+                    if (!diag.CanNavigate) continue;
+
                     int start = DocumentText.ToEditorOffset(text, diag.Line - 1, diag.Column - 1);
                     int end = DocumentText.ToEditorOffset(text, diag.EndLine - 1, diag.EndColumn - 1);
 

@@ -8,8 +8,10 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.System;
 using Windows.UI.Core;
+using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
 
 namespace FluentASM_IDE;
 
@@ -47,6 +49,10 @@ public sealed partial class MainPage : Page
         ViewModel.OpenProjectRequested += OnOpenProjectRequested;
         ViewModel.SaveRequested += OnSaveRequested;
         ViewModel.PaletteOpened += OnPaletteOpened;
+        ViewModel.IncidentsPaletteOpened += OnIncidentsPaletteOpened;
+
+        EditorControl.SafeZoneAnchorInversionRequested += OnSafeZoneAnchorInversionRequested;
+        IncidentsPaletteControl.CoveredBandChanged += OnIncidentsPaletteBandChanged;
 
         ActualThemeChanged += OnActualThemeChanged;
         Loaded += MainPage_Loaded;
@@ -62,23 +68,16 @@ public sealed partial class MainPage : Page
         // Procesar argumentos de lanzamiento y activación por archivo.
         ProcessLaunchArguments();
 
-        // Si no se ha abierto ningún proyecto, el editor muestra el ejemplo
-        // en memoria.
-        if (!ViewModel.Editor.HasOpenDocument)
-        {
-            ViewModel.Editor.LoadInitialSample();
-        }
-
-        // Asegurar foco para atajos de teclado de página (Ctrl+O, Ctrl+P, etc.).
+        // Asegurar foco para atajos de teclado de página (Ctrl+O, Ctrl+S, etc.).
         this.Focus(FocusState.Programmatic);
-        this.GotFocus += (_, _) =>
+        this.GotFocus += (_, e) =>
         {
-            // GotFocus se emite de forma asíncrona y se propaga desde
-            // cualquier descendiente que reciba el foco. Con la paleta
-            // abierta, el foco pertenece a su caja de búsqueda: sin esta
-            // guarda la página devolvía el foco al editor en cuanto el
-            // evento llegaba hasta ella y la paleta perdía el foco.
-            if (ViewModel.IsCommandPaletteOpen)
+            // GotFocus se propaga desde cualquier descendiente. El foco de las
+            // paletas, del dock y de su menú pertenece a esos controles: si se
+            // devolviera al editor, el menú del selector se cerraría al abrirse.
+            if (ViewModel.IsAnyPaletteOpen
+                || StatusDockControl.IsProjectMenuOpen
+                || IsDescendantOf(e.OriginalSource as DependencyObject, StatusDockControl))
             {
                 return;
             }
@@ -123,7 +122,7 @@ public sealed partial class MainPage : Page
             }
 
             var extension = Path.GetExtension(fullPath).ToLowerInvariant();
-            if (extension == ".fproj" || extension == ".fasm")
+            if (extension == ".fworkspace" || extension == ".fproj" || extension == ".fasm")
             {
                 OpenProjectOrFolder(fullPath);
                 return;
@@ -177,13 +176,24 @@ public sealed partial class MainPage : Page
 
         if (Directory.Exists(fullPath))
         {
+            string? workspaceFile = WorkspaceService.FindWorkspaceFile(fullPath);
+            if (workspaceFile is not null)
+            {
+                OpenWorkspaceFile(workspaceFile);
+                return;
+            }
+
             var result = _projectService.OpenFolder(fullPath);
             ApplyProjectOpenResult(result, fullPath);
         }
         else if (File.Exists(fullPath))
         {
             var extension = Path.GetExtension(fullPath).ToLowerInvariant();
-            if (extension == ".fproj")
+            if (extension == ".fworkspace")
+            {
+                OpenWorkspaceFile(fullPath);
+            }
+            else if (extension == ".fproj")
             {
                 var result = _projectService.OpenFproj(fullPath);
                 ApplyProjectOpenResult(result, Path.GetDirectoryName(fullPath));
@@ -218,6 +228,20 @@ public sealed partial class MainPage : Page
         }
 
         ViewModel.OpenProject(result.SourcePath!, result.Project?.ProjectFilePath);
+    }
+
+    private void OpenWorkspaceFile(string workspaceFilePath)
+    {
+        if (!ViewModel.OpenWorkspace(workspaceFilePath))
+        {
+            return;
+        }
+
+        string? folder = Path.GetDirectoryName(workspaceFilePath);
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            _settingsService.SaveLastOpenedFolder(folder);
+        }
     }
 
     private async void OpenFolderPickerAsync()
@@ -274,6 +298,21 @@ public sealed partial class MainPage : Page
     }
 
     /// <summary>
+    /// La parte principal del selector avanza al siguiente proyecto; la flecha
+    /// sigue abriendo la lista para elegir proyecto o fuente directamente.
+    /// </summary>
+    private void OnStatusDockNextProjectRequested(object sender, EventArgs e)
+    {
+        if (!ViewModel.IsWorkspaceOpen)
+        {
+            return;
+        }
+
+        ViewModel.CycleWorkspaceProject(1);
+        ViewModel.Editor.RequestFocus();
+    }
+
+    /// <summary>
     /// Al cerrarse la paleta el foco vuelve al editor, con independencia de
     /// cómo se haya cerrado (Escape, clic en el backdrop, badge o comando).
     /// </summary>
@@ -283,12 +322,148 @@ public sealed partial class MainPage : Page
         ViewModel.Editor.RequestFocus();
     }
 
+    /// <summary>
+    /// Al cerrarse la paleta de incidencias el foco vuelve al editor y la
+    /// banda reservada se libera.
+    /// </summary>
+    private void OnIncidentsPaletteClosed(object sender, EventArgs e)
+    {
+        ViewModel.CloseIncidentsPalette();
+        ApplyIncidentsPaletteBand();
+        ViewModel.Editor.RequestFocus();
+    }
+
     private void OnPaletteOpened() => CommandPaletteControl.FocusInput();
+
+    private void OnIncidentsPaletteOpened()
+    {
+        ApplyIncidentsPaletteBand();
+        IncidentsPaletteControl.FocusInput();
+    }
+
+    /// <summary>
+    /// La banda que cubre la caja flotante de la paleta de incidencias se
+    /// reserva en el editor: las líneas inspeccionadas nunca deben quedar
+    /// debajo.
+    /// </summary>
+    private void ApplyIncidentsPaletteBand()
+    {
+        EditorControl.ReservedTopHeight = IncidentsPaletteControl.CoveredTopHeight;
+        EditorControl.ReservedBottomHeight = IncidentsPaletteControl.CoveredBottomHeight;
+    }
+
+    private void OnIncidentsPaletteBandChanged(object? sender, EventArgs e)
+        => ApplyIncidentsPaletteBand();
+
+    /// <summary>
+    /// El editor no ha podido colocar la línea inspeccionada en la zona
+    /// segura: la paleta de incidencias invierte su anclaje (de arriba abajo o
+    /// al revés) y la línea se revela de nuevo con la banda nueva.
+    /// </summary>
+    private void OnSafeZoneAnchorInversionRequested(DiagnosticItem diagnostic)
+    {
+        if (!IncidentsPaletteControl.InvertAnchor())
+        {
+            return;
+        }
+
+        ApplyIncidentsPaletteBand();
+
+        DispatcherQueue? queue = DispatcherQueue;
+        if (queue is null)
+        {
+            EditorControl.RevealDiagnostic(diagnostic);
+            return;
+        }
+
+        queue.TryEnqueue(() => EditorControl.RevealDiagnostic(diagnostic));
+    }
+
+    /// <summary>
+    /// Atiende los atajos que deben ganar al control con foco. <c>Ctrl+B</c>
+    /// se intercepta aquí porque el <see cref="RichEditBox"/> lo consume como
+    /// negrita antes de que llegue al <c>KeyDown</c> burbujeante de la página.
+    /// </summary>
+    private void OnPagePreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        // Solo se suprime la auto-repetición de acciones que lanzan procesos o
+        // navegan. Las paletas son idempotentes y su atajo debe seguir siendo
+        // fiable aunque el control con foco cambie el estado de la tecla.
+        if (e.KeyStatus.WasKeyDown
+            && (e.Key == VirtualKey.F5 || e.Key == VirtualKey.B || e.Key == VirtualKey.Tab))
+        {
+            return;
+        }
+
+        // F5 se centraliza aquí para que funcione con el foco dentro o fuera
+        // del editor y para que la auto-repetición no abra varias consolas.
+        if (e.Key == VirtualKey.F5)
+        {
+            e.Handled = true;
+
+            if (!ViewModel.IsAnyPaletteOpen)
+            {
+                _ = ViewModel.RunProjectAsync();
+            }
+
+            return;
+        }
+
+        bool isCtrl = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) &
+                       CoreVirtualKeyStates.Down) != 0;
+        if (!isCtrl)
+        {
+            return;
+        }
+
+        bool isShift = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) &
+                        CoreVirtualKeyStates.Down) != 0;
+
+        // Ctrl+Tab / Ctrl+Shift+Tab recorren los proyectos del workspace con
+        // wrap. En modo proyecto simple no hay nada que recorrer.
+        if (e.Key == VirtualKey.Tab && ViewModel.IsWorkspaceOpen && !ViewModel.IsAnyPaletteOpen)
+        {
+            e.Handled = true;
+            ViewModel.CycleWorkspaceProject(isShift ? -1 : 1);
+            return;
+        }
+
+        if (e.Key == VirtualKey.B)
+        {
+            e.Handled = true;
+
+            if (!ViewModel.IsAnyPaletteOpen)
+            {
+                _ = ViewModel.BuildProjectAsync();
+            }
+
+            return;
+        }
+
+        // Ctrl+. abre la paleta de incidencias (errores y advertencias).
+        if (e.Key == VirtualKey.Decimal || (int)e.Key == 190)
+        {
+            e.Handled = true;
+            ViewModel.OpenIncidentsPalette();
+            return;
+        }
+
+        // Ctrl+/ abre la paleta de comandos y ayuda. Se acepta OEM_2 y, en
+        // teclados donde «/» exige Mayús (por ejemplo el español, Shift+7),
+        // esa combinación.
+        if (IsCommandPaletteShortcut(e, isShift))
+        {
+            e.Handled = true;
+            ViewModel.OpenCommandPalette();
+        }
+    }
 
     private void OnPageKeyDown(object sender, KeyRoutedEventArgs e)
     {
         bool isCtrl = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) &
                        CoreVirtualKeyStates.Down) != 0;
+        bool isShift = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) &
+                        CoreVirtualKeyStates.Down) != 0;
 
         if (e.Key == VirtualKey.Escape)
         {
@@ -297,17 +472,17 @@ public sealed partial class MainPage : Page
                 ViewModel.CloseCommandPalette();
                 e.Handled = true;
             }
+            else if (ViewModel.IncidentsPalette.IsOpen)
+            {
+                ViewModel.CloseIncidentsPalette();
+                e.Handled = true;
+            }
         }
-        else if (isCtrl && e.Key == VirtualKey.P)
+        else if (isCtrl && IsCommandPaletteShortcut(e, isShift))
         {
-            ViewModel.ToggleCommandPalette();
-            e.Handled = true;
-        }
-        else if (isCtrl && (int)e.Key == 190) // 190 = OemPeriod (tecla punto normal)
-        {
-            // Ctrl+. (punto normal) - Quick fix. El editor es el dueño de la
-            // acción; el shell solo reenvía la petición.
-            ViewModel.Editor.RequestQuickFixAtCaret();
+            // Respaldo para controles que no propagan PreviewKeyDown: el
+            // atajo de la paleta nunca depende del foco del editor.
+            ViewModel.OpenCommandPalette();
             e.Handled = true;
         }
         else if (isCtrl && e.Key == VirtualKey.O)
@@ -325,6 +500,26 @@ public sealed partial class MainPage : Page
     #endregion
 
     #region Helpers
+
+    private static bool IsCommandPaletteShortcut(KeyRoutedEventArgs e, bool isShift) =>
+        e.Key == VirtualKey.Divide
+        || (int)e.Key == 191
+        || (isShift && e.Key == VirtualKey.Number7);
+
+    private static bool IsDescendantOf(DependencyObject? element, DependencyObject ancestor)
+    {
+        while (element is not null)
+        {
+            if (ReferenceEquals(element, ancestor))
+            {
+                return true;
+            }
+
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return false;
+    }
 
     private static bool TryGetExistingPath(string? argument, out string fullPath)
     {
