@@ -21,7 +21,8 @@ namespace FluentASM_IDE.ViewModels;
 /// </summary>
 public partial class CommandPaletteViewModel : UiThreadRecipient,
     IRecipient<DocumentUriChangedMessage>,
-    IRecipient<ThemeChangedMessage>
+    IRecipient<ThemeChangedMessage>,
+    IRecipient<StatusDockViewModeChangedMessage>
 {
     private const int MaxMostUsedCommands = 5;
 
@@ -29,6 +30,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
     private readonly IncidentRecorder _incidentRecorder;
     private readonly Dictionary<string, int> _usageCounts = new(StringComparer.Ordinal);
     private string _documentUri = "file:///";
+    private CommandPaletteItem? _statusDockViewCommand;
 
     [ObservableProperty]
     public partial bool IsOpen { get; set; }
@@ -189,6 +191,27 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             {
                 command.RefreshTheme();
             }
+        });
+    }
+
+    void IRecipient<StatusDockViewModeChangedMessage>.Receive(
+        StatusDockViewModeChangedMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RunOnUiThread(() =>
+        {
+            if (_statusDockViewCommand is null)
+            {
+                return;
+            }
+
+            _statusDockViewCommand.Description =
+                message.ViewMode == StatusDockViewMode.Normal
+                    ? "Vista del dock: Normal. Activar Compacta"
+                    : "Vista del dock: Compacta. Activar Normal";
+            _statusDockViewCommand.Icon = message.ViewMode == StatusDockViewMode.Normal
+                ? FluentIconKind.TextDensity
+                : FluentIconKind.TextDescription;
         });
     }
 
@@ -483,6 +506,19 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             IsActive = false,
             IsCommand = true
         });
+
+        _statusDockViewCommand = new CommandPaletteItem
+        {
+            Command = "/statusdock-view",
+            Description = "Vista del dock: Normal. Activar Compacta",
+            Shortcut = "",
+            Category = "Comandos (/)",
+            Icon = FluentIconKind.TextDensity,
+            IconColorHex = "#60CDFF",
+            IsActive = false,
+            IsCommand = true
+        };
+        AllCommands.Add(_statusDockViewCommand);
 
         // Referencia rápida de la sintaxis canónica.
         AllCommands.Add(new CommandPaletteItem

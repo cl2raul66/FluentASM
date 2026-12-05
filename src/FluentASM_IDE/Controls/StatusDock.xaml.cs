@@ -25,6 +25,9 @@ public sealed partial class StatusDock : UserControl
     /// <summary>Se produce al pulsar «Formatear».</summary>
     public event EventHandler? FormatRequested;
 
+    /// <summary>Se produce al pulsar «Abrir proyecto…» en el estado vacío.</summary>
+    public event EventHandler? OpenProjectRequested;
+
     /// <summary>Se produce al pulsar la parte principal del selector.</summary>
     public event EventHandler? NextProjectRequested;
 
@@ -39,6 +42,11 @@ public sealed partial class StatusDock : UserControl
     private void OnFormatButtonClick(object sender, RoutedEventArgs e)
     {
         FormatRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnOpenProjectClick(object sender, RoutedEventArgs e)
+    {
+        OpenProjectRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnProjectSelectorClick(object sender, SplitButtonClickEventArgs e)
@@ -72,9 +80,9 @@ public sealed partial class StatusDock : UserControl
         {
             menu.Items.Add(new MenuFlyoutItem
             {
-                Text = string.IsNullOrEmpty(viewModel.DocumentTitle)
+                Text = string.IsNullOrEmpty(viewModel.ProjectDisplayTitle)
                     ? "Proyecto simple"
-                    : viewModel.DocumentTitle,
+                    : viewModel.ProjectDisplayTitle,
                 IsEnabled = false
             });
             return;
@@ -84,7 +92,9 @@ public sealed partial class StatusDock : UserControl
         {
             var item = new ToggleMenuFlyoutItem
             {
-                Text = $"{project.Name} ({project.Role})",
+                Text = project.IsDirty
+                    ? $"{project.Name} ({project.Role}) · modificado"
+                    : $"{project.Name} ({project.Role})",
                 IsChecked = project.IsActive
             };
             string projectName = project.Name;
@@ -102,7 +112,9 @@ public sealed partial class StatusDock : UserControl
         {
             var item = new ToggleMenuFlyoutItem
             {
-                Text = source.IsDirty ? $"{source.Name} *" : source.Name,
+                Text = source.IsDirty
+                    ? $"{source.Name} · modificado"
+                    : source.Name,
                 IsChecked = source.IsActive
             };
             string fullPath = source.FullPath;

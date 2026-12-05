@@ -38,6 +38,9 @@ public partial class MainPageViewModel : UiThreadRecipient,
     private readonly IncidentRecorder _incidentRecorder;
     private bool _operationInProgress;
     private int _operationSequence;
+    private string? _lastOutputPath;
+    private long? _lastOutputSize;
+    private string? _lastImagePath;
 
     /// <summary>Componente de edición independiente del shell.</summary>
     public EditorViewModel Editor { get; }
@@ -193,6 +196,10 @@ public partial class MainPageViewModel : UiThreadRecipient,
         Editor.ShellCommandRequested += OnShellCommandRequested;
 
         IsActive = true;
+
+        // La paleta ya está construida: publica la vista persistida para que la
+        // descripción de /statusdock-view sea correcta desde el arranque.
+        StatusDock.PublishViewMode();
     }
 
     /// <summary>
@@ -287,15 +294,25 @@ public partial class MainPageViewModel : UiThreadRecipient,
         SourceFilePath = _projectService.SourceFilePath ?? string.Empty;
 
         // El editor es el dueño del documento: abre el archivo en el LSP y
-        // publica el texto normalizado para que la vista lo muestre.
+        // publica el texto normalizado para que la vista lo muestre. La línea
+        // base se toma del texto realmente cargado: abrir no es una edición y
+        // ninguna normalización de RichEditBox puede marcarlo como modificado.
         Editor.OpenDocument(DocumentText.Normalize(sourceText), SourceFilePath);
+        EditorDocumentState? loadedState = Editor.CaptureDocumentState();
+        if (loadedState is not null)
+        {
+            Editor.UpdateCurrentText(loadedState.Text);
+        }
+
+        Editor.MarkSaved(loadedState?.Text ?? Editor.CurrentText);
         Editor.ClearBuildDiagnostics();
         _operationSequence++;
         Compilation = BuildState.NotCompiled;
         Execution = ExecutionState.NotRun;
+        ResetPublicationArtifacts();
         PublishWorkspaceProjects();
 
-        UpdateDocumentTitle();
+        UpdateProjectPresentation();
         if (!IsProjectOpen)
         {
             StatusText = $"Archivo abierto: {SourceFilePath}";
@@ -332,6 +349,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
         _operationSequence++;
         Compilation = _workspaceService.Publication.Compilation;
         Execution = _workspaceService.Publication.Execution;
+        ResetPublicationArtifacts();
         ActivateActiveWorkspaceDocument();
 
         StatusText = $"Workspace abierto: {_workspaceService.Workspace?.Name} "
@@ -458,6 +476,48 @@ public partial class MainPageViewModel : UiThreadRecipient,
         return true;
     }
 
+    /// <summary>
+    /// Número real de documentos con cambios pendientes en la publicación
+    /// abierta, incluidos los documentos inactivos del workspace.
+    /// </summary>
+    public int UnsavedDocumentCount => _workspaceService.IsWorkspaceOpen
+        ? _workspaceService.Projects.Sum(
+            project => project.Documents.Count(IsDocumentDirty))
+        : (Editor.IsDirty ? 1 : 0);
+
+    /// <summary>
+    /// Guarda todos los documentos sucios antes de cerrar el IDE. El documento
+    /// activo conserva la política actual de formato al guardar; los inactivos
+    /// se escriben tal como están en su sesión. No compila ni ejecuta.
+    /// </summary>
+    /// <returns><c>true</c> si no queda ningún documento sucio.</returns>
+    public bool SaveAllForClose()
+    {
+        if (!_workspaceService.IsWorkspaceOpen)
+        {
+            return SaveSource();
+        }
+
+        if (!string.IsNullOrWhiteSpace(Editor.CurrentText))
+        {
+            Editor.RequestFormatForSave();
+        }
+
+        CaptureActiveWorkspaceDocument();
+        _workspaceService.SaveDirtyDocuments(out string? error);
+        if (error is not null)
+        {
+            StatusText = $"No se pudieron guardar todos los documentos: {error}";
+            return false;
+        }
+
+        Editor.MarkSaved(Editor.CurrentText);
+        PublishWorkspaceProjects();
+        UpdateProjectPresentation();
+        StatusText = "Documentos guardados. Cerrando el IDE.";
+        return true;
+    }
+
     private void CaptureActiveWorkspaceDocument()
     {
         if (!_workspaceService.IsWorkspaceOpen)
@@ -479,13 +539,33 @@ public partial class MainPageViewModel : UiThreadRecipient,
             return;
         }
 
+        bool wasDirty = session.IsDirty;
         Editor.OpenDocument(session.Text, session.FullPath);
         Editor.RestoreDocumentState(session.EditorState);
+
+        // Sincroniza la sesión con el texto realmente cargado. Si la sesión
+        // estaba limpia, la línea base también se actualiza: una diferencia de
+        // normalización al abrir no es un cambio del usuario. Si estaba sucia,
+        // se conserva su línea base para no perder la edición pendiente.
+        EditorDocumentState? loadedState = Editor.CaptureDocumentState();
+        string loadedText = loadedState?.Text ?? Editor.CurrentText;
+        Editor.UpdateCurrentText(loadedText);
+        session.Text = loadedText;
+        if (!wasDirty)
+        {
+            session.SavedText = loadedText;
+        }
+
+        if (loadedState is not null)
+        {
+            session.EditorState = loadedState;
+        }
+
         Editor.MarkSaved(session.SavedText);
         SourceFilePath = session.FullPath;
         ProjectName = _workspaceService.ActiveProject?.Project.Name ?? string.Empty;
         ApplyPublicationDiagnostics();
-        UpdateDocumentTitle();
+        UpdateProjectPresentation();
         PublishWorkspaceProjects();
     }
 
@@ -823,6 +903,9 @@ public partial class MainPageViewModel : UiThreadRecipient,
             return;
         }
 
+        _lastImagePath = imagePath;
+        PublishPublicationArtifacts();
+
         QemuLaunchResult launch = _qemuRunner.Launch(imagePath);
         switch (launch.Outcome)
         {
@@ -939,6 +1022,10 @@ public partial class MainPageViewModel : UiThreadRecipient,
             case BuildOutcome.Succeeded:
                 Compilation = BuildState.Succeeded;
                 StatusText = FormatSuccessStatus(result);
+                _lastOutputPath = result.OutputPath;
+                _lastOutputSize = TryGetFileSize(result.OutputPath);
+                _lastImagePath = null;
+                PublishPublicationArtifacts();
                 break;
 
             case BuildOutcome.FailedDiagnostics:
@@ -976,6 +1063,41 @@ public partial class MainPageViewModel : UiThreadRecipient,
             publicationId,
             StringComparison.OrdinalIgnoreCase);
 
+    private void ResetPublicationArtifacts()
+    {
+        _lastOutputPath = null;
+        _lastOutputSize = null;
+        _lastImagePath = null;
+        PublishPublicationArtifacts();
+    }
+
+    private void PublishPublicationArtifacts() =>
+        Messenger.Send(new PublicationArtifactsChangedMessage(
+            _lastOutputPath,
+            _lastOutputSize,
+            _lastImagePath));
+
+    private static long? TryGetFileSize(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return new FileInfo(path).Length;
+        }
+        catch (Exception exception) when (
+            exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException
+            or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     private static string FormatSuccessStatus(IdeBuildResult result)
     {
         if (string.IsNullOrWhiteSpace(result.OutputPath))
@@ -1009,7 +1131,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
     void IRecipient<DocumentDirtyChangedMessage>.Receive(DocumentDirtyChangedMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        RunOnUiThread(UpdateDocumentTitle);
+        RunOnUiThread(UpdateProjectPresentation);
     }
 
     void IRecipient<OpenIncidentsPaletteMessage>.Receive(OpenIncidentsPaletteMessage message)
@@ -1076,6 +1198,10 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 Editor.RequestFormat();
                 break;
 
+            case "/statusdock-view":
+                StatusDock.ToggleViewMode();
+                break;
+
             case "/outline":
             case ShellCommands.Symbols:
                 Editor.RequestOutline();
@@ -1107,28 +1233,78 @@ public partial class MainPageViewModel : UiThreadRecipient,
     }
 
     /// <summary>
-    /// Publica el título visible del documento, incluyendo el indicador de
-    /// cambios pendientes.
+    /// Publica la presentación del proyecto o workspace activo: título real,
+    /// ToolTip con rutas y rol, y número de documentos con cambios pendientes.
+    /// El título nunca es un nombre de archivo <c>.fasm</c>.
     /// </summary>
-    private void UpdateDocumentTitle()
+    private void UpdateProjectPresentation()
     {
-        bool hasPendingChanges = _workspaceService.IsWorkspaceOpen
-            ? (_workspaceService.ActiveProject?.Documents.Any(document =>
-                !ReferenceEquals(document, _workspaceService.ActiveDocument)
-                && document.IsDirty) ?? false) || Editor.IsDirty
-            : Editor.IsDirty;
-        var suffix = hasPendingChanges ? " *" : string.Empty;
-        string title = WindowTitle;
-        if (IsProjectOpen && !string.IsNullOrEmpty(ProjectName))
+        bool hasProject = IsProjectOpen || _workspaceService.HasProject;
+        if (!hasProject)
         {
-            title = $"{ProjectName}.fasm{suffix}";
-        }
-        else if (!string.IsNullOrEmpty(SourceFilePath))
-        {
-            title = Path.GetFileName(SourceFilePath) + suffix;
+            Messenger.Send(new ProjectPresentationChangedMessage(
+                HasProject: false,
+                IsWorkspace: false,
+                DisplayTitle: string.Empty,
+                ToolTip: string.Empty,
+                HasPendingChanges: false,
+                DirtyDocumentCount: 0));
+            return;
         }
 
-        bool hasDocument = IsProjectOpen || !string.IsNullOrEmpty(SourceFilePath);
-        Messenger.Send(new DocumentTitleChangedMessage(title, hasDocument));
+        bool isWorkspace = _workspaceService.IsWorkspaceOpen;
+        int dirtyCount = isWorkspace
+            ? _workspaceService.Projects.Sum(
+                project => project.Documents.Count(IsDocumentDirty))
+            : (Editor.IsDirty ? 1 : 0);
+        bool hasPendingChanges = dirtyCount > 0;
+
+        string displayTitle;
+        string toolTip;
+        if (isWorkspace)
+        {
+            string workspaceName = _workspaceService.Workspace?.Name ?? string.Empty;
+            string projectName = _workspaceService.ActiveProject?.Project.Name ?? string.Empty;
+            displayTitle = $"{workspaceName} › {projectName}";
+
+            string role = _workspaceService.ActiveProject?.Project.IsPart == true
+                ? "part"
+                : "application";
+            toolTip = string.Join(
+                Environment.NewLine,
+                $"Workspace: {workspaceName} › {projectName}",
+                $"Archivo del workspace: {_workspaceService.Workspace?.WorkspaceFilePath ?? "(sin ruta)"}",
+                $"Rol: {role}",
+                $"Proyecto: {_workspaceService.ProjectFilePath ?? "(sin ruta)"}",
+                $"Fuente activa: {_workspaceService.SourceFilePath ?? "(sin ruta)"}",
+                FormatDirtyToolTip(dirtyCount));
+        }
+        else
+        {
+            displayTitle = ProjectName;
+            string role = _projectService.IsPart ? "part" : "application";
+            toolTip = string.Join(
+                Environment.NewLine,
+                $"Proyecto: {ProjectName}",
+                $"Rol: {role}",
+                $"Archivo del proyecto: {_projectService.ProjectFilePath ?? "(sin ruta)"}",
+                $"Fuente activa: {SourceFilePath}",
+                FormatDirtyToolTip(dirtyCount));
+        }
+
+        Messenger.Send(new ProjectPresentationChangedMessage(
+            HasProject: true,
+            IsWorkspace: isWorkspace,
+            DisplayTitle: displayTitle,
+            ToolTip: toolTip,
+            HasPendingChanges: hasPendingChanges,
+            DirtyDocumentCount: dirtyCount));
     }
+
+    private static string FormatDirtyToolTip(int dirtyCount) => dirtyCount switch
+    {
+        0 => "Sin cambios pendientes",
+        1 => "1 documento con cambios sin guardar",
+        _ => $"{dirtyCount} documentos con cambios sin guardar"
+    };
 }

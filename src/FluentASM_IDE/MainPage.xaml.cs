@@ -136,6 +136,13 @@ public sealed partial class MainPage : Page
 
     private void OnOpenProjectRequested() => OpenFolderPickerAsync();
 
+    /// <summary>
+    /// El estado vacío del dock reutiliza el mismo flujo que <c>Ctrl+O</c> y
+    /// <c>/open</c>: no existe un modo de documento suelto.
+    /// </summary>
+    private void OnStatusDockOpenProjectRequested(object sender, EventArgs e)
+        => OpenFolderPickerAsync();
+
     private void OnSaveRequested() => SaveCurrentFile();
 
     private async void OpenProjectOrFolder(string path)

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using FluentASM.Lsp.Diagnostics;
+using FluentASM_IDE.Models;
 using FluentASM_IDE.Services;
 using FluentASM_IDE.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,6 +26,12 @@ public sealed partial class MainWindow : Window
     private const string AssetsFolderName = "Assets";
 
     private readonly WindowGeometryService _geometryService;
+
+    /// <summary>Evita que el cierre confirmado vuelva a abrir el diálogo.</summary>
+    private bool _allowClose;
+
+    /// <summary>Evita reentrar en el diálogo mientras ya está abierto.</summary>
+    private bool _closePromptOpen;
 
     public string WindowTitle => MainPageViewModel.WindowTitle;
 
@@ -57,7 +64,61 @@ public sealed partial class MainWindow : Window
         _geometryService.ApplyStartupPlacement();
         Closed += (_, _) => _geometryService.Dispose();
 
+        AppWindow.Closing += OnAppWindowClosing;
+
         RootFrame.Navigate(typeof(MainPage));
+    }
+
+    /// <summary>
+    /// Intercepta el cierre para no perder documentos inactivos sucios del
+    /// workspace. El diálogo ofrece Guardar todo, No guardar y Cancelar; si el
+    /// guardado falla, la ventana permanece abierta.
+    /// </summary>
+    private async void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (_allowClose)
+        {
+            return;
+        }
+
+        MainPage? page = RootFrame.Content as MainPage;
+        int unsavedCount = page?.ViewModel.UnsavedDocumentCount ?? 0;
+        if (unsavedCount == 0)
+        {
+            return;
+        }
+
+        // El cierre se decide después del diálogo: se cancela este intento y,
+        // si procede, se solicita uno nuevo con _allowClose ya activo.
+        args.Cancel = true;
+        if (_closePromptOpen)
+        {
+            return;
+        }
+
+        _closePromptOpen = true;
+        try
+        {
+            IDialogService dialogs = App.Services.GetRequiredService<IDialogService>();
+            SaveChangesChoice choice = await dialogs.ShowSaveChangesAsync(unsavedCount);
+            if (choice == SaveChangesChoice.Cancel)
+            {
+                return;
+            }
+
+            if (choice == SaveChangesChoice.SaveAll
+                && page?.ViewModel.SaveAllForClose() != true)
+            {
+                return;
+            }
+
+            _allowClose = true;
+            Close();
+        }
+        finally
+        {
+            _closePromptOpen = false;
+        }
     }
 
     /// <summary>

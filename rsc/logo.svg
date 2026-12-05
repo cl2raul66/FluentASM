@@ -1,0 +1,230 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" id="svg_logo_f" xmlns="http://www.w3.org/2000/svg">
+  <defs id="defs1">
+
+    <filter id="grainTexture" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch" result="noise" />
+      <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.45 0" in="noise" result="coloredNoise" />
+      <feComposite operator="in" in="coloredNoise" in2="SourceGraphic" result="textured" />
+      <feBlend mode="multiply" in="textured" in2="SourceGraphic" />
+    </filter>
+
+
+    <linearGradient id="fGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="50%" stop-color="#d8e2ec" />
+      <stop offset="100%" stop-color="#8fa3b8" />
+    </linearGradient>
+
+    <linearGradient id="fShadow" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#9fb3c8" />
+      <stop offset="100%" stop-color="#486581" />
+    </linearGradient>
+  </defs>
+
+
+  <rect id="fondo_negro" width="1024" height="1024" fill="#000000" />
+
+
+  <g id="capa_base">
+
+    <path id="contorno_exterior" fill="#2d234a" stroke="#62548a" stroke-width="18" stroke-linejoin="round" d="M 285,68
+          C 145,68 75,165 75,305
+          C 75,410 105,460 185,465
+          C 255,470 280,490 280,520
+          C 280,550 250,570 185,575
+          C 100,582 65,645 65,755
+          C 65,885 145,955 275,955
+          C 385,955 430,920 440,845
+          C 448,785 470,760 505,760
+          C 540,760 562,785 570,845
+          C 580,920 625,955 735,955
+          C 865,955 945,885 945,755
+          C 945,645 910,582 825,575
+          C 760,570 730,550 730,520
+          C 730,490 755,470 825,465
+          C 905,460 935,410 935,305
+          C 935,165 865,68 725,68
+          C 615,68 575,105 568,175
+          C 562,235 540,260 505,260
+          C 470,260 448,235 442,175
+          C 435,105 395,68 285,68 Z" />
+
+
+    <path id="contorno_interior" fill="none" stroke="#62548a" stroke-width="8" stroke-linejoin="round" d="M 285,96
+          C 168,96 104,178 104,305
+          C 104,392 128,432 195,437
+          C 278,443 308,472 308,520
+          C 308,568 275,597 195,603
+          C 122,609 94,658 94,755
+          C 94,864 162,926 275,926
+          C 365,926 402,898 411,832
+          C 420,760 455,732 505,732
+          C 555,732 590,760 599,832
+          C 608,898 645,926 735,926
+          C 848,926 916,864 916,755
+          C 916,658 888,609 815,603
+          C 735,597 702,568 702,520
+          C 702,472 732,443 815,437
+          C 882,432 906,392 906,305
+          C 906,178 842,96 725,96
+          C 635,96 602,126 596,188
+          C 588,260 555,288 505,288
+          C 455,288 422,260 414,188
+          C 408,126 375,96 285,96 Z" />
+  </g>
+
+
+  <g id="capa_circuitos" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+
+
+    <g id="circuito_sup_izq">
+
+      <path stroke="#7d97ad" d="M 388,268 L 368,248 L 368,185" />
+      <rect x="357" y="163" width="22" height="22" stroke="#7d97ad" fill="#2d234a" />
+
+      <path stroke="#7d97ad" d="M 358,268 L 310,220 L 310,165" />
+      <rect x="299" y="143" width="22" height="22" stroke="#7d97ad" fill="#2d234a" />
+
+
+      <path stroke="#d99b66" d="M 332,268 L 245,181 L 245,155" />
+      <circle cx="245" cy="143" r="12" stroke="#d99b66" fill="#2d234a" />
+
+
+      <path stroke="#cbd5e1" d="M 278,278 L 202,202" />
+      <circle cx="195" cy="195" r="11" fill="#cbd5e1" stroke="none" />
+
+
+      <path stroke="#7d97ad" d="M 268,315 L 210,257 L 172,257" />
+      <circle cx="160" cy="257" r="11" stroke="#7d97ad" fill="#2d234a" />
+
+      <path stroke="#7d97ad" d="M 268,348 L 222,302 L 172,302" />
+      <circle cx="160" cy="302" r="11" stroke="#7d97ad" fill="#2d234a" />
+      <rect x="196" y="294" width="16" height="16" fill="#7d97ad" stroke="none" />
+
+      <path stroke="#7d97ad" d="M 268,382 L 235,349 L 210,349" />
+      <rect x="188" y="338" width="22" height="22" stroke="#7d97ad" fill="#2d234a" />
+    </g>
+
+
+    <g id="circuito_sup_der">
+      <path stroke="#7d97ad" d="M 612,268 L 642,238 L 642,205" />
+      <rect x="633" y="185" width="18" height="18" fill="#7d97ad" stroke="none" />
+
+      <path stroke="#7d97ad" d="M 642,268 L 680,230 L 680,195 L 702,173" />
+      <circle cx="710" cy="165" r="11" fill="#7d97ad" stroke="none" />
+
+      <path stroke="#7d97ad" d="M 672,268 L 712,228 L 745,228 L 765,208 L 765,172" />
+      <circle cx="765" cy="160" r="11" stroke="#7d97ad" fill="#2d234a" />
+      <circle cx="715" cy="212" r="9" fill="#7d97ad" stroke="none" />
+
+      <path stroke="#7d97ad" d="M 702,268 L 795,175 L 795,112" />
+
+
+      <path stroke="#e2e8f0" d="M 732,278 L 835,175" />
+      <circle cx="844" cy="166" r="12" stroke="#e2e8f0" fill="#2d234a" />
+
+
+      <path stroke="#d99b66" d="M 742,315 L 838,219 L 860,219" />
+      <circle cx="872" cy="219" r="11" stroke="#d99b66" fill="#2d234a" />
+
+
+      <path stroke="#7d97ad" d="M 742,348 L 805,285 L 805,262 L 835,262" />
+      <circle cx="845" cy="262" r="9" fill="#7d97ad" stroke="none" />
+
+      <path stroke="#7d97ad" d="M 742,380 L 785,337 L 822,337 L 838,321" />
+      <circle cx="845" cy="314" r="9" fill="#7d97ad" stroke="none" />
+
+      <path stroke="#7d97ad" d="M 742,408 L 772,378 L 798,378" />
+      <rect x="798" y="367" width="22" height="22" stroke="#7d97ad" fill="#2d234a" />
+    </g>
+
+
+    <g id="circuito_inf_izq">
+      <path stroke="#7d97ad" d="M 268,622 L 235,655 L 210,655" />
+      <rect x="188" y="644" width="22" height="22" stroke="#7d97ad" fill="#2d234a" />
+
+      <path stroke="#7d97ad" d="M 268,655 L 210,713 L 172,713" />
+      <circle cx="160" cy="713" r="11" stroke="#7d97ad" fill="#2d234a" />
+
+
+      <path stroke="#d99b66" d="M 268,690 L 175,783 L 152,783" />
+      <circle cx="140" cy="783" r="11" stroke="#d99b66" fill="#2d234a" />
+
+
+      <path stroke="#e2e8f0" d="M 278,735 L 175,838" />
+      <circle cx="166" cy="847" r="11" stroke="#e2e8f0" fill="#2d234a" />
+
+
+      <path stroke="#7d97ad" d="M 315,745 L 250,810 L 250,845" />
+      <circle cx="250" cy="857" r="10" stroke="#7d97ad" fill="#2d234a" />
+
+      <path stroke="#7d97ad" d="M 348,745 L 295,798 L 295,825" />
+      <circle cx="295" cy="836" r="11" fill="#7d97ad" stroke="none" />
+
+      <path stroke="#7d97ad" d="M 380,745 L 348,777 L 348,805" />
+      <rect x="339" y="805" width="18" height="18" fill="#7d97ad" stroke="none" />
+    </g>
+
+
+    <g id="circuito_inf_der">
+      <path stroke="#7d97ad" d="M 742,622 L 775,655 L 800,655" />
+      <rect x="800" y="644" width="22" height="22" stroke="#7d97ad" fill="#2d234a" />
+
+      <path stroke="#7d97ad" d="M 742,655 L 800,713 L 838,713" />
+      <circle cx="850" cy="713" r="11" stroke="#7d97ad" fill="#2d234a" />
+
+      <path stroke="#7d97ad" d="M 742,690 L 795,743 L 838,743" />
+      <circle cx="850" cy="743" r="11" fill="#7d97ad" stroke="none" />
+
+
+      <path stroke="#e2e8f0" d="M 732,735 L 835,838" />
+      <circle cx="844" cy="847" r="12" stroke="#e2e8f0" fill="#2d234a" />
+
+
+      <path stroke="#d99b66" d="M 695,745 L 760,810 L 760,835" />
+      <circle cx="760" cy="847" r="11" stroke="#d99b66" fill="#2d234a" />
+
+
+      <path stroke="#7d97ad" d="M 662,745 L 695,778 L 695,825" />
+      <rect x="684" y="825" width="22" height="22" stroke="#7d97ad" fill="#2d234a" />
+
+      <path stroke="#7d97ad" d="M 630,745 L 650,765 L 650,805" />
+      <rect x="639" y="805" width="22" height="22" stroke="#7d97ad" fill="#2d234a" />
+    </g>
+  </g>
+
+
+  <g id="capa_chip_central">
+
+    <rect x="268" y="268" width="474" height="474" rx="22" fill="#211938" stroke="#62548a" stroke-width="8" />
+
+    <rect x="314" y="314" width="382" height="382" rx="4" fill="#211938" stroke="#62548a" stroke-width="9" />
+  </g>
+
+
+  <g id="capa_letra_f" filter="url(#grainTexture)">
+
+    <path id="f_pliegue_vertical" fill="url(#fShadow)" d="M 382,455
+          C 382,415 405,382 440,372
+          C 425,405 425,440 452,445
+          L 452,585
+          C 452,625 420,652 382,652
+          Z" />
+
+
+    <path id="f_cuerpo_principal" fill="url(#fGrad)" d="M 465,368
+          L 622,368
+          C 622,412 588,445 544,445
+          L 452,445
+          C 412,445 382,418 382,382
+          C 382,372 415,368 465,368 Z" />
+
+
+    <path id="f_barra_media" fill="url(#fGrad)" d="M 435,488
+          L 585,488
+          C 585,526 556,554 518,554
+          L 435,554
+          C 410,554 395,538 395,521
+          C 395,502 410,488 435,488 Z" />
+  </g>
+</svg>
