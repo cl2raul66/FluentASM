@@ -1,27 +1,35 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using FluentASM_IDE.Messages;
 using FluentASM_IDE.Models;
+using FluentASM_IDE.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
-using System.Collections.ObjectModel;
 
 namespace FluentASM_IDE.ViewModels;
 
 /// <summary>
 /// Estado de presentación del dock de estado inferior. Recibe las variaciones
-/// del documento por mensajería y expone los comandos de navegación a
-/// diagnósticos.
+/// del proyecto y del documento por mensajería y expone los comandos de
+/// navegación a diagnósticos.
+/// <para>
+/// El dock distingue tres estados de contenido —vacío, proyecto simple y
+/// workspace— y dos vistas persistidas —Normal y Compacta—. La unidad de
+/// trabajo es el proyecto, no el archivo: el título nunca muestra un
+/// <c>.fasm</c> ficticio.
+/// </para>
 /// </summary>
 public partial class StatusDockViewModel : UiThreadRecipient,
     IRecipient<CursorPositionChangedMessage>,
     IRecipient<DiagnosticsSummaryChangedMessage>,
-    IRecipient<DocumentTitleChangedMessage>,
+    IRecipient<ProjectPresentationChangedMessage>,
     IRecipient<DocumentDirtyChangedMessage>,
     IRecipient<BuildStateChangedMessage>,
     IRecipient<ExecutionStateChangedMessage>,
+    IRecipient<PublicationArtifactsChangedMessage>,
     IRecipient<StatusTextChangedMessage>,
     IRecipient<ThemeChangedMessage>,
     IRecipient<WorkspaceProjectsChangedMessage>
@@ -36,18 +44,63 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     private static readonly SolidColorBrush MutedBrushLight = new(Color.FromArgb(255, 74, 79, 87));
     private static readonly SolidColorBrush AccentBrush = new(Color.FromArgb(255, 0, 103, 192));
 
+    private readonly ISettingsService _settingsService;
+
     private bool _isDarkTheme = true;
+    private string? _buildOutputPath;
+    private long? _buildOutputSize;
+    private string? _imagePath;
 
     [ObservableProperty]
     public partial string StatusText { get; set; } = "Listo";
 
+    /// <summary>
+    /// Título visible del proyecto o workspace: <c>fSample</c> o
+    /// <c>myCalculator › core</c>. Nunca incluye extensión ni indicador de
+    /// cambios; la suciedad se comunica con el icono y el ToolTip.
+    /// </summary>
     [ObservableProperty]
-    public partial string DocumentTitle { get; set; } = string.Empty;
+    public partial string ProjectDisplayTitle { get; set; } = string.Empty;
 
-    /// <summary>Indica si hay un documento real para el selector del dock.</summary>
+    /// <summary>ToolTip completo del proyecto o workspace activo.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ProjectSelectorVisibility))]
-    public partial bool HasOpenDocument { get; set; }
+    public partial string ProjectToolTip { get; set; } = string.Empty;
+
+    /// <summary>Indica si hay un proyecto o workspace abierto.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SimpleProjectIdentityVisibility))]
+    [NotifyPropertyChangedFor(nameof(WorkspaceProjectSelectorVisibility))]
+    [NotifyPropertyChangedFor(nameof(EmptyStateVisibility))]
+    [NotifyPropertyChangedFor(nameof(ProjectContentVisibility))]
+    [NotifyPropertyChangedFor(nameof(DiagnosticErrorVisibility))]
+    [NotifyPropertyChangedFor(nameof(DiagnosticWarningVisibility))]
+    [NotifyPropertyChangedFor(nameof(EditionToolTip))]
+    [NotifyPropertyChangedFor(nameof(CompilationToolTip))]
+    [NotifyPropertyChangedFor(nameof(ExecutionToolTip))]
+    public partial bool HasProject { get; set; }
+
+    /// <summary>Indica si algún documento de la publicación tiene cambios pendientes.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProjectSelectorIcon))]
+    public partial bool HasPendingChanges { get; set; }
+
+    /// <summary>Número real de documentos con cambios pendientes.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EditionToolTip))]
+    public partial int DirtyDocumentCount { get; set; }
+
+    /// <summary>Vista Normal o Compacta del dock.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowLabels))]
+    [NotifyPropertyChangedFor(nameof(LabelsVisibility))]
+    [NotifyPropertyChangedFor(nameof(EditionTextVisibility))]
+    [NotifyPropertyChangedFor(nameof(CompilationTextVisibility))]
+    [NotifyPropertyChangedFor(nameof(ExecuteTextVisibility))]
+    [NotifyPropertyChangedFor(nameof(FormatTextVisibility))]
+    [NotifyPropertyChangedFor(nameof(EditionMinWidth))]
+    [NotifyPropertyChangedFor(nameof(CompilationMinWidth))]
+    [NotifyPropertyChangedFor(nameof(ExecuteMinWidth))]
+    public partial StatusDockViewMode ViewMode { get; set; } = StatusDockViewMode.Normal;
 
     [ObservableProperty]
     public partial string Encoding { get; set; } = "UTF-8";
@@ -56,7 +109,7 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     public partial string LineEnding { get; set; } = "LF";
 
     [ObservableProperty]
-    public partial string Architecture { get; set; } = "x64 Fluent";
+    public partial string BinaryFile { get; set; } = "x64";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DiagnosticErrorSummary))]
@@ -72,7 +125,7 @@ public partial class StatusDockViewModel : UiThreadRecipient,
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CursorPositionFormatted))]
-    public partial int CurrentLine { get; set; } = 13;
+    public partial int CurrentLine { get; set; } = 1;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CursorPositionFormatted))]
@@ -82,22 +135,27 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     [NotifyPropertyChangedFor(nameof(EditionIcon))]
     [NotifyPropertyChangedFor(nameof(EditionText))]
     [NotifyPropertyChangedFor(nameof(EditionBrush))]
+    [NotifyPropertyChangedFor(nameof(EditionToolTip))]
     public partial EditionState Edition { get; set; } = EditionState.Clean;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CompilationIcon))]
     [NotifyPropertyChangedFor(nameof(CompilationText))]
     [NotifyPropertyChangedFor(nameof(CompilationBrush))]
+    [NotifyPropertyChangedFor(nameof(CompilationToolTip))]
     public partial BuildState Compilation { get; set; } = BuildState.NotCompiled;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ExecuteIcon))]
     [NotifyPropertyChangedFor(nameof(ExecuteText))]
     [NotifyPropertyChangedFor(nameof(ExecuteBrush))]
+    [NotifyPropertyChangedFor(nameof(ExecutionToolTip))]
     public partial ExecutionState Execution { get; set; } = ExecutionState.NotRun;
 
     /// <summary>Indica si el selector del dock representa un workspace.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SimpleProjectIdentityVisibility))]
+    [NotifyPropertyChangedFor(nameof(WorkspaceProjectSelectorVisibility))]
     public partial bool IsWorkspace { get; set; }
 
     /// <summary>Proyectos del workspace en orden de publicación.</summary>
@@ -107,11 +165,28 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     public ObservableCollection<WorkspaceSourceItem> WorkspaceSources { get; } = [];
 
     /// <summary>Icono del selector de proyecto del dock.</summary>
-    public FluentIconKind ProjectSelectorIcon => FluentIconKind.FolderOpen;
+    public FluentIconKind ProjectSelectorIcon => HasPendingChanges
+        ? FluentIconKind.Asterisk
+        : FluentIconKind.FolderDocument;
 
-    /// <summary>El selector solo ocupa espacio cuando hay un documento abierto.</summary>
-    public Visibility ProjectSelectorVisibility =>
-        HasOpenDocument ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>Icono del estado vacío: abrir un proyecto.</summary>
+    public FluentIconKind OpenProjectIcon => FluentIconKind.FolderOpen;
+
+    /// <summary>Proyecto simple: identidad estática, sin selector de proyectos.</summary>
+    public Visibility SimpleProjectIdentityVisibility =>
+        HasProject && !IsWorkspace ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Workspace: el selector permite recorrer proyectos y fuentes.</summary>
+    public Visibility WorkspaceProjectSelectorVisibility =>
+        HasProject && IsWorkspace ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>El estado vacío solo ofrece abrir un proyecto.</summary>
+    public Visibility EmptyStateVisibility =>
+        HasProject ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>Las zonas de estado y sesión solo existen con un proyecto.</summary>
+    public Visibility ProjectContentVisibility =>
+        HasProject ? Visibility.Visible : Visibility.Collapsed;
 
     public string CursorPositionFormatted => $"Ln {CurrentLine}, Col {CurrentCol}";
 
@@ -129,17 +204,41 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     /// <summary>Indica que hay advertencias que consultar.</summary>
     public bool HasWarnings => DiagnosticWarningCount > 0;
 
-    /// <summary>
-    /// Visibilidad del contador de errores: una lista vacía no ocupa sitio en
-    /// el dock.
-    /// </summary>
-    public Visibility DiagnosticErrorVisibility => HasErrors ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>Vista Normal: las etiquetas textuales están visibles.</summary>
+    public bool ShowLabels => ViewMode == StatusDockViewMode.Normal;
 
     /// <summary>
-    /// Visibilidad del contador de advertencias: una lista vacía no ocupa
-    /// sitio en el dock.
+    /// Visibilidad del contador de errores: una lista vacía o un dock sin
+    /// proyecto no ocupan sitio.
     /// </summary>
-    public Visibility DiagnosticWarningVisibility => HasWarnings ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility DiagnosticErrorVisibility =>
+        HasProject && HasErrors ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>
+    /// Visibilidad del contador de advertencias: una lista vacía o un dock sin
+    /// proyecto no ocupan sitio.
+    /// </summary>
+    public Visibility DiagnosticWarningVisibility =>
+        HasProject && HasWarnings ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Visibilidad de cualquier etiqueta textual del dock.</summary>
+    public Visibility LabelsVisibility => TextVisibility;
+
+    public Visibility EditionTextVisibility => TextVisibility;
+    public Visibility CompilationTextVisibility => TextVisibility;
+    public Visibility ExecuteTextVisibility => TextVisibility;
+    public Visibility FormatTextVisibility => TextVisibility;
+
+    private Visibility TextVisibility => ShowLabels ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Ancho mínimo estable de Edition en vista Normal.</summary>
+    public double EditionMinWidth => ShowLabels ? 92d : 0d;
+
+    /// <summary>Ancho mínimo estable de Compilation en vista Normal.</summary>
+    public double CompilationMinWidth => ShowLabels ? 112d : 0d;
+
+    /// <summary>Ancho mínimo estable de Execute en vista Normal.</summary>
+    public double ExecuteMinWidth => ShowLabels ? 112d : 0d;
 
     /// <summary>Icono del estado de edición.</summary>
     public FluentIconKind EditionIcon => Edition == EditionState.Dirty
@@ -217,6 +316,92 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     /// <summary>Icono de la acción de formatear.</summary>
     public FluentIconKind FormatIcon => FluentIconKind.TextFormat;
 
+    /// <summary>ToolTip del estado de edición con el número real de documentos sucios.</summary>
+    public string EditionToolTip
+    {
+        get
+        {
+            if (!HasProject)
+            {
+                return string.Empty;
+            }
+
+            string state = Edition == EditionState.Dirty ? "Modificado" : "Sin cambios";
+            if (DirtyDocumentCount > 0)
+            {
+                string documents = DirtyDocumentCount == 1
+                    ? "1 documento sin guardar"
+                    : $"{DirtyDocumentCount} documentos sin guardar";
+                return $"Edición: {state} · {documents}";
+            }
+
+            return $"Edición: {state}";
+        }
+    }
+
+    /// <summary>ToolTip de la compilación con la ruta y el tamaño reales del último artefacto.</summary>
+    public string CompilationToolTip
+    {
+        get
+        {
+            string state = Compilation switch
+            {
+                BuildState.Running => "En proceso",
+                BuildState.Succeeded => "Exitosa",
+                BuildState.Failed => "Fallida",
+                _ => "Sin compilar"
+            };
+
+            string artifact = string.Empty;
+            if (!string.IsNullOrWhiteSpace(_buildOutputPath))
+            {
+                artifact = $" · {_buildOutputPath}";
+                if (_buildOutputSize is { } size)
+                {
+                    artifact += $" ({FormatSize(size)})";
+                }
+            }
+
+            return $"Compilación: {state}{artifact} · Ctrl+B";
+        }
+    }
+
+    /// <summary>ToolTip de la ejecución con la ruta real de la última imagen.</summary>
+    public string ExecutionToolTip
+    {
+        get
+        {
+            string state = Execution switch
+            {
+                ExecutionState.Running => "En proceso",
+                ExecutionState.Launched => "Iniciada",
+                ExecutionState.Failed => "Fallida",
+                _ => "Sin ejecutar"
+            };
+
+            string image = string.IsNullOrWhiteSpace(_imagePath)
+                ? string.Empty
+                : $" · {_imagePath}";
+            return $"Ejecución: {state}{image} · F5";
+        }
+    }
+
+    /// <summary>ToolTip de la acción de formatear.</summary>
+    public string FormatToolTip =>
+        "Formatear documento o selección · Ctrl+K, Ctrl+D / Shift+Alt+F";
+
+    /// <summary>ToolTip del badge de arquitectura.</summary>
+    public string ArchitectureToolTip => "Arquitectura de destino: x64";
+
+    /// <summary>ToolTip de la posición del cursor.</summary>
+    public string CursorToolTip => "Posición del cursor en el documento activo";
+
+    /// <summary>ToolTip de la codificación.</summary>
+    public string EncodingToolTip => "Codificación del documento activo";
+
+    /// <summary>ToolTip del fin de línea.</summary>
+    public string LineEndingToolTip => "Fin de línea del documento activo";
+
     public SolidColorBrush DiagnosticErrorBrush => _isDarkTheme ? ErrorCountBrushDark : ErrorCountBrushLight;
 
     public SolidColorBrush DiagnosticWarningBrush => _isDarkTheme ? WarningCountBrushDark : WarningCountBrushLight;
@@ -225,10 +410,30 @@ public partial class StatusDockViewModel : UiThreadRecipient,
 
     private SolidColorBrush MutedBrush => _isDarkTheme ? MutedBrushDark : MutedBrushLight;
 
-    public StatusDockViewModel(IMessenger messenger)
+    public StatusDockViewModel(IMessenger messenger, ISettingsService settingsService)
         : base(messenger)
     {
+        ArgumentNullException.ThrowIfNull(settingsService);
+        _settingsService = settingsService;
+
+        // La vista guardada se aplica antes de componer la vista enlazada.
+        ViewMode = settingsService.StatusDockViewMode;
         IsActive = true;
+    }
+
+    /// <summary>Alterna entre la vista Normal y la vista Compacta.</summary>
+    public void ToggleViewMode() => ViewMode = ViewMode == StatusDockViewMode.Normal
+        ? StatusDockViewMode.Compact
+        : StatusDockViewMode.Normal;
+
+    /// <summary>Publica la vista vigente para que la paleta actualice su comando.</summary>
+    public void PublishViewMode() =>
+        Messenger.Send(new StatusDockViewModeChangedMessage(ViewMode));
+
+    partial void OnViewModeChanged(StatusDockViewMode value)
+    {
+        _settingsService.SaveStatusDockViewMode(value);
+        Messenger.Send(new StatusDockViewModeChangedMessage(value));
     }
 
     /// <summary>
@@ -265,20 +470,34 @@ public partial class StatusDockViewModel : UiThreadRecipient,
         });
     }
 
-    void IRecipient<DocumentTitleChangedMessage>.Receive(DocumentTitleChangedMessage message)
+    void IRecipient<ProjectPresentationChangedMessage>.Receive(ProjectPresentationChangedMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
         RunOnUiThread(() =>
         {
-            DocumentTitle = message.Title;
-            HasOpenDocument = message.HasDocument;
+            HasProject = message.HasProject;
+            IsWorkspace = message.IsWorkspace;
+            ProjectDisplayTitle = message.DisplayTitle;
+            ProjectToolTip = message.ToolTip;
+            HasPendingChanges = message.HasPendingChanges;
+            DirtyDocumentCount = message.DirtyDocumentCount;
+            Edition = message.HasPendingChanges ? EditionState.Dirty : EditionState.Clean;
         });
     }
 
     void IRecipient<DocumentDirtyChangedMessage>.Receive(DocumentDirtyChangedMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        RunOnUiThread(() => Edition = message.IsDirty ? EditionState.Dirty : EditionState.Clean);
+        RunOnUiThread(() =>
+        {
+            // El estado limpio lo decide la presentación del proyecto: en un
+            // workspace puede quedar sucio un documento inactivo aunque el
+            // editor activo acabe de guardarse.
+            if (message.IsDirty)
+            {
+                Edition = EditionState.Dirty;
+            }
+        });
     }
 
     void IRecipient<BuildStateChangedMessage>.Receive(BuildStateChangedMessage message)
@@ -291,6 +510,19 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     {
         ArgumentNullException.ThrowIfNull(message);
         RunOnUiThread(() => Execution = message.State);
+    }
+
+    void IRecipient<PublicationArtifactsChangedMessage>.Receive(PublicationArtifactsChangedMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RunOnUiThread(() =>
+        {
+            _buildOutputPath = message.OutputPath;
+            _buildOutputSize = message.OutputSize;
+            _imagePath = message.ImagePath;
+            OnPropertyChanged(nameof(CompilationToolTip));
+            OnPropertyChanged(nameof(ExecutionToolTip));
+        });
     }
 
     void IRecipient<StatusTextChangedMessage>.Receive(StatusTextChangedMessage message)
@@ -342,4 +574,11 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     /// <param name="fullPath">Ruta absoluta de la fuente.</param>
     public void RequestDocumentActivation(string fullPath) =>
         Messenger.Send(new ActivateWorkspaceDocumentMessage(fullPath));
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024d:0.#} KB",
+        _ => $"{bytes / (1024d * 1024d):0.#} MB"
+    };
 }

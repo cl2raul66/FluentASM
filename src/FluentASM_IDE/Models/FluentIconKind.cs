@@ -21,11 +21,23 @@ public enum FluentIconKind
     /// <summary>Formato de texto.</summary>
     TextFormat,
 
+    /// <summary>Densidad de texto: activar la vista compacta.</summary>
+    TextDensity,
+
+    /// <summary>Descripción de texto: activar la vista normal.</summary>
+    TextDescription,
+
     /// <summary>Código fuente.</summary>
     Code,
 
     /// <summary>Carpeta abierta: acción «abrir».</summary>
     FolderOpen,
+
+    /// <summary>Carpeta con documento: proyecto o workspace limpio.</summary>
+    FolderDocument,
+
+    /// <summary>Asterisco: proyecto, workspace o entrada con cambios pendientes.</summary>
+    Asterisk,
 
     /// <summary>Guardar.</summary>
     Save,

@@ -54,9 +54,23 @@ public static class DocumentText
 
     /// <summary>
     /// Convierte texto normalizado al formato nativo de <c>RichEditBox</c>, que
-    /// separa párrafos con <c>\r</c>.
+    /// separa párrafos con <c>\r</c> y añade un párrafo vacío al final.
     /// </summary>
-    public static string ToEditorText(string? text) => Normalize(text).Replace('\n', '\r');
+    /// <remarks>
+    /// No se vuelve a llamar a <see cref="Normalize"/>: el texto de entrada ya
+    /// está normalizado y una segunda normalización eliminaría un salto final
+    /// real del documento, marcándolo como modificado nada más abrirlo. Si el
+    /// texto termina en un salto, se añade el párrafo final del control para
+    /// que ese salto sobreviva a la siguiente lectura normalizada.
+    /// </remarks>
+    public static string ToEditorText(string? text)
+    {
+        string normalized = (text ?? string.Empty)
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n');
+        string editorText = normalized.Replace('\n', '\r');
+        return normalized.EndsWith('\n') ? editorText + "\r" : editorText;
+    }
 
     /// <summary>Cuenta las líneas visibles de un texto ya normalizado.</summary>
     public static int CountLines(string? normalizedText)
