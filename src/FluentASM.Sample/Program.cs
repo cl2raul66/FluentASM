@@ -2,21 +2,26 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using FluentASM.Build;
 using FluentASM.Core.Diagnostics;
 using FluentASM.Core.Encoding;
 using FluentASM.Core.Execution;
+using FluentASM.Core.Projects;
 using FluentASM.Core.Semantics;
 using FluentASM.Core.Syntax;
+using FluentASM.Projects;
 
 namespace FluentASM.Sample;
 
 /// <summary>
 /// Banco de pruebas manual de FluentASM. Ejecuta el lexer, el parser de M1, el
-/// análisis semántico de M2, el emisor de imagen plana de M3 y la ejecución de
-/// M4 (en memoria y arranque real en QEMU) sobre los tres ejemplos completos de
-/// <c>FLUENT_SYNTAX_X64.md</c> §7, sobre un ejemplo con error sintáctico
-/// intencional, sobre cuatro casos negativos de M2, sobre dos casos de layout de
-/// M3 y, opcionalmente, sobre un archivo indicado por ruta.
+/// análisis semántico de M2, el emisor de imagen plana de M3 (entrada en el
+/// offset 0, secciones contiguas y mapa exacto), la ejecución de M4 (en memoria
+/// y arranque real en QEMU) y la publicación de workspace de F2D sobre los tres
+/// ejemplos completos de <c>FLUENT_SYNTAX_X64.md</c> §7,
+/// sobre un ejemplo con error sintáctico intencional, sobre cuatro casos
+/// negativos de M2, sobre dos casos de layout de M3 y, opcionalmente, sobre un
+/// archivo indicado por ruta.
 /// </summary>
 internal static class Program
 {
@@ -48,12 +53,13 @@ internal static class Program
     [
         ("ejecución 7.1", "miCalculadoraCli.fasm", 30),
         ("ejecución 7.2", "bucleDemo.fasm", 10),
-        ("ejecución con salto inicial", "entradaTardia.fasm", 0),
+        ("ejecución con entrada reordenada", "entradaTardia.fasm", 0),
     ];
 
     /// <summary>
     /// Imágenes esperadas byte a byte de los ejemplos de §7 y del caso de
-    /// entrada tardía; fijan la forma más corta determinista de §6.
+    /// entrada tardía; fijan la forma más corta determinista de §6, con la
+    /// rutina de entrada en el offset 0 y sin relleno entre secciones.
     /// </summary>
     private static readonly (string Title, string File, int EntryOffset, string Hex)[] ImageSamples =
     [
@@ -61,15 +67,14 @@ internal static class Program
             "imagen 7.1",
             "miCalculadoraCli.fasm",
             0x00,
-            "48 8B 0D 19 00 00 00 48 8B 15 1A 00 00 00 E8 01 00 00 00 C3 "
-            + "48 8B C1 48 01 D0 C3 90 90 90 90 90 "
+            "48 8B 0D 14 00 00 00 48 8B 15 15 00 00 00 E8 01 00 00 00 C3 "
+            + "48 8B C1 48 01 D0 C3 "
             + "0A 00 00 00 00 00 00 00 14 00 00 00 00 00 00 00"),
         (
             "imagen 7.2",
             "bucleDemo.fasm",
             0x00,
-            "31 C0 31 C9 48 01 C8 48 FF C1 48 3B 0D 0F 00 00 00 72 F1 C3 "
-            + "90 90 90 90 90 90 90 90 90 90 90 90 "
+            "31 C0 31 C9 48 01 C8 48 FF C1 48 3B 0D 03 00 00 00 72 F1 C3 "
             + "05 00 00 00 00 00 00 00"),
         (
             "imagen 7.3",
@@ -77,10 +82,10 @@ internal static class Program
             0x00,
             "FA 66 8B 15 08 00 00 00 8A 05 04 00 00 00 EE F4 F8 03 41"),
         (
-            "imagen con salto inicial",
+            "imagen con entrada reordenada",
             "entradaTardia.fasm",
-            0x08,
-            "E9 03 00 00 00 31 C0 C3 31 C0 C3"),
+            0x00,
+            "31 C0 C3 31 C0 C3"),
     ];
 
     /// <summary>Caso negativo de layout: <c>LOOP</c> no admite forma cercana.</summary>
@@ -146,6 +151,8 @@ internal static class Program
 
         var imageFailures = CheckImages(directory);
 
+        var workspaceFailures = CheckWorkspacePublication();
+
         WriteBanner("M4 (Ejecución real)");
         var executionFailures = CheckExecution(directory);
         var (bootFailures, qemuStatus) = CheckBootImage(directory);
@@ -156,6 +163,7 @@ internal static class Program
             && errorFailures == 0
             && negativeFailures == 0
             && imageFailures == 0
+            && workspaceFailures == 0
             && executionFailures == 0
             && bootFailures == 0)
         {
@@ -170,8 +178,9 @@ internal static class Program
                 $"RESUMEN: {ValidSamples.Length}/{ValidSamples.Length} ejemplos válidos con 0 diagnósticos; "
                 + "1/1 error sintáctico con posición exacta; "
                 + $"{NegativeSamples.Length}/{NegativeSamples.Length} casos negativos M2 con diagnóstico y posición exactos; "
-                + $"{ImageSamples.Length}/{ImageSamples.Length} imágenes byte a byte deterministas y "
-                + "1/1 desbordamiento de LOOP detectado; "
+                + $"{ImageSamples.Length}/{ImageSamples.Length} imágenes byte a byte deterministas "
+                + "(entrada en 0 y sin relleno) y 1/1 desbordamiento de LOOP detectado; "
+                + "1/1 workspace publicado con mapa coherente y sin artefactos en las partes; "
                 + $"{ExecutionSamples.Length}/{ExecutionSamples.Length} rutinas ejecutadas en memoria con el Gpr0 esperado; "
                 + "1/1 imagen bare metal rechazada; "
                 + $"1/1 imagen .img booteable determinista; {qemuSummary}.");
@@ -183,6 +192,7 @@ internal static class Program
             + $"{errorFailures} fallo(s) en el error sintáctico, "
             + $"{negativeFailures} fallo(s) en los casos negativos M2, "
             + $"{imageFailures} fallo(s) en la emisión de la imagen .x64, "
+            + $"{workspaceFailures} fallo(s) en la publicación del workspace, "
             + $"{executionFailures} fallo(s) en la ejecución en memoria y "
             + $"{bootFailures} fallo(s) en la imagen de arranque o en QEMU.");
         return 1;
@@ -524,6 +534,273 @@ internal static class Program
         Console.WriteLine(
             $"RESULTADO: OK — {overflow.Id} en línea 150, columna 25; el layout rechaza LOOP fuera de rel8.");
         return 0;
+    }
+
+    /// <summary>
+    /// Lee y publica el workspace multi-proyecto <c>src/myCalculator</c>, comprueba
+    /// que la imagen y su mapa son coherentes y que las partes no generan
+    /// artefactos (F2D, issue #54).
+    /// </summary>
+    private static int CheckWorkspacePublication()
+    {
+        WriteBanner("F2D (publicación de workspace y mapa de imagen)");
+
+        var path = ResolveWorkspaceFile();
+        if (path is null)
+        {
+            Console.WriteLine(
+                "RESULTADO: FALLO — no se encontró 'src/myCalculator/myCalculator.fworkspace'.");
+            return 1;
+        }
+
+        Console.WriteLine($"Workspace: {path}");
+        var read = WorkspaceReader.Read(path);
+        if (!read.Success || read.Workspace is not { } workspace)
+        {
+            WriteDiagnostics(read.Diagnostics);
+            Console.WriteLine("RESULTADO: FALLO — el workspace no se pudo leer.");
+            return 1;
+        }
+
+        Console.WriteLine(
+            $"  '{workspace.Name}': aplicación '{workspace.Application.Name}' y "
+            + $"{workspace.Parts.Count} parte(s) ({string.Join(", ", workspace.Parts.Select(part => part.Name))}).");
+        Console.WriteLine($"  Salida pública: {workspace.OutputPath}");
+
+        var before = EnumerateArtifacts(workspace.Parts);
+        var first = WorkspacePublisher.Publish(workspace, sourceTexts: null);
+        var second = WorkspacePublisher.Publish(workspace, sourceTexts: null);
+        var after = EnumerateArtifacts(workspace.Parts);
+
+        if (!first.Success || first.Image is not { } image)
+        {
+            WriteDiagnostics(first.Diagnostics);
+            Console.WriteLine("RESULTADO: FALLO — el workspace no generó imagen.");
+            return 1;
+        }
+
+        var deterministic = second.Success
+            && second.Image is { } repeated
+            && repeated.Image.SequenceEqual(image.Image);
+
+        string[] routines = ["main", "sumar", "restar"];
+        var symbols = image.Map.Symbols;
+        var missingRoutines = routines
+            .Where(name => !symbols.Any(symbol => symbol.Kind == ImageSymbolKind.Routine
+                && string.Equals(symbol.Name, name, StringComparison.Ordinal)))
+            .ToArray();
+        var entry = symbols.FirstOrDefault(symbol => symbol.Kind == ImageSymbolKind.Routine
+            && string.Equals(symbol.Name, image.Map.EntryPoint, StringComparison.Ordinal));
+        var entryMatches = entry is not null && entry.Offset == image.Map.EntryOffset;
+        var partsUntouched = before.Count == 0
+            && after.Count == 0
+            && before.SequenceEqual(after);
+        var outputAtWorkspaceRoot = string.Equals(
+            Path.GetDirectoryName(workspace.OutputPath),
+            workspace.WorkspaceDirectory,
+            StringComparison.OrdinalIgnoreCase);
+        var mapCoherent = TryValidateMap(image.Map, image.Image, out var mapError);
+        var format = image.Map.Format();
+        var formatMentionsRoutines = routines.All(
+            name => format.Contains(name, StringComparison.Ordinal));
+
+        Console.WriteLine(
+            $"  Imagen: {image.Image.Length} byte(s); mapa: {image.Map.Sections.Count} sección(es), "
+            + $"{symbols.Count} símbolo(s), {image.Map.Instructions.Count} instrucción(es).");
+        Console.WriteLine(
+            $"  Determinismo: {deterministic}; entrada '{image.Map.EntryPoint}' coherente: {entryMatches}; "
+            + $"mapa ↔ bytes: {mapCoherent}; rutinas en el mapa: "
+            + (missingRoutines.Length == 0
+                ? "main, sumar, restar"
+                : "faltan " + string.Join(", ", missingRoutines)) + ".");
+        Console.WriteLine(
+            $"  Salida en la raíz del workspace: {outputAtWorkspaceRoot}; "
+            + $"partes sin artefactos: {partsUntouched}.");
+
+        var invalidText = $"name = {workspace.Name}{Environment.NewLine}"
+            + "project = src/core/core.fproj" + Environment.NewLine;
+        var invalid = WorkspaceReader.Parse(invalidText, workspace.WorkspaceFilePath);
+        var invalidRejected = !invalid.Success
+            && invalid.Workspace is null
+            && invalid.Diagnostics.HasErrors;
+        Console.WriteLine(
+            $"  Workspace sin partes rechazado con diagnósticos: {invalidRejected}.");
+
+        if (!deterministic || !entryMatches || !mapCoherent || !partsUntouched
+            || !outputAtWorkspaceRoot || !formatMentionsRoutines || !invalidRejected)
+        {
+            if (!mapCoherent)
+            {
+                Console.WriteLine($"  Detalle del mapa: {mapError}");
+            }
+
+            Console.WriteLine("RESULTADO: FALLO — la publicación del workspace no cumple el contrato.");
+            return 1;
+        }
+
+        Console.WriteLine(
+            "RESULTADO: OK — el workspace produce una única imagen determinista, "
+            + "el mapa coincide con sus bytes y las partes no generan artefactos.");
+        return 0;
+    }
+
+    /// <summary>
+    /// Comprueba que el mapa describe exactamente la imagen: tamaño total,
+    /// secciones contiguas sin relleno oculto, entrada en el offset 0,
+    /// símbolos dentro de sus límites, instrucciones ordenadas y con los bytes
+    /// finales, y cada instrucción asociada a una rutina existente.
+    /// </summary>
+    private static bool TryValidateMap(ImageMap map, byte[] image, out string error)
+    {
+        if (map.Sections.Count == 0)
+        {
+            error = "el mapa no declara secciones";
+            return false;
+        }
+
+        if (map.ImageSize != image.Length)
+        {
+            error = $"el mapa declara {map.ImageSize} byte(s) y la imagen tiene {image.Length}";
+            return false;
+        }
+
+        if (map.EntryOffset != 0)
+        {
+            error = $"la entrada quedó en 0x{map.EntryOffset:X8} en lugar del offset 0";
+            return false;
+        }
+
+        var sections = new Dictionary<string, ImageSection>(StringComparer.Ordinal);
+        var cursor = 0;
+        foreach (var section in map.Sections.OrderBy(section => section.Offset))
+        {
+            if (section.Offset < 0
+                || section.Size < 0
+                || section.Offset != cursor
+                || (long)section.Offset + section.Size > image.Length)
+            {
+                error = $"la sección '{section.Name}' no es contigua o sale de la imagen";
+                return false;
+            }
+
+            sections[section.Name] = section;
+            cursor += section.Size;
+        }
+
+        if (cursor != image.Length)
+        {
+            error = $"las secciones suman {cursor} byte(s) y la imagen tiene {image.Length}";
+            return false;
+        }
+
+        foreach (var symbol in map.Symbols)
+        {
+            if (!sections.TryGetValue(symbol.Section, out var section))
+            {
+                error = $"el símbolo '{symbol.Name}' apunta a la sección desconocida '{symbol.Section}'";
+                return false;
+            }
+
+            if (symbol.Offset < section.Offset
+                || symbol.Size < 0
+                || (long)symbol.Offset + symbol.Size > (long)section.Offset + section.Size)
+            {
+                error = $"el símbolo '{symbol.Name}' sale de la sección '{section.Name}'";
+                return false;
+            }
+        }
+
+        var previousEnd = 0;
+        foreach (var instruction in map.Instructions)
+        {
+            if (instruction.Bytes.Length == 0
+                || instruction.Offset < previousEnd
+                || (long)instruction.Offset + instruction.Bytes.Length > image.Length)
+            {
+                error = $"la instrucción en 0x{instruction.Offset:X8} sale de la imagen o se solapa";
+                return false;
+            }
+
+            if (!image
+                .AsSpan(instruction.Offset, instruction.Bytes.Length)
+                .SequenceEqual(instruction.Bytes))
+            {
+                error = $"los bytes de la instrucción en 0x{instruction.Offset:X8} no coinciden";
+                return false;
+            }
+
+            if (!map.Symbols.Any(symbol => symbol.Kind == ImageSymbolKind.Routine
+                && string.Equals(symbol.Name, instruction.Routine, StringComparison.Ordinal)))
+            {
+                error = $"la instrucción en 0x{instruction.Offset:X8} apunta a la rutina "
+                    + $"desconocida '{instruction.Routine}'";
+                return false;
+            }
+
+            previousEnd = instruction.Offset + instruction.Bytes.Length;
+        }
+
+        if (map.EntryOffset < 0 || map.EntryOffset >= image.Length)
+        {
+            error = "la entrada del mapa sale de la imagen";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    /// <summary>Enumera los artefactos de publicación presentes junto a las partes.</summary>
+    private static List<string> EnumerateArtifacts(IReadOnlyList<FluentProject> projects)
+    {
+        var artifacts = new List<string>();
+        foreach (var project in projects)
+        {
+            foreach (var source in project.Sources)
+            {
+                var directory = Path.GetDirectoryName(source.FullPath);
+                if (directory is null)
+                {
+                    continue;
+                }
+
+                foreach (var file in Directory.EnumerateFiles(
+                    directory,
+                    "*.*",
+                    SearchOption.TopDirectoryOnly))
+                {
+                    if (Path.GetExtension(file) is ".x64" or ".img" or ".bin")
+                    {
+                        artifacts.Add(file);
+                    }
+                }
+            }
+        }
+
+        artifacts.Sort(StringComparer.OrdinalIgnoreCase);
+        return artifacts;
+    }
+
+    /// <summary>Localiza el workspace de validación F2C/F2D desde la raíz del repositorio.</summary>
+    private static string? ResolveWorkspaceFile()
+    {
+        var current = new DirectoryInfo(AppContext.BaseDirectory);
+        while (current is not null)
+        {
+            var candidate = Path.Combine(
+                current.FullName,
+                "src",
+                "myCalculator",
+                "myCalculator.fworkspace");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            current = current.Parent;
+        }
+
+        return null;
     }
 
     /// <summary>

@@ -4,6 +4,7 @@ using FluentASM.Core.Diagnostics;
 using FluentASM.Core.Encoding;
 using FluentASM.Core.Execution;
 using FluentASM.Core.Projects;
+using FluentASM.Projects;
 
 namespace FluentASM.Compiler;
 
@@ -20,12 +21,15 @@ internal static class Cli
     private const string OutputOption = "--output";
     private const string ShortOutputOption = "-o";
     private const string QemuOption = "--qemu";
+    private const string ProjectExtension = ".fproj";
+    private const string WorkspaceExtension = ".fworkspace";
 
     private const string UsageText = """
         fluentasm — compilador de FluentASM (Fase 1, x64 bare metal)
 
         Uso:
-          fluentasm build <ruta.fproj> [--map]  Compila el proyecto y escribe su imagen .x64.
+          fluentasm build <ruta.fproj|ruta.fworkspace> [--map]
+                                                Publica la aplicación y escribe su imagen .x64.
           fluentasm run <ruta.fproj>            Compila y ejecuta la imagen en memoria; imprime Gpr0.
           fluentasm boot-image <ruta.fproj> [-o <ruta.img>] [--qemu]
                                                 Empaqueta la imagen en una .img arrancable por QEMU.
@@ -35,6 +39,10 @@ internal static class Cli
 
         Opciones de build:
           --map    Imprime el mapa de la imagen: secciones, símbolos e instrucciones.
+
+        Publicación:
+          Un .fproj compila un proyecto simple. Un .fworkspace publica la aplicación
+          compuesta por sus partes y escribe una única .x64 en la raíz del workspace.
 
         Opciones de boot-image:
           -o, --output <ruta.img>  Destino de la imagen de arranque (por defecto, junto a la .x64).
@@ -130,7 +138,9 @@ internal static class Cli
 
             if (path is not null)
             {
-                return UsageError($"El comando '{BuildCommand}' admite una sola ruta a un archivo .fproj.", error);
+                return UsageError(
+                    $"El comando '{BuildCommand}' admite una sola ruta a un archivo .fproj o .fworkspace.",
+                    error);
             }
 
             path = argument;
@@ -138,9 +148,29 @@ internal static class Cli
 
         if (path is null)
         {
-            return UsageError($"El comando '{BuildCommand}' requiere la ruta a un archivo .fproj.", error);
+            return UsageError(
+                $"El comando '{BuildCommand}' requiere la ruta a un archivo .fproj o .fworkspace.",
+                error);
         }
 
+        var extension = Path.GetExtension(path);
+        if (string.Equals(extension, WorkspaceExtension, StringComparison.OrdinalIgnoreCase))
+        {
+            return BuildWorkspace(path, showMap, output, error);
+        }
+
+        if (string.Equals(extension, ProjectExtension, StringComparison.OrdinalIgnoreCase))
+        {
+            return BuildProject(path, showMap, output, error);
+        }
+
+        return UsageError(
+            $"La ruta '{path}' no es un archivo .fproj ni .fworkspace.",
+            error);
+    }
+
+    private static int BuildProject(string path, bool showMap, TextWriter output, TextWriter error)
+    {
         var result = FprojReader.Read(path);
         WriteDiagnostics(result.Diagnostics, error);
 
@@ -152,7 +182,42 @@ internal static class Cli
         WriteProjectSummary(project, output);
         output.WriteLine();
 
-        var compilation = ProjectCompiler.Compile(project);
+        return WriteBuiltImage(
+            ProjectCompiler.Compile(project),
+            project.OutputPath,
+            showMap,
+            output,
+            error);
+    }
+
+    private static int BuildWorkspace(string path, bool showMap, TextWriter output, TextWriter error)
+    {
+        WorkspaceReadResult result = WorkspaceReader.Read(path);
+        WriteDiagnostics(result.Diagnostics, error);
+
+        if (!result.Success || result.Workspace is not { } workspace)
+        {
+            return CliExitCodes.Diagnostics;
+        }
+
+        WriteWorkspaceSummary(workspace, output);
+        output.WriteLine();
+
+        return WriteBuiltImage(
+            WorkspacePublisher.Publish(workspace, sourceTexts: null),
+            workspace.OutputPath,
+            showMap,
+            output,
+            error);
+    }
+
+    private static int WriteBuiltImage(
+        CompileResult compilation,
+        string outputPath,
+        bool showMap,
+        TextWriter output,
+        TextWriter error)
+    {
         if (!compilation.Success || compilation.Image is not { } image)
         {
             WriteDiagnostics(compilation.Diagnostics, error);
@@ -164,16 +229,16 @@ internal static class Cli
 
         try
         {
-            File.WriteAllBytes(project.OutputPath, image.Image);
+            File.WriteAllBytes(outputPath, image.Image);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            error.WriteLine($"No se pudo escribir '{project.OutputPath}': {exception.Message}");
+            error.WriteLine($"No se pudo escribir '{outputPath}': {exception.Message}");
             return CliExitCodes.Diagnostics;
         }
 
         output.WriteLine(
-            $"Imagen .x64 escrita: {project.OutputPath} ({image.Image.Length} byte(s)).");
+            $"Imagen .x64 escrita: {outputPath} ({image.Image.Length} byte(s)).");
         output.WriteLine(
             $"Entrada '{image.Map.EntryPoint}' en el offset 0x{image.Map.EntryOffset:X8}; "
             + $"{image.Map.Symbols.Count} símbolo(s), {image.Map.Instructions.Count} instrucción(es).");
@@ -381,6 +446,26 @@ internal static class Cli
         {
             var state = source.Exists ? "ok" : "falta";
             output.WriteLine($"source:       {source.RelativePath} -> {source.FullPath} [{state}]");
+        }
+    }
+
+    private static void WriteWorkspaceSummary(FluentWorkspace workspace, TextWriter output)
+    {
+        output.WriteLine($"name:         {workspace.Name}");
+        output.WriteLine($"application:  {workspace.Application.Name}");
+        output.WriteLine($"entryPoint:   {workspace.Application.EntryPoint}");
+        output.WriteLine($"output:       {workspace.OutputPath}");
+
+        foreach (var project in workspace.Projects)
+        {
+            var role = project.IsApplication ? FprojSyntax.KindApplication : FprojSyntax.KindPart;
+            output.WriteLine($"project:      {project.Name} [{role}] -> {project.ProjectFilePath}");
+
+            foreach (var source in project.Sources)
+            {
+                var state = source.Exists ? "ok" : "falta";
+                output.WriteLine($"source:       {source.RelativePath} -> {source.FullPath} [{state}]");
+            }
         }
     }
 

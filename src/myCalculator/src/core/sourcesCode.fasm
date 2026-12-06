@@ -1,3 +1,4 @@
+// proyecto principal
 core
     .data(dt -> {
         dt.define<Byte:2>(d -> d.id(puertoCom1).value(0xF8, 0x03)) // 0x03F8 little-endian
@@ -47,4 +48,5 @@ core
         })
     })
     .initialize()
+
 

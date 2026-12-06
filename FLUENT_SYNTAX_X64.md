@@ -248,7 +248,12 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 1. **Forma más corta determinista:** para los mismos operandos, el codificador produce siempre exactamente los mismos bytes, eligiendo `rel8` antes que `rel32` y `disp8` antes que `disp32`.
 2. **Relajación de saltos:** todos los saltos inician estimados como cortos (`rel8`) y se promueven a cercanos (`rel32`) iterativamente hasta convergencia cuando el desplazamiento supera `-128..127`.
 3. **Prefijo `REX`:** se emite solo cuando es obligatorio (operandos de 64 bits, registros `Gpr8`–`Gpr15`, o `.low8` de `Gpr4`–`Gpr7`).
-4. **Imagen plana `.x64`:** bytes puros sin cabecera PE/ELF, orden de secciones `.execute` seguido de `.data`, código independiente de posición (PIC). Si la rutina de entrada no está en el offset `0`, se inserta un salto inicial hacia ella.
+4. **Imagen plana `.x64`:** bytes puros sin cabecera PE/ELF ni metadatos, código independiente de posición (PIC).
+   - **Entrada en el offset 0:** la rutina configurada como `entryPoint` se emite primero; las demás conservan el orden de declaración. No se inserta ningún salto inicial.
+   - **Secciones contiguas:** `.execute` ocupa `[0, ExecuteSize)` y `.data` empieza exactamente en `ExecuteSize`. No hay alineación fija a 16 bytes ni relleno `0x90` entre secciones.
+   - **Datos empaquetados:** los símbolos de `.data` se escriben en orden de declaración, sin alineación individual. Una alineación por dato solo se añadirá si una necesidad de rendimiento demostrada lo justifica.
+   - **Sin metadatos:** el binario no contiene tabla de secciones, índice, símbolos ni mapa. La CPU solo necesita instrucciones y datos; las referencias ya están resueltas en los propios bytes.
+   - **Mapa externo:** `ImageMap` / `--map` describe la imagen para auditoría. Su tamaño total coincide con el fichero, la suma de secciones es exactamente ese tamaño, las secciones son contiguas y la entrada aparece en el offset `0`.
 5. **Ejecución de prueba:** mediante arrancador de FluentASM en memoria o imagen cargada en QEMU *bare metal*.
 
 
@@ -378,5 +383,6 @@ Para mantener la Fase 1 enfocada y viable, quedan explícitamente fuera hasta fa
 | Coma flotante x87 (`Xrf0`–`Xrf7`) | Fase 4 | Pila de 80 bits independiente de los `Gpr` |
 | Registros de sistema y control (`Srf`, `Crf`, `Drf`, `Msr`, `Xcr0`, `Pkru`, `Ssp`) | Fase 2–4 | Paginación, tablas de interrupciones y privilegios de kernel completo |
 | Virtualización (`VMX` / `SVM`) y APIC avanzado | Fase 4 | Hipervisores fuera del alcance básico |
-| Comunicación entre binarios `.bin` ("Partes") y ejecutables PE/ELF | Fase 2 / 5 | Requiere primero estabilizar la generación de imagen plana `.x64` |
-| Capa común multi-arquitectura (ARM64 / RISC-V) | Fase 3 | Se consolidará contrastando x64 real contra una segunda CPU real |
+| Partes `.bin` componibles (contenedor, exports/imports, reubicaciones) | Fase 4 | Requiere un consumidor real y un formato que conserve información para recomponer y optimizar |
+| Comunicación entre binarios cargados por un OS y ejecutables PE/ELF | Fase 5 | Depende de un contrato de carga y de un sistema operativo previo |
+| Capa común multi-arquitectura (ARM64 / RISC-V) | Fase 3 | Se consolida contrastando x64 real contra una segunda CPU real, con descriptor de target e intrínsecos explícitos |

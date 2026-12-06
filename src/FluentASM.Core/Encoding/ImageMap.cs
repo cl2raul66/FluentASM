@@ -6,9 +6,8 @@ namespace FluentASM.Core.Encoding;
 /// <summary>Sección de la imagen plana <c>.x64</c>.</summary>
 /// <param name="Name">Nombre de la sección (<c>.execute</c> o <c>.data</c>).</param>
 /// <param name="Offset">Offset absoluto dentro de la imagen.</param>
-/// <param name="Size">Tamaño en bytes.</param>
-/// <param name="Fill">Byte de relleno usado al alinear la sección.</param>
-public sealed record ImageSection(string Name, int Offset, int Size, byte Fill);
+/// <param name="Size">Tamaño en bytes; las secciones son contiguas y sin relleno.</param>
+public sealed record ImageSection(string Name, int Offset, int Size);
 
 /// <summary>Tipo de símbolo presente en el mapa de la imagen.</summary>
 public enum ImageSymbolKind
@@ -53,25 +52,30 @@ public sealed class ImageMap
     internal ImageMap(
         string entryPoint,
         int entryOffset,
+        int imageSize,
         IReadOnlyList<ImageSection> sections,
         IReadOnlyList<ImageSymbol> symbols,
         IReadOnlyList<ImageInstruction> instructions)
     {
         EntryPoint = entryPoint;
         EntryOffset = entryOffset;
+        ImageSize = imageSize;
         Sections = sections;
         Symbols = symbols;
         Instructions = instructions;
     }
 
     /// <summary>Mapa vacío usado cuando la imagen no pudo construirse.</summary>
-    public static ImageMap Empty { get; } = new(string.Empty, 0, [], [], []);
+    public static ImageMap Empty { get; } = new(string.Empty, 0, 0, [], [], []);
 
     /// <summary>Rutina de entrada configurada.</summary>
     public string EntryPoint { get; }
 
     /// <summary>Offset absoluto de la rutina de entrada.</summary>
     public int EntryOffset { get; }
+
+    /// <summary>Tamaño total de la imagen en bytes.</summary>
+    public int ImageSize { get; }
 
     /// <summary>Secciones de la imagen en orden de aparición.</summary>
     public IReadOnlyList<ImageSection> Sections { get; }
@@ -86,13 +90,14 @@ public sealed class ImageMap
     public string Format()
     {
         var builder = new StringBuilder();
+        builder.AppendLine($"Imagen: {ImageSize} byte(s)");
         builder.AppendLine($"Entrada: {EntryPoint} @ 0x{EntryOffset:X8}");
         builder.AppendLine();
         builder.AppendLine("Secciones:");
         foreach (var section in Sections)
         {
             builder.AppendLine(
-                $"  {section.Name,-9} offset 0x{section.Offset:X8}  tamaño {section.Size,6} byte(s)  relleno 0x{section.Fill:X2}");
+                $"  {section.Name,-9} offset 0x{section.Offset:X8}  tamaño {section.Size,6} byte(s)");
         }
 
         builder.AppendLine();
