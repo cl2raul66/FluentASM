@@ -28,6 +28,27 @@ src/myCalculator/
   principal y abre la lista de proyectos y fuentes con la flecha. Permanece
   oculto mientras no hay ningún documento abierto.
 
+## Publicación y auditoría desde CLI
+
+```text
+fluentasm build src/myCalculator/myCalculator.fworkspace
+fluentasm build src/myCalculator/myCalculator.fworkspace --map
+```
+
+- Ambos comandos publican la aplicación `core` con sus partes mediante el mismo
+  `WorkspacePublisher` que usa el IDE y escriben una única
+  `src/myCalculator/myCalculator.x64` en la raíz del workspace.
+- `--map` añade el informe de `ImageMap.Format()` de esa misma imagen:
+  entrada, secciones, símbolos, offsets, tamaños, instrucciones y bytes finales.
+- El mapa permite comprobar que `main`, `sumar` y `restar` forman parte de la
+  imagen publicada y relacionar un offset observado con una rutina, pero no es
+  un depurador ni correlaciona instrucciones con líneas `.fasm`.
+- Las partes no generan `.x64`, `.img` ni `.bin` propios, y `--map` no cambia
+  los bytes ni la ruta de salida.
+- La imagen no lleva relleno de alineación: `main` está en el offset `0` y
+  `.data` empieza justo después de `.execute`. La suma de las secciones del
+  mapa coincide exactamente con el tamaño de `myCalculator.x64`.
+
 ## Validación manual
 
 1. Abrir `src/myCalculator/myCalculator.fworkspace` desde el IDE.

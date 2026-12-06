@@ -5,9 +5,15 @@
 
 ## 1. Propósito de la capa común
 
-FluentASM separa lo que es **universal en la programación de máquinas** (cómo se estructura un programa, cómo se miden bits y bytes, cómo fluyen los datos, cómo se definen contratos entre rutinas y cómo se garantiza la Seguridad Tipo 1) de lo que pertenece a **una CPU concreta** (cuántos registros físicos tiene, cómo se llaman o qué instrucciones exclusivas posee).
+FluentASM separa lo que es **universal en la programación de máquinas** (cómo se estructura un programa, cómo se miden bits y bytes, cómo fluyen los datos, cómo se definen contratos entre rutinas y cómo se garantiza la Seguridad Tipo 1) de lo que pertenece a **una CPU concreta** (cuántos registros físicos tiene, cómo se llaman, qué instrucciones exclusivas posee, cómo codifica y qué convención de llamada usa).
 
 Todo lo definido en este documento busca que un programa que utilice únicamente construcciones comunes produzca el **mismo resultado observable** sin importar la arquitectura destino, verificándose mediante pruebas equivalentes cuando se incorporen nuevas arquitecturas (Fase 3).
+
+La frontera es deliberada:
+
+- **Núcleo común (este documento):** estructura `Proyecto.data(...).execute(...).initialize()`, modelo `Bit`/`Byte`, datos y `defaultValue`, contratos de llamada, reglas de flujo, verbos comunes y diagnósticos portables.
+- **Documento de arquitectura (por ejemplo, [`FLUENT_SYNTAX_X64.md`](FLUENT_SYNTAX_X64.md)):** registros físicos, vistas, anchos reales, direccionamiento, banderas, endianness, alineación, convención de llamada, codificación y catálogo mínimo.
+- **Intrínsecos de target:** instrucciones o recursos que solo existen en una CPU. Se documentan en su arquitectura, son explícitos y el compilador los rechaza cuando el target no los soporta. No cambian la sintaxis común ni se traducen en silencio a otra cosa.
 
 ## 2. Proyecto y estructura de un archivo `sourcesCode.fasm`
 
@@ -321,8 +327,12 @@ unidad           = "Bit" | "Byte"
 Para mantener el diseño honesto y evitar abstracciones inventadas sin respaldo en hardware real:
 
 1. **Ya unificado desde la Fase 1:** la estructura de proyecto `.fproj` + `sourcesCode.fasm`, el modelo `Bit`/`Byte`, la prohibición de datos duros en `.execute`, `defaultValue`, el patrón `destino.verbo(fuente)`, los contratos `Ipr.flowCall(c -> ...)` y los verbos comunes (§7).
-2. **Específico por arquitectura en Fase 1:** el archivo físico de registros (`Gpr0`–`Gpr15` en x64) y sus vistas se toman de la guía de la arquitectura destino ([FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md)).
-3. **Consolidación en Fase 3:** una vez que el compilador x64 produzca y ejecute binarios reales y se incorpore una segunda arquitectura real (ARM64 o RISC-V en QEMU), se unificará el mapeo de registros común verificando que programas escritos con el núcleo común generen **exactamente el mismo resultado observable** en todas las arquitecturas soportadas.
+2. **Específico por arquitectura:** el archivo físico de registros (`Gpr0`–`Gpr15` en x64) y sus vistas se toman de la guía de la arquitectura destino ([FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md)). Lo mismo vale para direccionamiento, banderas, endianness, alineación, convención de llamada y codificación.
+3. **Un lenguaje, no varios:** no se crea una sintaxis distinta por CPU. El compilador selecciona un **descriptor de target** a partir de `architecture` y el mismo fuente común se traduce al backend correspondiente.
+4. **Mismo resultado observable, no mismos bytes:** un programa escrito solo con el núcleo común debe producir el mismo efecto en todas las arquitecturas soportadas. Los bytes, registros físicos y codificaciones pueden diferir; la verificación se hace ejecutando cada imagen en su entorno real o emulado.
+5. **Intrínsecos explícitos:** una capacidad exclusiva de una arquitectura se expone como verbo documentado en su guía. Si el target no la soporta, el compilador emite un diagnóstico; no hay respaldo oculto ni traducción silenciosa que altere el resultado.
+6. **Consolidación en Fase 3:** con x64 y una segunda arquitectura real (ARM64 o RISC-V en QEMU), se revisará si algún verbo común depende accidentalmente de x64 y se ajustará la frontera común/específico sin romper los programas portables.
+7. **Binarios por target:** cada arquitectura produce su propia imagen plana, sin cabecera ni metadatos. El mapa y la auditoría son externos; un `.bin` de Partes es un concepto distinto, componible y de una fase posterior, no un `.x64` renombrado.
 
 ## 10. Diagnósticos Comunes (Resumen)
 
