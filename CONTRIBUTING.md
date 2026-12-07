@@ -574,6 +574,16 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   6. **Apertura de `.fasm`:** se busca primero el `.fproj` que declara la fuente y después el `.fworkspace` que incluye ese proyecto; el workspace tiene prioridad. Si no se resuelve un contexto único, no se abre el editor y se informa. La resolución es determinista y prefiere workspace sobre proyecto único.
 * **Consecuencias:** desaparece la edición de archivos sueltos en el IDE; un `.fasm` sin proyecto produce un mensaje contextual y, si ya hay un proyecto abierto, un diálogo informativo que no cierra el proyecto actual. El filtrado general de comandos y el feedback de comandos no aplicables quedan como deuda explícita del punto 3. El detalle ejecutable vive en `plan-0007-contexto-valido-superficies-ide.md` y el issue de la Decisión 0026.
 
+### Decisión 0027 — Historial real y badges con datos en la paleta de comandos (2026-12-07)
+
+* **Contexto:** el punto 2 de `idea-controles-sin-datos.md` detectó dos superficies de la paleta que presentaban datos inexistentes: «Más usados» rellenaba hasta cinco comandos aunque no hubiera historial, y el badge de atajo se dibujaba vacío cuando `Shortcut` no tenía valor. La Decisión 0026 exige que una superficie sin datos solo permanezca si ofrece una acción válida, es un anclaje de layout o comunica un estado vacío veraz; ninguna de las dos lo cumplía.
+* **Decisión:**
+  1. **«Más usados» solo con uso real:** la sección se construye únicamente con comandos cuyo contador de uso sea mayor que cero, ordenados por uso y, en empate, por orden del catálogo. El límite de cinco se mantiene. Sin historial no se dibuja la cabecera y la vista inicial empieza por `Todos`.
+  2. **Historial de sesión:** el contador de uso no se persiste. Reiniciar el IDE reinicia el historial. Persistirlo exigiría una decisión propia y un almacenamiento de preferencias.
+  3. **Badge de atajo con dato:** el badge se oculta cuando `Shortcut` está vacío. No se usa un placeholder (`—`, «Sin atajo»); si no hay atajo, el badge no existe.
+  4. **Estados vacíos explícitos:** `Sin resultados` y `Sin símbolos` se conservan como mensajes veraces y no muestran badge de atajo.
+* **Consecuencias:** la paleta no presenta historial inventado ni bordes vacíos; `Todos` sigue ofreciendo el catálogo completo sin duplicar los comandos ya mostrados en «Más usados». En el primer arranque no hay acceso rápido a cinco comandos, lo que se acepta porque `Todos` conserva todas las acciones. El detalle ejecutable vive en `plan-0008-paleta-comandos-sin-datos.md` y el issue de la Decisión 0027.
+
 ## CI-CD (Integración y Despliegue Continuos)
 
 GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minutos de ejecución por cambios que aún están en revisión. La validación es local y obligatoria antes de abrir el PR:

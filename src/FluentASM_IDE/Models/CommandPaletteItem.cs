@@ -57,6 +57,12 @@ public partial class CommandPaletteItem : ObservableObject, ICommandPaletteItem
 
     public Visibility HeaderVisibility => IsSectionHeader ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>
+    /// Visibilidad del badge de atajo. Un elemento sin atajo no dibuja el
+    /// contenedor vacío: si no hay dato, no hay badge.
+    /// </summary>
+    public Visibility ShortcutVisibility => string.IsNullOrWhiteSpace(Shortcut) ? Visibility.Collapsed : Visibility.Visible;
+
     public Visibility RowVisibility => IsSectionHeader ? Visibility.Collapsed : Visibility.Visible;
 
     public SolidColorBrush IconBrush => PaletteItemTheme.IconBrush(IconColorHex);

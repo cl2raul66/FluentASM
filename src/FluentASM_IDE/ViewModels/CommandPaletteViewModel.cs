@@ -270,10 +270,13 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         IReadOnlyList<CommandPaletteItem> mostUsed = GetMostUsedCommands();
         var alreadyShown = new HashSet<CommandPaletteItem>(mostUsed);
 
-        AddSectionHeader("Más usados");
-        foreach (CommandPaletteItem command in mostUsed)
+        if (mostUsed.Count > 0)
         {
-            FilteredCommands.Add(command);
+            AddSectionHeader("Más usados");
+            foreach (CommandPaletteItem command in mostUsed)
+            {
+                FilteredCommands.Add(command);
+            }
         }
 
         AddSectionHeader("Todos");
@@ -289,7 +292,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
     private IReadOnlyList<CommandPaletteItem> GetMostUsedCommands()
     {
         return AllCommands
-            .Where(command => command.IsCommand)
+            .Where(command => command.IsCommand && _usageCounts.GetValueOrDefault(command.Command) > 0)
             .OrderByDescending(command => _usageCounts.GetValueOrDefault(command.Command))
             .ThenBy(command => AllCommands.IndexOf(command))
             .Take(MaxMostUsedCommands)
