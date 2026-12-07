@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using FluentASM.Lsp.Diagnostics;
+using FluentASM_IDE.Helpers;
 using FluentASM_IDE.Models;
 using FluentASM_IDE.Services;
 using FluentASM_IDE.ViewModels;
@@ -18,9 +19,6 @@ public sealed partial class MainWindow : Window
 {
     /// <summary>Nombre del archivo del icono propio del IDE.</summary>
     private const string ApplicationIconFileName = "AppIcon.ico";
-
-    /// <summary>Nombre del archivo del logotipo de la barra de título.</summary>
-    private const string ApplicationLogoFileName = "AppTitleBarIcon.png";
 
     /// <summary>Carpeta de recursos del IDE, relativa al ejecutable.</summary>
     private const string AssetsFolderName = "Assets";
@@ -38,7 +36,7 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// Logotipo de la aplicación, mostrado en la barra de título.
     /// </summary>
-    public BitmapImage AppLogoSource { get; } = CreateApplicationLogo();
+    public BitmapImage AppLogoSource { get; } = ApplicationAssets.CreateTitleBarLogo();
 
     public MainWindow()
     {
@@ -119,36 +117,6 @@ public sealed partial class MainWindow : Window
         {
             _closePromptOpen = false;
         }
-    }
-
-    /// <summary>
-    /// Carga el logotipo de la barra de título.
-    /// <para>
-    /// La URI «ms-appx:///» solo vale dentro de un paquete: en las
-    /// publicaciones desempaquetadas el archivo vive junto al ejecutable y se
-    /// carga por su ruta real. Si no se encuentra en ninguno de los dos
-    /// sitios, la barra de título se queda sin imagen en lugar de impedir el
-    /// arranque.
-    /// </para>
-    /// </summary>
-    /// <returns>La imagen del logotipo, lista para enlazar.</returns>
-    private static BitmapImage CreateApplicationLogo()
-    {
-        var image = new BitmapImage();
-
-        try
-        {
-            string localPath = Path.Combine(AppContext.BaseDirectory, AssetsFolderName, ApplicationLogoFileName);
-            image.UriSource = File.Exists(localPath)
-                ? new Uri(localPath, UriKind.Absolute)
-                : new Uri($"ms-appx:///{AssetsFolderName}/{ApplicationLogoFileName}", UriKind.Absolute);
-        }
-        catch (Exception exception)
-        {
-            Trace.WriteLine($"No se pudo cargar el logotipo de la barra de título: {exception.Message}");
-        }
-
-        return image;
     }
 
     /// <summary>

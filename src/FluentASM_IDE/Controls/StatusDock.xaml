@@ -292,8 +292,8 @@
                 </Button>
             </StackPanel>
 
-            <!--  El centro queda reservado y vacío en los tres estados.  -->
-            <Grid Grid.Column="1" />
+            <!--  La columna central es un anclaje de layout: separa la zona de
+                  proyecto de la de formato sin contenido propio.  -->
 
             <!--  ==============================================  -->
             <!--  ZONA DERECHA: FORMATO, CURSOR Y ARQUITECTURA     -->

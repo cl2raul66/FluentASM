@@ -20,11 +20,57 @@
 
         <!--  ==============================================  -->
         <!--  FILA 0: COMPONENTE DE EDITOR INDEPENDIENTE.  -->
+        <!--  Sin documento no hay superficie de escritura.  -->
         <!--  ==============================================  -->
         <controls:CodeEditorControl
             x:Name="EditorControl"
             Grid.Row="0"
+            Visibility="{x:Bind ViewModel.Editor.HasOpenDocument, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
             ViewModel="{x:Bind ViewModel.Editor, Mode=OneWay}" />
+
+        <!--  ==============================================  -->
+        <!--  FILA 0: BIENVENIDA SIN PROYECTO NI DOCUMENTO.  -->
+        <!--  Solo muestra la acción válida: abrir proyecto.  -->
+        <!--  ==============================================  -->
+        <Grid
+            Grid.Row="0"
+            Visibility="{x:Bind ViewModel.Editor.HasOpenDocument, Mode=OneWay, Converter={StaticResource BooleanToVisibilityInvertedConverter}}">
+            <StackPanel
+                MaxWidth="480"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="14">
+                <Image
+                    Width="88"
+                    Height="88"
+                    HorizontalAlignment="Center"
+                    Stretch="Uniform"
+                    Source="{x:Bind AppLogoSource}" />
+                <TextBlock
+                    HorizontalAlignment="Center"
+                    FontFamily="{StaticResource UIFontFamily}"
+                    FontSize="22"
+                    FontWeight="SemiBold"
+                    Foreground="{ThemeResource OnSurfaceBrush}"
+                    Text="FluentASM IDE" />
+                <TextBlock
+                    HorizontalAlignment="Center"
+                    FontFamily="{StaticResource UIFontFamily}"
+                    FontSize="14"
+                    Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                    Text="{x:Bind ViewModel.WelcomeMessage, Mode=OneWay}"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    HorizontalAlignment="Center"
+                    FontFamily="{StaticResource UIFontFamily}"
+                    FontSize="12"
+                    Foreground="{ThemeResource OutlineBrush}"
+                    Text="Ctrl+O o «Abrir proyecto…» en la barra inferior"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </Grid>
 
         <!--  ==============================================  -->
         <!--  ROW 1: FLOATING AMBIENT STATUS DOCK (28px)  -->

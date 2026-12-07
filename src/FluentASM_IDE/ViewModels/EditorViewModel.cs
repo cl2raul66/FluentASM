@@ -119,8 +119,18 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     /// <summary>Ruta del archivo fuente editado; vacía si no hay proyecto abierto.</summary>
     public string SourceFilePath { get; private set; } = string.Empty;
 
-    /// <summary>Indica que se ha cargado un documento real (no el ejemplo en memoria).</summary>
-    public bool HasOpenDocument { get; private set; }
+    private bool hasOpenDocument;
+
+    /// <summary>
+    /// Indica que se ha cargado un documento real. La vista usa esta
+    /// propiedad para mostrar u ocultar la superficie de edición: sin
+    /// documento no hay editor, gutter ni IntelliSense.
+    /// </summary>
+    public bool HasOpenDocument
+    {
+        get => hasOpenDocument;
+        private set => SetProperty(ref hasOpenDocument, value);
+    }
 
     /// <summary>
     /// Se dispara cuando cambian los diagnósticos para que el editor actualice

@@ -206,6 +206,14 @@ FluentASM es un lenguaje ensamblador moderno, práctico, seguro, eficiente y có
 - **Salida:** imagen plana (`.x64`, bytes puros sin cabecera PE/ELF), independiente de posición (PIC), ejecutable en arrancador en memoria o emulador QEMU.
 - **Sin OS previo:** el lenguaje no impone convenciones de Windows ni Linux como obligatorias en el diseño, aunque adopta un mapeo físico determinista y claro para rutinas.
 
+### Layout de la imagen plana (Fase 1)
+
+- **La CPU arranca en el offset 0:** la rutina de entrada (`entryPoint`, `main` por convención) se emite primero. Las demás rutinas conservan el orden de declaración. No se inserta un salto inicial.
+- **Secciones contiguas:** `.execute` ocupa `[0, ExecuteSize)` y `.data` empieza exactamente en `ExecuteSize`. No hay alineación fija a 16 bytes ni relleno `0x90` entre secciones.
+- **Datos empaquetados:** los símbolos de `.data` se escriben en orden de declaración y sin relleno individual. Una alineación por dato solo se añadirá si una necesidad de rendimiento demostrada lo justifica y con una decisión propia.
+- **Imagen = instrucciones + datos:** el `.x64` no contiene cabecera, tabla de secciones, índice, símbolos ni mapa. La CPU no necesita metadatos para ejecutarlo.
+- **Mapa externo exacto:** `ImageMap` / `--map` describe la imagen para auditoría. Su tamaño total coincide con el fichero y la suma de sus secciones es exactamente `ImageSize`; la entrada aparece en el offset 0.
+
 ### Convención de registros y llamadas en Fase 1
 
 | Concepto | Registro físico asignado |
@@ -269,19 +277,27 @@ En Fase 2C el `.fproj` distingue su papel dentro de una publicación mediante `k
 
 Una vez que el compilador de Fase 1 genere y ejecute binarios reales, se incorporarán de forma incremental:
 - Formatos binarios indexados para `.fproj` y `.fworkspace` junto con el CLI `fasm_admin`.
-- Contenedores `.bin` ("Partes") para reutilización binaria y comunicación entre proyectos.
+- Contenedores `.bin` ("Partes") como material componible (fuente/IR, contratos, dependencias y exports/imports), no como imágenes `.x64` renombradas.
 - Catálogo multilingüe `fasm.fdoc` para documentación de símbolos.
 - Integración del entorno `FluentASM_IDE`, ya activo como banco de trabajo, con formatos binarios, espacios de trabajo y herramientas del ecosistema.
 
+
+### Multi-arquitectura y Partes `.bin` (visión)
+
+- **Una sintaxis, varios targets:** `FLUENT_SYNTAX.md` define el núcleo portable; cada arquitectura tiene su documento (hoy `FLUENT_SYNTAX_X64.md`). No se bifurca el lenguaje por CPU: se describe qué registros, codificaciones, banderas, alineaciones y convenciones tiene cada target.
+- **Intrínsecos explícitos:** una instrucción o recurso exclusivo de una arquitectura se expone como intrínseco documentado y diagnosticable. Si el target no lo soporta, el compilador lo rechaza; nunca genera una traducción silenciosa que cambie el resultado.
+- **Mismo resultado observable:** un programa escrito solo con el núcleo común debe producir el mismo resultado en todas las arquitecturas soportadas, aunque sus bytes y registros físicos difieran.
+- **Imagen plana por target:** cada arquitectura produce su `.x64` (o el equivalente de su ISA) con instrucciones y datos, sin cabecera ni índice. El mapa sigue siendo auditoría externa.
+- **Partes `.bin` componibles:** una Parte es material para volver a componer y optimizar (fuente/IR con contratos, dependencias y exports/imports), no una imagen final renombrada. Su diseño pertenece a la Fase 4 y exige un consumidor real (enlazador, cargador o herramienta).
 
 ## Roadmap
 
 | Fase | Objetivo |
 |---|---|
 | **1 (Actual)** | Compilador en .NET (`.fproj` simple, léxico, parser, validador Tipo 1, codificador x64 mínimo viable) + imagen plana `.x64` ejecutada en lanzador de pruebas / QEMU *bare metal*, con banco de trabajo local LSP/IDE |
-| **2** | Ampliación de x64 (memoria avanzada, bloques, utilidades de arranque en QEMU) y comunicación entre binarios / Partes (`.bin`) |
-| **3** | Segunda arquitectura real (ARM64 / RISC-V en QEMU) y extracción del estándar común multi-CPU basado en implementaciones reales |
-| **4** | Formatos binarios del ecosistema (`.fproj`, `.fworkspace`, `fasm_admin`, `fasm.fdoc`) y extensiones x64 avanzadas (SIMD, x87, sistema/paginación) |
+| **2** | Ampliación de x64 (memoria avanzada, bloques, utilidades de arranque en QEMU), publicación multi-proyecto y auditoría de imagen por CLI. Las Partes `.bin` no pertenecen a esta fase. |
+| **3** | LSP estándar (JSON-RPC 2.0 por stdio) y segunda arquitectura real (ARM64 / RISC-V en QEMU), con núcleo común y descriptor por target extraído de implementaciones reales |
+| **4** | Formatos binarios del ecosistema (`.fproj`, `.fworkspace`, `fasm_admin`, `fasm.fdoc`), Partes `.bin` componibles, herramientas escritas en FluentASM y extensiones x64 avanzadas (SIMD, x87, sistema/paginación) |
 | **5** | Ejecutables de sistemas operativos (PE/ELF) si se requieren; el IDE `FluentASM_IDE`, activo desde Fase 1 como banco de trabajo, se completa según su propia hoja de ruta |
 | **6** | Auto-albergue (*self-hosting*) y operación independiente sin OS previo |
 
@@ -499,16 +515,76 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   7. **Iconos oficiales:** se incorporan `FolderDocument` y `Asterisk` desde el commit fijado de Fluent UI System Icons, con `TextDensity` y `TextDescription` para la vista. El catálogo, el enum y el manifiesto se mantienen sincronizados.
 * **Consecuencias:** el dock deja de inventar nombres de archivo y de arquitectura, la vista compacta gana espacio sin perder información esencial y el cierre ya no descarta trabajo silenciosamente. No cambian la paleta general del IDE, la publicación, el LSP ni la gramática de proyectos. El issue público de referencia es #52.
 
+### Decisión 0022 — Auditoría de imagen por CLI y separación de las Partes `.bin` (2026-12-06)
+
+* **Contexto:** F2C ya compone una aplicación desde sus partes, pero la publicación multi-proyecto solo estaba disponible desde el IDE y el CLI solo admitía `.fproj`. `ImageMap` e `ImageMap.Format()` ya existían y `fluentasm build <ruta.fproj> --map` permitía auditar proyectos simples. La propuesta 0014 separó dos trabajos distintos que el roadmap agrupaba como F2D: la auditoría de la imagen publicada y las Partes binarias reutilizables.
+* **Decisión:**
+  1. **Auditoría desde CLI:** `fluentasm build` acepta una ruta `.fproj` o `.fworkspace`. Un workspace se lee con `WorkspaceReader` y se publica con `WorkspacePublisher`, sin duplicar la composición en el CLI. Una extensión no admitida produce un error de uso.
+  2. **Salida única y mapa fiel:** la publicación escribe únicamente la `.x64` de la aplicación en `FluentWorkspace.OutputPath` (la raíz del workspace). `--map` imprime `ImageMap.Format()` solo después de una publicación correcta y no altera bytes, ruta ni orden de composición. Si la lectura o la compilación fallan, no se escribe imagen ni se presenta un mapa como válido. El flujo `.fproj` conserva exactamente su comportamiento.
+  3. **Sin vista de IDE ni correlación de origen:** no se crea un panel de auditoría en `FluentASM_IDE`, no se conserva `ImageMap` en `IdeBuildResult` sin un consumidor aprobado y no se añaden línea, archivo ni proyecto de origen a `ImageMap`. `/disasm` sigue descartado; `--map` describe la imagen del propio compilador.
+  4. **Partes `.bin` diferidas:** contenedor, exports/imports, contratos de llamada, reubicaciones y enlazador estático quedan para una propuesta independiente cuando exista una necesidad demostrable. Renombrar un `.x64` a `.bin` sigue prohibido y no se implementa comunicación entre binarios cargados por el OS.
+  5. **Validación automática:** `FluentASM.Sample` lee y publica `src/myCalculator` en memoria y comprueba determinismo, coherencia mapa ↔ bytes, presencia de `main`, `sumar` y `restar`, salida en la raíz del workspace, ausencia de artefactos en las partes y rechazo de un workspace inválido. No se crea ningún proyecto `*Tests.csproj`.
+* **Consecuencias:** F2D entrega una capacidad comprobable y automatizable sin duplicar la presentación del mapa en la UI y sin prometer un enlazador binario que no existe. El issue público de referencia es #54.
+
+### Decisión 0023 — Layout de imagen orientado a la CPU y mapa exacto (2026-12-06)
+
+* **Contexto:** al auditar la imagen publicada de F2D se hizo evidente que el `.x64` incluía bytes que no eran ni instrucciones ni datos: un relleno de alineación a 16 bytes entre `.execute` y `.data`, y un salto inicial de 5 bytes cuando la rutina de entrada no era la primera. El objetivo de FluentASM es que un binario de arquitectura sea eficiente **para la CPU**, no para un cargador, un sistema operativo o una herramienta humana. Se fijó como criterio que todo byte del `.x64` tenga un propósito de ejecución y que la auditoría viva fuera del binario.
+* **Decisión:**
+  1. **Entrada en el offset 0:** la rutina configurada como `entryPoint` se emite primero. Las demás rutinas conservan el orden de declaración. Se elimina el prólogo de salto inicial y el caso `entradaTardia` pasa a validar la reordenación, no un salto.
+  2. **Secciones contiguas:** `.execute` ocupa `[0, ExecuteSize)` y `.data` empieza exactamente en `ExecuteSize`. Se elimina la alineación fija a 16 bytes y el relleno `0x90` entre secciones.
+  3. **Datos empaquetados:** los símbolos de `.data` se escriben en orden de declaración, sin alineación individual. Una alineación por dato solo se añadirá si una necesidad de rendimiento demostrada lo justifica y mediante una decisión propia.
+  4. **La imagen no contiene metadatos:** ni cabecera, ni tabla de secciones, ni índice, ni símbolos, ni mapa. La CPU solo necesita instrucciones y datos; las referencias ya están resueltas en los bytes.
+  5. **Mapa externo exacto:** `ImageMap` incorpora el tamaño total de la imagen. `--map` imprime secciones, símbolos e instrucciones para auditoría. La suma de secciones coincide exactamente con el tamaño del `.x64`, las secciones son contiguas y la entrada aparece en el offset 0.
+  6. **Alineación intencional, no decorativa:** cualquier alineación futura deberá justificarse por rendimiento (por ejemplo, datos anchos o entradas de código caliente) y no se aplicará por convención general.
+* **Consecuencias:** los bytes de los samples cambian (offsets RIP-relativos, tamaños y entrada), pero el comportamiento observable se conserva. La CPU empieza directamente en código útil, el fichero no contiene relleno oculto y el mapa permite explicar hasta el último byte. Renombrar o ampliar el `.x64` con un índice interno queda descartado; ese papel corresponde a un futuro contenedor de herramientas, no a la imagen ejecutable.
+
+### Decisión 0024 — Fase 3: sintaxis común, descriptor por arquitectura e intrínsecos explícitos (2026-12-06)
+
+* **Contexto:** el compilador ya emite x64 real y el lenguaje se define en una capa común (`FLUENT_SYNTAX.md`) con una implementación específica (`FLUENT_SYNTAX_X64.md`). Para incorporar ARM64 o RISC-V sin crear lenguajes distintos, hace falta separar lo portable de lo físico y fijar cómo se expone una capacidad exclusiva de una CPU.
+* **Decisión:**
+  1. **Un solo lenguaje:** no se bifurca la sintaxis por arquitectura. El núcleo común define estructura, `Bit`/`Byte`, contratos, diagnósticos y verbos comunes; cada arquitectura tiene su documento con registros, codificaciones, banderas, alineación y convención de llamada.
+  2. **Descriptor de target:** el compilador consume una descripción por arquitectura (registros, vistas, verbos, encoding, flags, endianness, memoria, llamadas, layout e intrínsecos). El `.fproj` selecciona el target mediante `architecture`.
+  3. **Intrínsecos explícitos:** una instrucción o recurso exclusivo se expone con un verbo documentado y diagnosticable. Si el target no lo soporta, se rechaza; no hay traducción silenciosa ni respaldo oculto que cambie el resultado observable.
+  4. **Mismo resultado observable:** un programa escrito solo con el núcleo común debe producir el mismo resultado en todas las arquitecturas soportadas. La verificación se hace ejecutando cada imagen en su entorno real o emulado, no comparando bytes entre ISAs.
+  5. **Imagen plana por target:** cada arquitectura conserva la regla de la Decisión 0023: entrada en el offset 0, secciones contiguas y mapa externo exacto.
+  6. **LSP estándar:** la Fase 3 añade un host JSON-RPC 2.0 por stdio que reutiliza el mismo `DocumentStore`, los mismos proveedores y el mismo motor de formateo, sin depender de WinUI.
+* **Consecuencias:** el estándar multi-arquitectura se extrae de implementaciones reales (x64 y una segunda ISA), no de una abstracción previa. El código que use intrínsecos deja de ser portable por diseño, mientras el núcleo común sigue siendo la vía recomendada. El detalle ejecutable vive en el plan local de Fase 3 (`plan-0005-fase3-multiarquitectura.md`).
+
+### Decisión 0025 — Fase 4: Partes `.bin` componibles y autoalojamiento incremental (2026-12-06)
+
+* **Contexto:** la publicación multi-proyecto de F2C compone fuentes, pero la reutilización binaria exige decidir qué contiene una Parte. Un `.x64` final no tiene exports, imports, reubicaciones ni información para recomponerse, así que no puede convertirse en Parte renombrándolo. Al mismo tiempo, la visión a largo plazo incluye formatos del ecosistema y un FluentASM que funcione sin sistema operativo previo.
+* **Decisión:**
+  1. **Una Parte es material componible:** debe transportar una representación que permita volver a componer y optimizar (fuente FluentASM o IR portable con contratos), junto con identidad, versión, target, dependencias y exports/imports. El código máquina con reubicaciones queda como modelo alternativo para cuando exista una necesidad real de enlazado rápido o distribución cerrada.
+  2. **Renombrar un `.x64` a `.bin` sigue prohibido:** la imagen final es un producto cerrado para una CPU; la Parte es una pieza para herramientas y enlazado.
+  3. **Formatos del ecosistema:** `.fproj` y `.fworkspace` binarios indexados, `fasm.fdoc` y `fasm_admin` se incorporan de forma versionada y validada, manteniendo la conversión con el texto simple legible.
+  4. **Herramientas del ecosistema:** el IDE y las herramientas propias podrán escribir, compilar y depurar Partes y herramientas en FluentASM, sin convertirse en gestor de paquetes ni en sistema de equipos.
+  5. **Autoalojamiento incremental:** el compilador actual en .NET sirve de bootstrap. La migración a FluentASM se hace por hitos verificables, con una ruta de recuperación si el compilador autoalojado falla.
+  6. **Metadatos fuera de la imagen:** el contenedor y el mapa describen la composición; el `.x64` ejecutable sigue siendo instrucciones y datos.
+* **Consecuencias:** la Fase 4 no promete un enlazador antes de tener un consumidor real ni convierte la imagen final en un contenedor. La ruta hacia Partes reutilizables y autoalojamiento queda abierta y documentada. El detalle ejecutable vive en el plan local de Fase 4 (`plan-0006-fase4-ecosistema-y-autoalojamiento.md`).
+
+### Decisión 0026 — Contexto válido de las superficies del IDE y apertura por proyecto (2026-12-07)
+
+* **Contexto:** el punto 1 de `idea-controles-sin-datos.md` detectó superficies que podían mostrarse sin datos reales: el editor y el gutter sin proyecto ni documento, la paleta de incidencias sin documento activo y la apertura de un `.fasm` suelto al margen de su proyecto. El IDE es un entorno de proyectos y no un editor de archivos sueltos; una opción que no puede aplicarse al contexto es ruido visual.
+* **Decisión:**
+  1. **Regla de UX:** una superficie u opción solo permanece visible si (a) ofrece una acción válida en ese estado, (b) es un anclaje que evita saltos de layout o (c) comunica un estado vacío explícito y veraz. Si no cumple ninguna de las tres, se oculta.
+  2. **Editor y gutter:** sin proyecto o workspace válido no se muestra el editor ni el gutter. Al abrir un documento, el gutter conserva un ancho estable de 24 DIP para la fuente actual, con independencia de que haya diagnósticos: no se colapsa para evitar que el texto se desplace.
+  3. **Estado vacío:** el área central muestra el logotipo y un mensaje de bienvenida con la acción válida (`Ctrl+O` o «Abrir proyecto…»). La acción se ofrece en el `StatusDock`; no se duplica un botón en la bienvenida.
+  4. **Paleta de incidencias:** `Ctrl+.` no abre la paleta sin documento activo. El feedback de ese caso pertenece al punto 3 de la idea.
+  5. **Paleta de comandos:** sigue siendo global sin proyecto (`/open`, `/statusdock-view` y ayuda). El filtrado por aplicabilidad pertenece al punto 3.
+  6. **Apertura de `.fasm`:** se busca primero el `.fproj` que declara la fuente y después el `.fworkspace` que incluye ese proyecto; el workspace tiene prioridad. Si no se resuelve un contexto único, no se abre el editor y se informa. La resolución es determinista y prefiere workspace sobre proyecto único.
+* **Consecuencias:** desaparece la edición de archivos sueltos en el IDE; un `.fasm` sin proyecto produce un mensaje contextual y, si ya hay un proyecto abierto, un diálogo informativo que no cierra el proyecto actual. El filtrado general de comandos y el feedback de comandos no aplicables quedan como deuda explícita del punto 3. El detalle ejecutable vive en `plan-0007-contexto-valido-superficies-ide.md` y el issue de la Decisión 0026.
+
 ## CI-CD (Integración y Despliegue Continuos)
 
 GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minutos de ejecución por cambios que aún están en revisión. La validación es local y obligatoria antes de abrir el PR:
 
 1. `dotnet build src/FluentASM.slnx` sin advertencias (`.editorconfig` y `TreatWarningsAsErrors`).
 2. `dotnet run --project src/FluentASM.Sample` con el `RESUMEN` final en orden; incluye la ejecución en memoria de M4 y, si QEMU está instalado, el arranque real de `serialBareMetal.img` (si no lo está, imprime la ruta y el comando sin fallar).
-3. Si el cambio toca el codificador x64, contraste de bytes con NASM y prueba de la `.img` en QEMU.
+3. Si el cambio toca el codificador x64 o el layout de la imagen, contraste de bytes con NASM y prueba de la `.img` en QEMU. Además, `fluentasm build <ruta> --map` debe mostrar una entrada en el offset 0 y una suma de secciones igual al tamaño exacto del `.x64`, sin relleno oculto.
 4. Si el cambio toca los iconos del IDE, `pwsh -File src/FluentASM_IDE/Assets/Icons/verify-fluent-icons.ps1` (contrasta el catálogo, el enum y el manifiesto de Fluent UI System Icons con los SVG oficiales del commit fijado; `-RefreshOfficial` vuelve a descargarlos).
 5. Si el cambio toca F2B, abrir `src/fSample/fSample.fproj` y ejecutar `F5` o `/run`: la consola de QEMU debe mostrar `FluentASM bare metal en QEMU` y `10 + 20 = 30`. Este proyecto es el banco manual; los `samples` de `FluentASM.Sample` siguen siendo el banco automático.
 6. Si el cambio toca F2C, abrir `src/myCalculator/myCalculator.fworkspace`: el selector split debe avanzar y abrir la lista sin perder el foco, `Ctrl+/` debe abrir la paleta, `Ctrl+B` solo debe generar `src/myCalculator/myCalculator.x64` y `F5` debe producir la `.img` en la misma raíz y mostrar `82` por COM1.
+7. Si el cambio toca F2D, ejecutar `fluentasm build src/myCalculator/myCalculator.fworkspace --map`: debe escribir solo `src/myCalculator/myCalculator.x64`, imprimir el mapa con `main`, `sumar` y `restar` y no crear artefactos en `src/core/`, `src/additionOperation/` ni `src/subtractionOperation/`. `FluentASM.Sample` ya valida esa coherencia en su sección F2D.
 
 La automatización solo actúa cuando un PR **ya está mergeado**:
 

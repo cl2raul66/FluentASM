@@ -39,9 +39,6 @@ public sealed class ImageBuildResult
 /// </summary>
 public static class X64ImageBuilder
 {
-    private const int DataAlignment = 16;
-    private const int PrologueSize = 5;
-
     /// <summary>Construye la imagen plana a partir del AST y del análisis semántico.</summary>
     /// <param name="root">Raíz sintáctica del programa.</param>
     /// <param name="semantics">Resultado de M2 (tabla de símbolos y diagnósticos).</param>
@@ -90,30 +87,42 @@ public static class X64ImageBuilder
             return ImageBuildResult.Failed(bag);
         }
 
-        var layout = Relax(semantics.Symbols, routines, entryIndex, bag);
+        // La CPU arranca en el primer byte de la imagen. La rutina de entrada se
+        // emite en el offset 0 y el resto conserva el orden de declaración, de
+        // modo que no hace falta ningún salto inicial.
+        var orderedRoutines = new List<EncodingRoutine>(routines.Count)
+        {
+            routines[entryIndex],
+        };
+        for (var index = 0; index < routines.Count; index++)
+        {
+            if (index != entryIndex)
+            {
+                orderedRoutines.Add(routines[index]);
+            }
+        }
+
+        var layout = Relax(semantics.Symbols, orderedRoutines, bag);
         if (bag.HasErrors)
         {
             return ImageBuildResult.Failed(bag);
         }
 
         var data = BuildData(dataDefinitions);
-        var dataOffset = data.Entries.Count == 0
-            ? layout.ExecuteSize
-            : Align(layout.ExecuteSize, DataAlignment);
-        var image = Compose(layout, data, dataOffset, entryIndex, bag);
+        var dataOffset = layout.ExecuteSize;
+        var image = Compose(layout, data, dataOffset, bag);
         if (bag.HasErrors)
         {
             return ImageBuildResult.Failed(bag);
         }
 
-        var map = CreateMap(layout, data, dataOffset, entryIndex, entry, image);
+        var map = CreateMap(layout, data, dataOffset, entry, image);
         return new ImageBuildResult(image, map, bag);
     }
 
     private static LayoutSnapshot Relax(
         SymbolTable symbols,
         IReadOnlyList<EncodingRoutine> routines,
-        int entryIndex,
         DiagnosticBag diagnostics)
     {
         var near = new HashSet<(int Routine, int Action)>();
@@ -123,7 +132,7 @@ public static class X64ImageBuilder
         for (var iteration = 0; ; iteration++)
         {
             var iterationDiagnostics = new DiagnosticBag();
-            snapshot = EncodeLayout(symbols, routines, entryIndex, near, iterationDiagnostics);
+            snapshot = EncodeLayout(symbols, routines, near, iterationDiagnostics);
             var promoted = false;
 
             foreach (var instruction in snapshot.Instructions)
@@ -182,12 +191,11 @@ public static class X64ImageBuilder
     private static LayoutSnapshot EncodeLayout(
         SymbolTable symbols,
         IReadOnlyList<EncodingRoutine> routines,
-        int entryIndex,
         IReadOnlySet<(int Routine, int Action)> near,
         DiagnosticBag diagnostics)
     {
         var encoder = new X64InstructionEncoder(symbols, diagnostics);
-        var cursor = entryIndex == 0 ? 0 : PrologueSize;
+        var cursor = 0;
         var routineSnapshots = new List<RoutineSnapshot>(routines.Count);
         var instructions = new List<InstructionSnapshot>();
 
@@ -276,11 +284,11 @@ public static class X64ImageBuilder
         LayoutSnapshot layout,
         DataLayout data,
         int dataOffset,
-        int entryIndex,
         DiagnosticBag diagnostics)
     {
+        // Imagen = instrucciones + datos, sin relleno de alineación. La sección
+        // .execute ocupa exactamente [0, ExecuteSize) y .data empieza justo ahí.
         var image = new byte[dataOffset + data.Bytes.Length];
-        Array.Fill(image, (byte)0x90, 0, dataOffset);
         if (data.Bytes.Length > 0)
         {
             Array.Copy(data.Bytes, 0, image, dataOffset, data.Bytes.Length);
@@ -294,13 +302,6 @@ public static class X64ImageBuilder
                 image,
                 instruction.Offset,
                 instruction.Instruction.Bytes.Length);
-        }
-
-        if (entryIndex != 0)
-        {
-            var entryOffset = layout.Routines[entryIndex].Offset;
-            image[0] = 0xE9;
-            WriteInt32(image, 1, entryOffset - PrologueSize);
         }
 
         var routineOffsets = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -520,21 +521,10 @@ public static class X64ImageBuilder
         LayoutSnapshot layout,
         DataLayout data,
         int dataOffset,
-        int entryIndex,
         string entryPoint,
         byte[] image)
     {
         var instructions = new List<ImageInstruction>();
-        if (entryIndex != 0)
-        {
-            instructions.Add(new ImageInstruction(
-                0,
-                image[..PrologueSize],
-                $"jmp near {entryPoint}",
-                "<entrada>",
-                null));
-        }
-
         foreach (var instruction in layout.Instructions)
         {
             instructions.Add(new ImageInstruction(
@@ -547,11 +537,11 @@ public static class X64ImageBuilder
 
         var sections = new List<ImageSection>
         {
-            new(".execute", 0, layout.ExecuteSize, 0x90),
+            new(".execute", 0, layout.ExecuteSize),
         };
         if (data.Bytes.Length > 0)
         {
-            sections.Add(new ImageSection(".data", dataOffset, data.Bytes.Length, 0x00));
+            sections.Add(new ImageSection(".data", dataOffset, data.Bytes.Length));
         }
 
         var symbols = new List<ImageSymbol>();
@@ -587,7 +577,8 @@ public static class X64ImageBuilder
 
         return new ImageMap(
             entryPoint,
-            layout.Routines[entryIndex].Offset,
+            layout.Routines[0].Offset,
+            image.Length,
             sections,
             symbols,
             instructions);
@@ -595,9 +586,6 @@ public static class X64ImageBuilder
 
     private static string Describe(EncodingRoutine routine) =>
         routine.Name ?? "<implícita>";
-
-    private static int Align(int value, int alignment) =>
-        (value + alignment - 1) & ~(alignment - 1);
 
     private static void CopyDiagnostics(DiagnosticBag source, DiagnosticBag destination)
     {
