@@ -147,7 +147,8 @@
                                                 Background="{ThemeResource SurfaceContainerBrush}"
                                                 BorderBrush="{ThemeResource OutlineVariantBrush}"
                                                 BorderThickness="1"
-                                                CornerRadius="4">
+                                                CornerRadius="4"
+                                                Visibility="{Binding ShortcutVisibility, Mode=OneWay}">
                                                 <TextBlock
                                                     FontFamily="{StaticResource CodeFontFamily}"
                                                     FontSize="10.5"

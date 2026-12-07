@@ -22,6 +22,7 @@ public interface ICommandPaletteItem
 
     SolidColorBrush ItemBackground { get; }
     Visibility ActiveIndicatorVisibility { get; }
+    Visibility ShortcutVisibility { get; }
     SolidColorBrush IconBrush { get; }
 
     void RefreshTheme();

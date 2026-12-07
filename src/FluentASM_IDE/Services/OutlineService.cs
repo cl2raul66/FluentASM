@@ -91,9 +91,13 @@ public sealed class OutlineService
     /// <summary>
     /// Muestra el outline del documento actual.
     /// </summary>
-    public void Show()
+    /// <returns>
+    /// <see langword="true"/> si el flyout está abierto o ya lo estaba;
+    /// <see langword="false"/> si el documento no tiene símbolos.
+    /// </returns>
+    public bool Show()
     {
-        if (_isOpen) return;
+        if (_isOpen) return true;
 
         _stack.Children.Clear();
 
@@ -103,16 +107,19 @@ public sealed class OutlineService
             AddSymbolBlock(symbol, 0);
         }
 
-        if (_stack.Children.Count > 0)
+        if (_stack.Children.Count == 0)
         {
-            _isOpen = true;
-            _flyout.ShowAt(_editor, new FlyoutShowOptions
-            {
-                Placement = FlyoutPlacementMode.Top,
-                Position = new Point(16, 80),
-                ShowMode = FlyoutShowMode.Transient
-            });
+            return false;
         }
+
+        _isOpen = true;
+        _flyout.ShowAt(_editor, new FlyoutShowOptions
+        {
+            Placement = FlyoutPlacementMode.Top,
+            Position = new Point(16, 80),
+            ShowMode = FlyoutShowMode.Transient
+        });
+        return true;
     }
 
     private void AddSymbolBlock(DocumentSymbol symbol, int indentLevel)

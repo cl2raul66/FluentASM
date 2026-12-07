@@ -14,6 +14,22 @@ public partial class CommandPaletteItem : ObservableObject, ICommandPaletteItem
     public string Command { get; set; } = string.Empty;
 
     /// <summary>
+    /// Contexto mínimo que necesita el comando para poder ejecutarse.
+    /// </summary>
+    public CommandContext Context { get; set; } = CommandContext.Always;
+
+    /// <summary>
+    /// Indica si el comando puede ejecutarse con el contexto actual.
+    /// </summary>
+    public bool IsApplicable(bool hasProject, bool hasDocument) => Context switch
+    {
+        CommandContext.Always => true,
+        CommandContext.Document => hasDocument,
+        CommandContext.Project => hasProject,
+        _ => false
+    };
+
+    /// <summary>
     /// Descripción del comando. Es observable para que los elementos con
     /// estado reflejen el cambio sin reabrir la paleta.
     /// </summary>
@@ -36,6 +52,12 @@ public partial class CommandPaletteItem : ObservableObject, ICommandPaletteItem
     public bool IsCommand { get; set; } = true;
 
     /// <summary>
+    /// Indica si la fila es una referencia estática de ayuda y no una acción.
+    /// Las referencias solo se muestran al filtrar, fuera de la vista inicial.
+    /// </summary>
+    public bool IsReference { get; set; }
+
+    /// <summary>
     /// Marca una fila que solo es un encabezado de sección («Más usados»,
     /// «Todos»). No se puede seleccionar ni ejecutar.
     /// </summary>
@@ -56,6 +78,12 @@ public partial class CommandPaletteItem : ObservableObject, ICommandPaletteItem
     public Visibility ActiveIndicatorVisibility => IsActive ? Visibility.Visible : Visibility.Collapsed;
 
     public Visibility HeaderVisibility => IsSectionHeader ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>
+    /// Visibilidad del badge de atajo. Un elemento sin atajo no dibuja el
+    /// contenedor vacío: si no hay dato, no hay badge.
+    /// </summary>
+    public Visibility ShortcutVisibility => string.IsNullOrWhiteSpace(Shortcut) ? Visibility.Collapsed : Visibility.Visible;
 
     public Visibility RowVisibility => IsSectionHeader ? Visibility.Collapsed : Visibility.Visible;
 

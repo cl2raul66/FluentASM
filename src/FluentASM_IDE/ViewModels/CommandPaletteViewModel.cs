@@ -21,6 +21,8 @@ namespace FluentASM_IDE.ViewModels;
 /// </summary>
 public partial class CommandPaletteViewModel : UiThreadRecipient,
     IRecipient<DocumentUriChangedMessage>,
+    IRecipient<DocumentStateChangedMessage>,
+    IRecipient<ProjectPresentationChangedMessage>,
     IRecipient<ThemeChangedMessage>,
     IRecipient<StatusDockViewModeChangedMessage>
 {
@@ -30,6 +32,8 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
     private readonly IncidentRecorder _incidentRecorder;
     private readonly Dictionary<string, int> _usageCounts = new(StringComparer.Ordinal);
     private string _documentUri = "file:///";
+    private bool _hasProject;
+    private bool _hasDocument;
     private CommandPaletteItem? _statusDockViewCommand;
 
     [ObservableProperty]
@@ -89,6 +93,13 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             return;
         }
 
+        if (item.IsCommand && TryGetUnavailableMessage(item.Command, out string? unavailable))
+        {
+            Messenger.Send(new StatusTextChangedMessage(unavailable!));
+            IsOpen = false;
+            return;
+        }
+
         if (item.IsCommand)
         {
             _usageCounts[item.Command] = _usageCounts.GetValueOrDefault(item.Command) + 1;
@@ -111,13 +122,52 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
     }
 
     /// <summary>
-    /// Sustituye la lista visible por los últimos sucesos registrados.
-    /// Devuelve <c>false</c> si el registro está vacío.
+    /// Indica si un comando está bloqueado por el contexto actual y, en ese
+    /// caso, devuelve el motivo que debe mostrarse en el dock.
     /// </summary>
-    public bool ShowEventsLog()
+    public bool TryGetUnavailableMessage(string command, out string? message)
     {
-        var incidents = _incidentRecorder.ReadCurrentLog().ToList();
-        if (incidents.Count == 0)
+        CommandPaletteItem? item = AllCommands.FirstOrDefault(candidate =>
+            string.Equals(candidate.Command, command, StringComparison.OrdinalIgnoreCase));
+
+        if (item is null || item.IsApplicable(_hasProject, _hasDocument))
+        {
+            message = null;
+            return false;
+        }
+
+        message = BuildUnavailableMessage(item.Command);
+        return true;
+    }
+
+    private static string BuildUnavailableMessage(string command) => command switch
+    {
+        ShellCommands.Build => "Compilación no disponible: abre un proyecto FluentASM.",
+        ShellCommands.Run => "Ejecución no disponible: abre un proyecto FluentASM.",
+        ShellCommands.Save => "Guardado no disponible: no hay documento activo.",
+        "/format" => "Formateo no disponible: no hay documento activo.",
+        "/revalidate" => "Revalidación no disponible: no hay documento activo.",
+        "/outline" or ShellCommands.Symbols =>
+            "Navegación de símbolos no disponible: no hay documento activo.",
+        _ => $"El comando {command} no está disponible en este contexto."
+    };
+
+    /// <summary>
+    /// Sustituye la lista visible por los últimos sucesos registrados.
+    /// </summary>
+    /// <param name="unavailable">
+    /// <see langword="true"/> si el registro existe pero no se pudo leer porque
+    /// otro proceso lo mantiene bloqueado.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> si se mostraron sucesos; <see langword="false"/>
+    /// si el registro está vacío o no se pudo leer.
+    /// </returns>
+    public bool ShowEventsLog(out bool unavailable)
+    {
+        bool read = _incidentRecorder.TryReadCurrentLog(out List<IncidentEntry> incidents);
+        unavailable = !read;
+        if (!read || incidents.Count == 0)
         {
             return false;
         }
@@ -181,6 +231,34 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         RunOnUiThread(() => _documentUri = message.DocumentUri);
     }
 
+    void IRecipient<DocumentStateChangedMessage>.Receive(DocumentStateChangedMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RunOnUiThread(() =>
+        {
+            _hasDocument = message.HasDocument;
+            RefreshForContext();
+        });
+    }
+
+    void IRecipient<ProjectPresentationChangedMessage>.Receive(
+        ProjectPresentationChangedMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RunOnUiThread(() =>
+        {
+            _hasProject = message.HasProject;
+            if (!_hasProject)
+            {
+                // Un documento solo puede existir dentro de un proyecto: al
+                // cerrar el último, tampoco hay comandos de edición válidos.
+                _hasDocument = false;
+            }
+
+            RefreshForContext();
+        });
+    }
+
     void IRecipient<ThemeChangedMessage>.Receive(ThemeChangedMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -215,6 +293,14 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         });
     }
 
+    private void RefreshForContext()
+    {
+        if (IsOpen)
+        {
+            FilterCommands(CommandQuery);
+        }
+    }
+
     private void FilterCommands(string query)
     {
         FilteredCommands.Clear();
@@ -223,6 +309,13 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         // Prefijo @: mostrar símbolos del documento en lugar de comandos.
         if (trimmed.StartsWith('@'))
         {
+            if (!_hasDocument)
+            {
+                AddMessage("Sin documento", "Abre un proyecto para navegar por símbolos.");
+                ResetActiveItem();
+                return;
+            }
+
             var symbolQuery = trimmed.Length > 1 ? trimmed[1..] : string.Empty;
             FilterSymbols(symbolQuery);
             if (FilteredCommands.Count == 0)
@@ -245,6 +338,11 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
 
         foreach (var command in AllCommands)
         {
+            if (!command.IsApplicable(_hasProject, _hasDocument))
+            {
+                continue;
+            }
+
             if (command.Command.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
                 command.Description.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
                 command.Category.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
@@ -270,16 +368,26 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         IReadOnlyList<CommandPaletteItem> mostUsed = GetMostUsedCommands();
         var alreadyShown = new HashSet<CommandPaletteItem>(mostUsed);
 
-        AddSectionHeader("Más usados");
-        foreach (CommandPaletteItem command in mostUsed)
+        if (mostUsed.Count > 0)
         {
-            FilteredCommands.Add(command);
+            AddSectionHeader("Más usados");
+            foreach (CommandPaletteItem command in mostUsed)
+            {
+                FilteredCommands.Add(command);
+            }
         }
 
         AddSectionHeader("Todos");
         foreach (CommandPaletteItem command in AllCommands)
         {
-            if (!alreadyShown.Contains(command))
+            // La ayuda y la referencia se consultan escribiendo: no compiten
+            // con las acciones en la vista inicial.
+            if (command.IsReference)
+            {
+                continue;
+            }
+
+            if (command.IsApplicable(_hasProject, _hasDocument) && !alreadyShown.Contains(command))
             {
                 FilteredCommands.Add(command);
             }
@@ -289,7 +397,9 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
     private IReadOnlyList<CommandPaletteItem> GetMostUsedCommands()
     {
         return AllCommands
-            .Where(command => command.IsCommand)
+            .Where(command => command.IsCommand
+                && command.IsApplicable(_hasProject, _hasDocument)
+                && _usageCounts.GetValueOrDefault(command.Command) > 0)
             .OrderByDescending(command => _usageCounts.GetValueOrDefault(command.Command))
             .ThenBy(command => AllCommands.IndexOf(command))
             .Take(MaxMostUsedCommands)
@@ -402,6 +512,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         AllCommands.Add(new CommandPaletteItem
         {
             Command = "/revalidate",
+            Context = CommandContext.Document,
             Description = "Volver a validar el documento con el LSP en memoria",
             Shortcut = "",
             Category = "Comandos (/)",
@@ -426,6 +537,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         AllCommands.Add(new CommandPaletteItem
         {
             Command = "/save",
+            Context = CommandContext.Document,
             Description = "Guardar el archivo fuente actual (.fasm)",
             Shortcut = "Ctrl+S",
             Category = "Comandos (/)",
@@ -438,6 +550,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         AllCommands.Add(new CommandPaletteItem
         {
             Command = "/format",
+            Context = CommandContext.Document,
             Description = "Formatear el documento o la selección con el Pacto v1",
             Shortcut = "Ctrl+K, Ctrl+D",
             Category = "Comandos (/)",
@@ -450,6 +563,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         AllCommands.Add(new CommandPaletteItem
         {
             Command = "/outline",
+            Context = CommandContext.Document,
             Description = "Mostrar el outline de símbolos del documento",
             Shortcut = "",
             Category = "Comandos (/)",
@@ -462,6 +576,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         AllCommands.Add(new CommandPaletteItem
         {
             Command = "/symbols",
+            Context = CommandContext.Document,
             Description = "Navegar a símbolo (datos, rutinas, etiquetas) — Ctrl+Shift+O",
             Shortcut = "Ctrl+Shift+O",
             Category = "Comandos (/)",
@@ -478,7 +593,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Comandos (/)",
             Icon = FluentIconKind.Timeline,
-            IconColorHex = "#FFD4BE",
+            IconColorHex = "#60CDFF",
             IsActive = false,
             IsCommand = true
         });
@@ -486,6 +601,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         AllCommands.Add(new CommandPaletteItem
         {
             Command = "/build",
+            Context = CommandContext.Project,
             Description = "Compilar el proyecto y generar la imagen .x64",
             Shortcut = "Ctrl+B",
             Category = "Comandos (/)",
@@ -498,6 +614,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         AllCommands.Add(new CommandPaletteItem
         {
             Command = "/run",
+            Context = CommandContext.Project,
             Description = "Compilar el proyecto y arrancarlo en QEMU",
             Shortcut = "F5",
             Category = "Comandos (/)",
@@ -528,9 +645,10 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Ayuda y Referencia",
             Icon = FluentIconKind.Register,
-            IconColorHex = "#81CFFF",
+            IconColorHex = "#60CDFF",
             IsActive = false,
-            IsCommand = false
+            IsCommand = false,
+            IsReference = true
         });
 
         AllCommands.Add(new CommandPaletteItem
@@ -540,9 +658,10 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Ayuda y Referencia",
             Icon = FluentIconKind.Branch,
-            IconColorHex = "#FFD4BE",
+            IconColorHex = "#60CDFF",
             IsActive = false,
-            IsCommand = false
+            IsCommand = false,
+            IsReference = true
         });
 
         AllCommands.Add(new CommandPaletteItem
@@ -552,9 +671,10 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Ayuda y Referencia",
             Icon = FluentIconKind.Flag,
-            IconColorHex = "#FFD4BE",
+            IconColorHex = "#60CDFF",
             IsActive = false,
-            IsCommand = false
+            IsCommand = false,
+            IsReference = true
         });
 
         AllCommands.Add(new CommandPaletteItem
@@ -564,9 +684,10 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Ayuda y Referencia",
             Icon = FluentIconKind.Database,
-            IconColorHex = "#B4E4FF",
+            IconColorHex = "#60CDFF",
             IsActive = false,
-            IsCommand = false
+            IsCommand = false,
+            IsReference = true
         });
 
         FilterCommands("/");
