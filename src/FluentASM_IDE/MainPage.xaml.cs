@@ -369,7 +369,17 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void SaveCurrentFile() => ViewModel.SaveSource();
+    private void SaveCurrentFile()
+    {
+        if (ViewModel.CommandPalette.TryGetUnavailableMessage(
+                ShellCommands.Save, out string? unavailable))
+        {
+            ViewModel.StatusText = unavailable!;
+            return;
+        }
+
+        ViewModel.SaveSource();
+    }
 
     #endregion
 

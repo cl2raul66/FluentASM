@@ -292,8 +292,20 @@
                 </Button>
             </StackPanel>
 
-            <!--  La columna central es un anclaje de layout: separa la zona de
-                  proyecto de la de formato sin contenido propio.  -->
+            <!--  La columna central muestra el estado vigente sin desplazar
+                  las zonas laterales: el texto se recorta si no cabe.  -->
+            <TextBlock
+                Grid.Column="1"
+                Margin="12,0"
+                VerticalAlignment="Center"
+                FontFamily="{StaticResource CodeFontFamily}"
+                FontSize="11"
+                Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="NoWrap"
+                ToolTipService.ToolTip="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+                Visibility="{x:Bind ViewModel.StatusTextVisibility, Mode=OneWay}" />
 
             <!--  ==============================================  -->
             <!--  ZONA DERECHA: FORMATO, CURSOR Y ARQUITECTURA     -->

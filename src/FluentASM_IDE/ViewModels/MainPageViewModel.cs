@@ -1211,6 +1211,12 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 break;
 
             case ShellCommands.Save:
+                if (CommandPalette.TryGetUnavailableMessage(ShellCommands.Save, out string? unavailable))
+                {
+                    StatusText = unavailable!;
+                    break;
+                }
+
                 SaveRequested?.Invoke();
                 break;
 
@@ -1252,9 +1258,11 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 break;
 
             case "/events":
-                if (!CommandPalette.ShowEventsLog())
+                if (!CommandPalette.ShowEventsLog(out bool unavailable))
                 {
-                    StatusText = "Registro de sucesos vacío.";
+                    StatusText = unavailable
+                        ? "No se pudo leer el registro de sucesos."
+                        : "Registro de sucesos vacío.";
                 }
                 break;
 

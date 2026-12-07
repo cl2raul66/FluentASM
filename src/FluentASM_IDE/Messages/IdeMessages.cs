@@ -56,6 +56,12 @@ public sealed record PublicationArtifactsChangedMessage(
 public sealed record DocumentUriChangedMessage(string DocumentUri);
 
 /// <summary>
+/// Indica si el editor tiene un documento activo. La paleta de comandos lo usa
+/// para no ofrecer comandos de edición sin documento.
+/// </summary>
+public sealed record DocumentStateChangedMessage(bool HasDocument);
+
+/// <summary>
 /// Estado persistente de la compilación para el dock de estado.
 /// </summary>
 public sealed record BuildStateChangedMessage(BuildState State);

@@ -52,7 +52,8 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     private string? _imagePath;
 
     [ObservableProperty]
-    public partial string StatusText { get; set; } = "Listo";
+    [NotifyPropertyChangedFor(nameof(StatusTextVisibility))]
+    public partial string StatusText { get; set; } = string.Empty;
 
     /// <summary>
     /// Título visible del proyecto o workspace: <c>fSample</c> o
@@ -187,6 +188,13 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     /// <summary>Las zonas de estado y sesión solo existen con un proyecto.</summary>
     public Visibility ProjectContentVisibility =>
         HasProject ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>
+    /// Visibilidad del estado: sin mensaje, el centro del dock queda libre en
+    /// lugar de mostrar un texto vacío o un «Listo» fuera de contexto.
+    /// </summary>
+    public Visibility StatusTextVisibility =>
+        string.IsNullOrWhiteSpace(StatusText) ? Visibility.Collapsed : Visibility.Visible;
 
     public string CursorPositionFormatted => $"Ln {CurrentLine}, Col {CurrentCol}";
 
