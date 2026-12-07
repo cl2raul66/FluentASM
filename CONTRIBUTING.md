@@ -562,6 +562,18 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   6. **Metadatos fuera de la imagen:** el contenedor y el mapa describen la composición; el `.x64` ejecutable sigue siendo instrucciones y datos.
 * **Consecuencias:** la Fase 4 no promete un enlazador antes de tener un consumidor real ni convierte la imagen final en un contenedor. La ruta hacia Partes reutilizables y autoalojamiento queda abierta y documentada. El detalle ejecutable vive en el plan local de Fase 4 (`plan-0006-fase4-ecosistema-y-autoalojamiento.md`).
 
+### Decisión 0026 — Contexto válido de las superficies del IDE y apertura por proyecto (2026-12-07)
+
+* **Contexto:** el punto 1 de `idea-controles-sin-datos.md` detectó superficies que podían mostrarse sin datos reales: el editor y el gutter sin proyecto ni documento, la paleta de incidencias sin documento activo y la apertura de un `.fasm` suelto al margen de su proyecto. El IDE es un entorno de proyectos y no un editor de archivos sueltos; una opción que no puede aplicarse al contexto es ruido visual.
+* **Decisión:**
+  1. **Regla de UX:** una superficie u opción solo permanece visible si (a) ofrece una acción válida en ese estado, (b) es un anclaje que evita saltos de layout o (c) comunica un estado vacío explícito y veraz. Si no cumple ninguna de las tres, se oculta.
+  2. **Editor y gutter:** sin proyecto o workspace válido no se muestra el editor ni el gutter. Al abrir un documento, el gutter conserva un ancho estable de 24 DIP para la fuente actual, con independencia de que haya diagnósticos: no se colapsa para evitar que el texto se desplace.
+  3. **Estado vacío:** el área central muestra el logotipo y un mensaje de bienvenida con la acción válida (`Ctrl+O` o «Abrir proyecto…»). La acción se ofrece en el `StatusDock`; no se duplica un botón en la bienvenida.
+  4. **Paleta de incidencias:** `Ctrl+.` no abre la paleta sin documento activo. El feedback de ese caso pertenece al punto 3 de la idea.
+  5. **Paleta de comandos:** sigue siendo global sin proyecto (`/open`, `/statusdock-view` y ayuda). El filtrado por aplicabilidad pertenece al punto 3.
+  6. **Apertura de `.fasm`:** se busca primero el `.fproj` que declara la fuente y después el `.fworkspace` que incluye ese proyecto; el workspace tiene prioridad. Si no se resuelve un contexto único, no se abre el editor y se informa. La resolución es determinista y prefiere workspace sobre proyecto único.
+* **Consecuencias:** desaparece la edición de archivos sueltos en el IDE; un `.fasm` sin proyecto produce un mensaje contextual y, si ya hay un proyecto abierto, un diálogo informativo que no cierra el proyecto actual. El filtrado general de comandos y el feedback de comandos no aplicables quedan como deuda explícita del punto 3. El detalle ejecutable vive en `plan-0007-contexto-valido-superficies-ide.md` y el issue de la Decisión 0026.
+
 ## CI-CD (Integración y Despliegue Continuos)
 
 GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minutos de ejecución por cambios que aún están en revisión. La validación es local y obligatoria antes de abrir el PR:

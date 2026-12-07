@@ -69,6 +69,21 @@ public partial class MainPageViewModel : UiThreadRecipient,
         set => StatusDock.StatusText = value;
     }
 
+    /// <summary>Mensaje por defecto de la superficie de bienvenida sin proyecto.</summary>
+    public const string DefaultWelcomeMessage = "Abre un proyecto para comenzar.";
+
+    private string _welcomeMessage = DefaultWelcomeMessage;
+
+    /// <summary>
+    /// Mensaje contextual de la bienvenida que se muestra cuando no hay un
+    /// documento abierto. Nunca describe opciones de escritura.
+    /// </summary>
+    public string WelcomeMessage
+    {
+        get => _welcomeMessage;
+        private set => SetProperty(ref _welcomeMessage, value);
+    }
+
     private BuildState _compilation = BuildState.NotCompiled;
 
     /// <summary>Estado persistente de la última compilación.</summary>
@@ -221,6 +236,14 @@ public partial class MainPageViewModel : UiThreadRecipient,
     /// <summary>Abre la paleta de incidencias: errores y advertencias (Ctrl+.).</summary>
     public void OpenIncidentsPalette()
     {
+        // Sin documento no hay diagnósticos que consultar. El feedback de este
+        // caso pertenece al punto 3; aquí solo se evita abrir una superficie
+        // que no puede mostrar nada.
+        if (!Editor.HasOpenDocument)
+        {
+            return;
+        }
+
         CommandPalette.Close();
         IncidentsPalette.Open();
         IncidentsPaletteOpened?.Invoke();
@@ -232,9 +255,26 @@ public partial class MainPageViewModel : UiThreadRecipient,
     /// </summary>
     public void OpenIncidentsPalette(IncidentSection section)
     {
+        if (!Editor.HasOpenDocument)
+        {
+            return;
+        }
+
         CommandPalette.Close();
         IncidentsPalette.Open(section);
         IncidentsPaletteOpened?.Invoke();
+    }
+
+    /// <summary>
+    /// Muestra la superficie de bienvenida con un mensaje contextual. Se usa
+    /// cuando la activación de un archivo no permite resolver un proyecto.
+    /// </summary>
+    /// <param name="message">Mensaje concreto; si es nulo o vacío se usa el predeterminado.</param>
+    public void ShowWelcomeWithoutProject(string? message = null)
+    {
+        WelcomeMessage = string.IsNullOrWhiteSpace(message)
+            ? DefaultWelcomeMessage
+            : message;
     }
 
     /// <summary>Abre la paleta con un prefijo ya escrito (por ejemplo, «/»).</summary>
@@ -250,12 +290,15 @@ public partial class MainPageViewModel : UiThreadRecipient,
     public void CloseIncidentsPalette() => IncidentsPalette.Close();
 
     /// <summary>
-    /// Abre un proyecto simple o archivo fuente, lo carga en el componente de
-    /// edición y sincroniza el título y el estado del shell.
+    /// Abre un proyecto simple y activa la fuente indicada, la carga en el
+    /// componente de edición y sincroniza el título y el estado del shell.
     /// </summary>
-    public void OpenProject(string sourcePath, string? projectFilePath = null)
+    /// <param name="sourcePath">Fuente que se quiere activar dentro del proyecto.</param>
+    /// <param name="projectFilePath">Ruta del <c>.fproj</c>; obligatoria.</param>
+    public void OpenProject(string sourcePath, string projectFilePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectFilePath);
 
         var fullSourcePath = Path.GetFullPath(sourcePath);
         if (!File.Exists(fullSourcePath))
@@ -263,17 +306,10 @@ public partial class MainPageViewModel : UiThreadRecipient,
             throw new FileNotFoundException($"No se encontró el archivo fuente '{fullSourcePath}'.");
         }
 
-        // Si se proporciona un .fproj, abrir el proyecto completo; si no, se
-        // intenta asociar con un .fproj de la misma carpeta o abrir suelto.
-        ProjectOpenResult openResult = projectFilePath is not null
-            ? _projectService.OpenFproj(projectFilePath)
-            : _projectService.OpenSourceFile(fullSourcePath);
-
+        ProjectOpenResult openResult = _projectService.OpenFproj(projectFilePath, fullSourcePath);
         if (!openResult.Success)
         {
-            StatusText = projectFilePath is not null
-                ? $"Error al abrir proyecto: {openResult.Error}"
-                : $"Error al abrir archivo: {openResult.Error}";
+            StatusText = $"Error al abrir proyecto: {openResult.Error}";
             return;
         }
 
@@ -292,6 +328,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
         IsProjectOpen = _projectService.HasProject;
         ProjectName = _projectService.ProjectName ?? string.Empty;
         SourceFilePath = _projectService.SourceFilePath ?? string.Empty;
+        WelcomeMessage = DefaultWelcomeMessage;
 
         // El editor es el dueño del documento: abre el archivo en el LSP y
         // publica el texto normalizado para que la vista lo muestre. La línea
@@ -313,11 +350,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
         PublishWorkspaceProjects();
 
         UpdateProjectPresentation();
-        if (!IsProjectOpen)
-        {
-            StatusText = $"Archivo abierto: {SourceFilePath}";
-        }
-        else if (_projectService.IsPart)
+        if (_projectService.IsPart)
         {
             StatusText = $"Parte abierta: {ProjectName} ({SourceFilePath}). "
                 + "Solo se publica desde su workspace.";
@@ -329,11 +362,15 @@ public partial class MainPageViewModel : UiThreadRecipient,
     }
 
     /// <summary>
-    /// Abre un workspace multi-proyecto y activa su primer proyecto declarado
-    /// sin añadir pestañas.
+    /// Abre un workspace multi-proyecto y activa la fuente indicada o, si no se
+    /// indica, el primer documento declarado.
     /// </summary>
     /// <param name="workspaceFilePath">Ruta del archivo <c>.fworkspace</c>.</param>
-    public bool OpenWorkspace(string workspaceFilePath)
+    /// <param name="initialSourcePath">
+    /// Fuente que se quiere activar. Si es nula o no pertenece al workspace, se
+    /// usa el primer documento.
+    /// </param>
+    public bool OpenWorkspace(string workspaceFilePath, string? initialSourcePath = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceFilePath);
 
@@ -346,6 +383,7 @@ public partial class MainPageViewModel : UiThreadRecipient,
 
         _projectService.Clear();
         IsProjectOpen = true;
+        WelcomeMessage = DefaultWelcomeMessage;
         _operationSequence++;
         Compilation = _workspaceService.Publication.Compilation;
         Execution = _workspaceService.Publication.Execution;
@@ -354,6 +392,12 @@ public partial class MainPageViewModel : UiThreadRecipient,
 
         StatusText = $"Workspace abierto: {_workspaceService.Workspace?.Name} "
             + $"({_workspaceService.Projects.Count} proyecto(s))";
+
+        if (!string.IsNullOrWhiteSpace(initialSourcePath))
+        {
+            ActivateWorkspaceDocument(initialSourcePath);
+        }
+
         return true;
     }
 
