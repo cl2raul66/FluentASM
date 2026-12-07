@@ -81,7 +81,12 @@ public sealed class ProjectService
     /// <summary>
     /// Abre un proyecto desde un archivo <c>.fproj</c> explícito.
     /// </summary>
-    public ProjectOpenResult OpenFproj(string fprojPath)
+    /// <param name="fprojPath">Ruta del archivo de proyecto.</param>
+    /// <param name="preferredSourcePath">
+    /// Fuente que se quiere activar. Si es nula o no pertenece al proyecto, se
+    /// usa la primera fuente declarada.
+    /// </param>
+    public ProjectOpenResult OpenFproj(string fprojPath, string? preferredSourcePath = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fprojPath);
 
@@ -103,14 +108,18 @@ public sealed class ProjectService
         }
 
         var project = result.Project!;
+        if (project.Sources.Count == 0)
+        {
+            return ProjectOpenResult.Failed(
+                $"El proyecto '{fullPath}' no declara archivos fuente.");
+        }
+
         ProjectFilePath = fullPath;
         ProjectDirectory = Path.GetDirectoryName(fullPath) ?? string.Empty;
         ProjectName = project.Name;
         Kind = project.Kind;
 
-        var source = project.Sources.Count > 0
-            ? project.Sources[0]
-            : throw new InvalidOperationException("El proyecto no declara archivos fuente.");
+        var source = FindPreferredSource(project, preferredSourcePath) ?? project.Sources[0];
 
         SourceFilePath = source.FullPath;
         _logger?.LogInformation(
@@ -120,44 +129,28 @@ public sealed class ProjectService
         return ProjectOpenResult.Succeeded(project, source.FullPath);
     }
 
-    /// <summary>
-    /// Abre un archivo <c>.fasm</c> directamente. Si existe un <c>.fproj</c> en la misma
-    /// carpeta con un nombre coincidente, se carga ese proyecto; de lo contrario se
-    /// abre el archivo fuente sin proyecto asociado.
-    /// </summary>
-    public ProjectOpenResult OpenSourceFile(string sourcePath)
+    private static SourceFile? FindPreferredSource(FluentProject project, string? preferredSourcePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
-
-        var fullPath = Path.GetFullPath(sourcePath);
-        if (!File.Exists(fullPath))
+        if (string.IsNullOrWhiteSpace(preferredSourcePath))
         {
-            return ProjectOpenResult.Failed($"No se encontró el archivo fuente '{fullPath}'.");
+            return null;
         }
 
-        var folder = Path.GetDirectoryName(fullPath) ?? string.Empty;
-        var fprojFiles = Directory.GetFiles(folder, "*.fproj");
-
-        // Intentar asociar con un .fproj cuyo name coincida con el nombre del .fasm
-        // o que sea el único de la carpeta.
-        if (fprojFiles.Length == 1)
+        string fullPreferred;
+        try
         {
-            var fprojResult = OpenFproj(fprojFiles[0]);
-            if (fprojResult.Success)
-            {
-                return fprojResult;
-            }
+            fullPreferred = Path.GetFullPath(preferredSourcePath);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException
+            or NotSupportedException
+            or PathTooLongException)
+        {
+            return null;
         }
 
-        // Sin proyecto asociado: abrir el archivo suelto.
-        SourceFilePath = fullPath;
-        ProjectDirectory = folder;
-        ProjectName = Path.GetFileNameWithoutExtension(fullPath);
-        ProjectFilePath = null;
-        Kind = ProjectKind.Application;
-
-        _logger?.LogInformation("Archivo fuente abierto sin proyecto: {Path}", fullPath);
-        return ProjectOpenResult.Succeeded(null, fullPath);
+        return project.Sources.FirstOrDefault(source =>
+            string.Equals(source.FullPath, fullPreferred, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

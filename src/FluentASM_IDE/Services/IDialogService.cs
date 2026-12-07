@@ -24,4 +24,10 @@ public interface IDialogService
         string message,
         string confirmButtonText,
         string cancelButtonText);
+
+    /// <summary>
+    /// Muestra un aviso modal de una sola acción. Se usa para informar de que
+    /// una activación no puede aplicarse sin cerrar el proyecto actual.
+    /// </summary>
+    Task ShowMessageAsync(string title, string message);
 }

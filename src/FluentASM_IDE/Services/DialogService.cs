@@ -46,6 +46,27 @@ public sealed class DialogService : IDialogService
     }
 
     /// <inheritdoc />
+    public async Task ShowMessageAsync(string title, string message)
+    {
+        Window? window = _windowProvider();
+        if (window?.Content is not FrameworkElement root || root.XamlRoot is not { } xamlRoot)
+        {
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = xamlRoot,
+            Title = title,
+            Content = message,
+            CloseButtonText = "Cerrar",
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        await dialog.ShowAsync();
+    }
+
+    /// <inheritdoc />
     public async Task<SaveChangesChoice> ShowSaveChangesAsync(int documentCount)
     {
         Window? window = _windowProvider();

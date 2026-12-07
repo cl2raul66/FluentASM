@@ -1,5 +1,6 @@
 using System;
 using FluentASM.Lsp.Diagnostics;
+using FluentASM_IDE.Helpers;
 using FluentASM_IDE.Models;
 using FluentASM_IDE.Services;
 using FluentASM_IDE.ViewModels;
@@ -9,6 +10,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.System;
 using Windows.UI.Core;
 using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
@@ -30,7 +32,11 @@ public sealed partial class MainPage : Page
     public MainPageViewModel ViewModel { get; } =
         App.Services.GetRequiredService<MainPageViewModel>();
 
+    /// <summary>Logotipo de la aplicación para el estado de bienvenida.</summary>
+    public BitmapImage AppLogoSource { get; } = ApplicationAssets.CreateTitleBarLogo();
+
     private readonly ProjectService _projectService;
+    private readonly ProjectResolver _projectResolver;
     private readonly IncidentRecorder _incidentRecorder;
     private readonly ISettingsService _settingsService;
     private readonly IFolderPickerService _folderPickerService;
@@ -41,6 +47,7 @@ public sealed partial class MainPage : Page
         InitializeComponent();
 
         _projectService = ViewModel.ProjectService;
+        _projectResolver = App.Services.GetRequiredService<ProjectResolver>();
         _incidentRecorder = App.Services.GetRequiredService<IncidentRecorder>();
         _settingsService = App.Services.GetRequiredService<ISettingsService>();
         _folderPickerService = App.Services.GetRequiredService<IFolderPickerService>();
@@ -82,7 +89,12 @@ public sealed partial class MainPage : Page
                 return;
             }
 
-            ViewModel.Editor.RequestFocus();
+            // Sin documento no hay editor visible: el foco se queda en la
+            // página para que los atajos globales sigan funcionando.
+            if (ViewModel.Editor.HasOpenDocument)
+            {
+                ViewModel.Editor.RequestFocus();
+            }
         };
     }
 
@@ -101,6 +113,8 @@ public sealed partial class MainPage : Page
             else
             {
                 ViewModel.StatusText = $"No se encontró la ruta activada: {activatedPath}";
+                ViewModel.ShowWelcomeWithoutProject(
+                    $"No se encontró la ruta activada «{activatedPath}».");
             }
 
             return;
@@ -207,8 +221,7 @@ public sealed partial class MainPage : Page
             }
             else if (extension == ".fasm")
             {
-                var result = _projectService.OpenSourceFile(fullPath);
-                ApplyProjectOpenResult(result, Path.GetDirectoryName(fullPath));
+                await OpenSourceWithProjectAsync(fullPath);
             }
             else
             {
@@ -223,9 +236,20 @@ public sealed partial class MainPage : Page
 
     private void ApplyProjectOpenResult(ProjectOpenResult result, string? openedFolder)
     {
-        if (!result.Success)
+        if (!result.Success
+            || result.SourcePath is null
+            || result.Project?.ProjectFilePath is null)
         {
-            ViewModel.StatusText = $"Error al abrir: {result.Error}";
+            string error = result.Error ?? "El proyecto no declara una fuente abrible.";
+            ViewModel.StatusText = $"Error al abrir: {error}";
+
+            // El estado vacío solo se actualiza si no hay nada abierto: un
+            // fallo al abrir otro proyecto no debe borrar el actual.
+            if (!ViewModel.IsProjectOpen && !ViewModel.IsWorkspaceOpen)
+            {
+                ViewModel.ShowWelcomeWithoutProject(error);
+            }
+
             return;
         }
 
@@ -234,13 +258,68 @@ public sealed partial class MainPage : Page
             _settingsService.SaveLastOpenedFolder(openedFolder);
         }
 
-        ViewModel.OpenProject(result.SourcePath!, result.Project?.ProjectFilePath);
+        ViewModel.OpenProject(result.SourcePath, result.Project.ProjectFilePath);
+        FocusEditorOrPage();
     }
 
-    private void OpenWorkspaceFile(string workspaceFilePath)
+    /// <summary>
+    /// Resuelve el proyecto (y, si procede, el workspace) al que pertenece un
+    /// <c>.fasm</c> y lo abre activando esa fuente concreta. Un archivo suelto
+    /// sin proyecto no se abre: el IDE trabaja con proyectos.
+    /// </summary>
+    private async Task OpenSourceWithProjectAsync(string sourcePath)
     {
-        if (!ViewModel.OpenWorkspace(workspaceFilePath))
+        SourceProjectResolution resolution = _projectResolver.Resolve(sourcePath);
+        if (!resolution.Success)
         {
+            await ReportUnresolvedSourceAsync(resolution);
+            return;
+        }
+
+        if (resolution.Kind is SourceProjectKind.Workspace
+            && resolution.WorkspaceFilePath is { } workspacePath)
+        {
+            OpenWorkspaceFile(workspacePath, resolution.SourceFilePath);
+            return;
+        }
+
+        if (resolution.ProjectFilePath is { } projectPath)
+        {
+            ProjectOpenResult result = _projectService.OpenFproj(projectPath, resolution.SourceFilePath);
+            ApplyProjectOpenResult(result, Path.GetDirectoryName(projectPath));
+            return;
+        }
+
+        await ReportUnresolvedSourceAsync(SourceProjectResolution.None(
+            sourcePath,
+            $"No se pudo resolver el proyecto de «{Path.GetFileName(sourcePath)}»."));
+    }
+
+    private async Task ReportUnresolvedSourceAsync(SourceProjectResolution resolution)
+    {
+        string message = resolution.Error
+            ?? "No se pudo abrir el archivo fuente porque no pertenece a un proyecto.";
+
+        ViewModel.StatusText = message;
+
+        if (ViewModel.IsProjectOpen || ViewModel.IsWorkspaceOpen)
+        {
+            await _dialogService.ShowMessageAsync("Abrir archivo fuente", message);
+            return;
+        }
+
+        ViewModel.ShowWelcomeWithoutProject(message);
+    }
+
+    private void OpenWorkspaceFile(string workspaceFilePath, string? initialSourcePath = null)
+    {
+        if (!ViewModel.OpenWorkspace(workspaceFilePath, initialSourcePath))
+        {
+            if (!ViewModel.IsProjectOpen && !ViewModel.IsWorkspaceOpen)
+            {
+                ViewModel.ShowWelcomeWithoutProject(ViewModel.StatusText);
+            }
+
             return;
         }
 
@@ -249,6 +328,8 @@ public sealed partial class MainPage : Page
         {
             _settingsService.SaveLastOpenedFolder(folder);
         }
+
+        FocusEditorOrPage();
     }
 
     private async void OpenFolderPickerAsync()
@@ -300,6 +381,11 @@ public sealed partial class MainPage : Page
     /// </summary>
     private void OnStatusDockFormatRequested(object sender, EventArgs e)
     {
+        if (!ViewModel.Editor.HasOpenDocument)
+        {
+            return;
+        }
+
         ViewModel.Editor.RequestFormat();
         ViewModel.Editor.RequestFocus();
     }
@@ -316,7 +402,7 @@ public sealed partial class MainPage : Page
         }
 
         ViewModel.CycleWorkspaceProject(1);
-        ViewModel.Editor.RequestFocus();
+        FocusEditorOrPage();
     }
 
     /// <summary>
@@ -326,7 +412,7 @@ public sealed partial class MainPage : Page
     private void OnPaletteClosed(object sender, EventArgs e)
     {
         ViewModel.CloseCommandPalette();
-        ViewModel.Editor.RequestFocus();
+        FocusEditorOrPage();
     }
 
     /// <summary>
@@ -337,7 +423,7 @@ public sealed partial class MainPage : Page
     {
         ViewModel.CloseIncidentsPalette();
         ApplyIncidentsPaletteBand();
-        ViewModel.Editor.RequestFocus();
+        FocusEditorOrPage();
     }
 
     private void OnPaletteOpened() => CommandPaletteControl.FocusInput();
@@ -507,6 +593,36 @@ public sealed partial class MainPage : Page
     #endregion
 
     #region Helpers
+
+    /// <summary>
+    /// Devuelve el foco a la superficie que está visible: al editor cuando hay
+    /// documento y a la página cuando no lo hay. Pedir foco a un editor
+    /// colapsado dejaría los atajos globales sin destinatario. La entrega se
+    /// aplaza un ciclo para que una visibilidad recién cambiada ya esté
+    /// aplicada en el árbol visual.
+    /// </summary>
+    private void FocusEditorOrPage()
+    {
+        DispatcherQueue? queue = DispatcherQueue;
+        if (queue is null)
+        {
+            ApplyFocus();
+            return;
+        }
+
+        queue.TryEnqueue(ApplyFocus);
+    }
+
+    private void ApplyFocus()
+    {
+        if (ViewModel.Editor.HasOpenDocument)
+        {
+            ViewModel.Editor.RequestFocus();
+            return;
+        }
+
+        Focus(FocusState.Programmatic);
+    }
 
     private static bool IsCommandPaletteShortcut(KeyRoutedEventArgs e, bool isShift) =>
         e.Key == VirtualKey.Divide
