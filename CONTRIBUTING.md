@@ -584,6 +584,28 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   4. **Estados vacíos explícitos:** `Sin resultados` y `Sin símbolos` se conservan como mensajes veraces y no muestran badge de atajo.
 * **Consecuencias:** la paleta no presenta historial inventado ni bordes vacíos; `Todos` sigue ofreciendo el catálogo completo sin duplicar los comandos ya mostrados en «Más usados». En el primer arranque no hay acceso rápido a cinco comandos, lo que se acepta porque `Todos` conserva todas las acciones. El detalle ejecutable vive en `plan-0008-paleta-comandos-sin-datos.md` y el issue de la Decisión 0027.
 
+### Decisión 0028 — Gutter dinámico sin diagnósticos (2026-12-07)
+
+* **Contexto:** la revisión del punto 1 de `idea-controles-sin-datos.md` comprobó que el carril de diagnósticos mantenía una franja vacía de 24 DIP a la izquierda del editor cuando el documento no tenía incidencias. La Decisión 0026 fijó ese ancho estable para evitar saltos, pero el resultado es espacio reservado sin información que desplaza el texto en todos los estados limpios.
+* **Decisión:**
+  1. **Sin diagnósticos:** la columna del gutter mide `0` y el carril se colapsa; el editor usa todo el ancho disponible.
+  2. **Con diagnósticos:** el carril se abre con su ancho real, calculado desde la altura de línea de la fuente (24 DIP para la fuente actual), y el editor se desplaza a la derecha.
+  3. **Al desaparecer la última incidencia:** el carril vuelve a colapsarse y el editor recupera el ancho completo.
+  4. **Sin números de línea:** el carril sigue mostrando solo iconos de error o advertencia; su ancho se recalcula al cambiar el tema o el tamaño de fuente.
+* **Consecuencias:** desaparece la franja vacía y el editor gana espacio en los documentos limpios; se acepta un desplazamiento de 24 DIP cuando aparece la primera incidencia. Las líneas largas que se envuelven pueden reajustarse al cambiar el ancho; se valida con una línea larga. Esta decisión reemplaza el punto 2 de la Decisión 0026 en lo relativo al ancho fijo. El detalle ejecutable vive en `plan-0009-gutter-dinamico-sin-diagnosticos.md` y el issue de la Decisión 0028.
+
+### Decisión 0029 — Paleta de comandos y atajos según contexto (2026-12-07)
+
+* **Contexto:** el punto 3 de `idea-controles-sin-datos.md` detectó que la paleta de comandos mostraba todo el catálogo sin consultar el contexto: sin proyecto aparecían comandos de edición, compilación y ejecución. Además, los mensajes de `/save`, `/build`, `/run` y `/events` se escribían en un `StatusText` que ningún control presentaba, y `/outline` no respondía cuando el documento no tenía símbolos.
+* **Decisión:**
+  1. **Contextos:** cada comando declara un contexto mínimo: `Always` (sin proyecto ni documento), `Document` (documento activo) o `Project` (proyecto o workspace). La ayuda y la referencia son siempre aplicables, pero no se mezclan con las acciones en la vista inicial.
+  2. **Catálogo visible:** `/open`, `/statusdock-view` y `/events` pertenecen a `Always`; `/save`, `/format`, `/revalidate`, `/outline` y `/symbols` a `Document`; `/build` y `/run` a `Project`. La paleta oculta los comandos no aplicables en `Todos`, «Más usados» y el filtro. La ayuda y la referencia no son acciones ejecutables: se omiten en la vista inicial y solo aparecen al escribir en el filtro. `/events` usa el color de comando normal, no el tono pastel de advertencia.
+  3. **Atajos:** un atajo de un comando no aplicable no se ejecuta. La comprobación es única y la consumen la paleta y el shell.
+  4. **Feedback visible:** el `StatusDock` usa su columna central para mostrar `StatusText`, recortado con ToolTip completo y sin desplazar las zonas laterales. El texto arranca vacío y se oculta mientras no haya mensaje, para no mostrar un «Listo» fuera de contexto junto a «Abrir proyecto…». Los mensajes existentes de guardado, compilación, ejecución y sucesos dejan de ser invisibles.
+  5. **Estados vacíos:** `/events` sin sucesos muestra `Registro de sucesos vacío.`; si el registro existe pero otro proceso lo bloquea, muestra `No se pudo leer el registro de sucesos.` sin lanzar. `/outline` sin símbolos muestra `El documento no tiene símbolos.`
+  6. **Documento y proyecto:** se mantienen como contextos separados aunque hoy el documento implique proyecto, porque un proyecto puede existir sin documento activo y `/build` y `/run` siguen siendo válidos en ese estado.
+* **Consecuencias:** la paleta solo ofrece acciones que el contexto puede aplicar; los atajos no fallan en silencio; el centro del dock comunica el estado cuando existe un mensaje y queda limpio cuando no. El usuario debe abrir un proyecto para recuperar los comandos ocultos. El log de sucesos se lee compartiendo el archivo con el escritor, de modo que consultarlo no interrumpe el IDE. El detalle ejecutable vive en `plan-0010-paleta-comandos-por-contexto.md` y el issue de la Decisión 0029.
+
 ## CI-CD (Integración y Despliegue Continuos)
 
 GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minutos de ejecución por cambios que aún están en revisión. La validación es local y obligatoria antes de abrir el PR:

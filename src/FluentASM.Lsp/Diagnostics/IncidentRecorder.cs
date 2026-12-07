@@ -160,30 +160,55 @@ public sealed class IncidentRecorder : IDisposable
     }
 
     /// <summary>
-    /// Obtiene la ruta del archivo de log actual.
+    /// Obtiene todos los incidentes del archivo de log actual (para el comando /events).
     /// </summary>
-    /// <summary>
-    /// Obtiene todos los incidentes del archivo de log actual (para el comando /logs).
-    /// </summary>
-    public IEnumerable<IncidentEntry> ReadCurrentLog()
+    /// <param name="entries">
+    /// Incidentes leídos en orden de escritura; vacío si todavía no hay archivo.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> si el archivo existe pero no se pudo leer porque
+    /// otro proceso lo mantiene bloqueado o no hay permisos.
+    /// </returns>
+    public bool TryReadCurrentLog(out List<IncidentEntry> entries)
     {
+        entries = [];
+
         if (!File.Exists(_logFilePath))
         {
-            yield break;
+            return true;
         }
 
-        foreach (string line in File.ReadLines(_logFilePath))
+        try
         {
-            if (string.IsNullOrWhiteSpace(line))
+            // El escritor mantiene el archivo abierto en modo append: se
+            // comparte lectura y escritura para consultarlo sin bloquearlo.
+            using var stream = new FileStream(
+                _logFilePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            while (reader.ReadLine() is { } line)
             {
-                continue;
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
+
+                IncidentEntry? entry = TryParseEntry(line);
+                if (entry is not null)
+                {
+                    entries.Add(entry);
+                }
             }
 
-            var entry = TryParseEntry(line);
-            if (entry != null)
-            {
-                yield return entry;
-            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // El comando /events comunica el fallo; la aplicación sigue viva.
+            entries.Clear();
+            return false;
         }
     }
 

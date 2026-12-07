@@ -509,7 +509,39 @@ public sealed partial class CodeEditorControl : UserControl
         GutterWidth = Math.Ceiling(EditorLineHeight * GutterWidthRatio);
         GutterIconSize = Math.Round(fontSize * GutterIconRatio);
 
-        EditorRootGrid.ColumnDefinitions[0].Width = new GridLength(GutterWidth);
+        UpdateGutterLayout(_gutterRows.Count > 0);
+    }
+
+    private bool _isGutterVisible = true;
+    private double _appliedGutterWidth = -1;
+
+    /// <summary>
+    /// Aplica el ancho y la visibilidad del gutter según haya diagnósticos.
+    /// Sin diagnósticos el carril no ocupa espacio: el editor usa todo el
+    /// ancho disponible.
+    /// </summary>
+    private void UpdateGutterLayout(bool hasDiagnostics)
+    {
+        double width = hasDiagnostics ? GutterWidth : 0;
+        bool visibilityChanged = _isGutterVisible != hasDiagnostics;
+        if (!visibilityChanged && Math.Abs(_appliedGutterWidth - width) < 0.01)
+        {
+            return;
+        }
+
+        _isGutterVisible = hasDiagnostics;
+        _appliedGutterWidth = width;
+        EditorRootGrid.ColumnDefinitions[0].Width = new GridLength(width);
+        GutterScrollViewer.Visibility = hasDiagnostics
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        if (visibilityChanged && EditorRootGrid.IsLoaded)
+        {
+            // El ancho del editor condiciona la posición real del texto: se
+            // aplica el nuevo layout antes de medir las incidencias.
+            EditorRootGrid.UpdateLayout();
+        }
     }
 
     private void SetupScrollSync()
@@ -1226,7 +1258,10 @@ public sealed partial class CodeEditorControl : UserControl
 
     private void OnOutlineRequested()
     {
-        _outlineService?.Show();
+        if (_outlineService is not null && !_outlineService.Show())
+        {
+            Editor.SetStatusText("El documento no tiene símbolos.");
+        }
     }
 
     private void FocusEditor()
@@ -1816,6 +1851,7 @@ public sealed partial class CodeEditorControl : UserControl
         EditorViewModel? editor = ViewModel;
         if (editor is null)
         {
+            UpdateGutterLayout(false);
             return;
         }
 
@@ -1825,6 +1861,10 @@ public sealed partial class CodeEditorControl : UserControl
 
         _gutterLineCount = lineCount;
         _gutterDiagnostics.Clear();
+
+        // Se aplica antes de medir: el ancho definitivo del editor condiciona
+        // la posición real de las incidencias.
+        UpdateGutterLayout(lines.Count > 0);
 
         if (lines.Count == 0)
         {

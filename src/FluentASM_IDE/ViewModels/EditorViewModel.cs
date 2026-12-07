@@ -129,7 +129,13 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     public bool HasOpenDocument
     {
         get => hasOpenDocument;
-        private set => SetProperty(ref hasOpenDocument, value);
+        private set
+        {
+            if (SetProperty(ref hasOpenDocument, value))
+            {
+                Messenger.Send(new DocumentStateChangedMessage(value));
+            }
+        }
     }
 
     /// <summary>
