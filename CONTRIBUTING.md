@@ -606,6 +606,36 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   6. **Documento y proyecto:** se mantienen como contextos separados aunque hoy el documento implique proyecto, porque un proyecto puede existir sin documento activo y `/build` y `/run` siguen siendo válidos en ese estado.
 * **Consecuencias:** la paleta solo ofrece acciones que el contexto puede aplicar; los atajos no fallan en silencio; el centro del dock comunica el estado cuando existe un mensaje y queda limpio cuando no. El usuario debe abrir un proyecto para recuperar los comandos ocultos. El log de sucesos se lee compartiendo el archivo con el escritor, de modo que consultarlo no interrumpe el IDE. El detalle ejecutable vive en `plan-0010-paleta-comandos-por-contexto.md` y el issue de la Decisión 0029.
 
+### Decisión 0030 — Paleta de incidencias sin diagnósticos (2026-12-07)
+
+* **Contexto:** el punto 4 de `idea-controles-sin-datos.md` detectó que `Ctrl+.` abría la paleta de incidencias con la lista vacía cuando el documento no tenía errores ni advertencias. Al colapsarse ambas pestañas, la cabecera quedaba sin título y el pie anunciaba atajos inaplicables. Sin documento, el atajo era silencioso, y con una sola lista disponible la pista de `Ctrl+Tab` seguía visible. La Decisión 0026 exige que una opción solo permanezca si ofrece una acción válida, es un anclaje de layout o comunica un estado vacío veraz.
+* **Decisión:**
+  1. **Puerta de entrada:** `Ctrl+.` no abre la paleta si no hay documento activo ni si el documento no tiene errores ni advertencias. En ambos casos el `StatusDock` muestra el motivo: `No hay documento activo.` o `No hay incidencias en el documento activo.`
+  2. **Sin superficie vacía:** `Open()` comprueba los contadores y devuelve `false` con `0/0`; ninguna ruta (atajo, contador del dock o mensaje) puede abrir la paleta vacía. Si la paleta está abierta y desaparece la última incidencia, se cierra y el dock comunica el estado. El aviso se retira en cuanto vuelven a aparecer incidencias.
+  3. **Pie veraz:** la pista `Ctrl+Tab` solo se muestra cuando ambas listas tienen contenido. `Esc` y los atajos de navegación permanecen porque la paleta solo se abre con al menos una incidencia.
+  4. **Estado vacío único:** se retiran `EmptyMessage` y `EmptyMessageVisibility`; el estado vacío veraz vive en el centro del `StatusDock`, ya habilitado por la Decisión 0029.
+  5. **Contadores del dock:** siguen abriendo la lista de su severidad; si esa lista está vacía, se abre la otra.
+* **Consecuencias:** desaparece la paleta sin datos y sus atajos inaplicables; el usuario sabe si no hay documento o si el documento está limpio por el mensaje del dock; `Ctrl+.` deja de fallar en silencio; la paleta se cierra sola cuando se corrige la última incidencia. Se pierde la confirmación dentro de la paleta, que pasa al dock. El detalle ejecutable vive en `plan-0011-paleta-incidencias-sin-diagnosticos.md` y el issue de la Decisión 0030 (#66).
+
+### Decisión 0031 — Retirada del gutter de diagnósticos (2026-12-07)
+
+* **Contexto:** la validación de la Decisión 0030 confirmó que el gutter seguía sin ser fiable con errores arbitrarios: el icono podía quedar desalineado respecto al subrayado y el carril arrastraba un retardo perceptible al desplazarse con la rueda o el teclado. La posición depende de una medición de `ITextRange.GetRect` y de un segundo `ScrollViewer` sincronizado con el del `RichEditBox`, lo que añade dos fuentes de desfase sin aportar información que el usuario no reciba ya del subrayado y del `StatusDock`.
+* **Decisión:**
+  1. **Sin carril:** se elimina el gutter completo: columna, `ScrollViewer`, `ItemsControl`, iconos, sincronización de scroll, modelo `DiagnosticGutterItem` y sus recursos de tema. El editor ocupa todo el ancho disponible en todos los estados.
+  2. **Diagnóstico en el texto:** el error o la advertencia se comunica con el subrayado del rango (`DiagnosticAdorner`) y con la tarjeta de detalle al navegar a la incidencia.
+  3. **Diagnóstico en el dock:** los contadores y los mensajes del `StatusDock` siguen siendo la superficie de resumen y el punto de entrada a la paleta de incidencias.
+  4. **Sin pérdida de navegación:** se conserva la medición de la posición real del texto para desplazar el editor hasta la línea revelada y anclar la tarjeta; ya no alimenta ningún icono.
+* **Consecuencias:** desaparecen el desfase y el retardo del carril; el editor gana 24 DIP de ancho y se elimina una suscripción y un ciclo de layout por cada cambio de diagnósticos. Se pierde la señal visual en el margen, que queda cubierta por el subrayado y el dock. Esta decisión reemplaza la Decisión 0028 y el punto 2 de la Decisión 0026 en lo relativo al gutter. El detalle ejecutable vive en `plan-0012-retirada-gutter.md` y en el issue de la Decisión 0030 (#66).
+
+### Decisión 0032 — Medición de posición para revelar diagnósticos (2026-12-07)
+
+* **Contexto:** al navegar desde la paleta de incidencias con `Enter`, la línea se seleccionaba pero el editor no siempre la dejaba a la vista. La medición usaba `ITextRange.GetRect` con `PointOptions.AllowOffClient` y después sumaba el `VerticalOffset` del editor, suponiendo que el rectángulo venía en coordenadas de la vista. La comparación de dos desplazamientos distintos demostró que, con esas opciones, `rect.Y` ya está expresado en el contenido del documento: sumarle el offset duplicaba el desplazamiento y llevaba el destino al final del documento en cuanto el editor estaba desplazado.
+* **Decisión:**
+  1. **Sin sumar el offset:** la posición vertical de una incidencia es `rect.Y` más el relleno superior del editor; el `VerticalOffset` no se suma.
+  2. **Medición estable:** la posición de una misma línea es la misma con el editor al inicio o desplazado, lo que permite revelar cualquier incidencia desde cualquier posición.
+  3. **Zona segura intacta:** se conserva el cálculo de banda reservada por la paleta y la inversión de anclaje cuando la línea no cabe en la zona segura; solo cambia el origen de la coordenada medida.
+* **Consecuencias:** la paleta y `Enter` desplazan el editor a la línea correcta en cualquier posición del documento; desaparece el salto al final que dejaba la incidencia fuera de la vista. El subrayado, la tarjeta de detalle y el `StatusDock` no cambian. Esta decisión corrige el punto 7 de la Decisión 0014 en lo relativo a la suma del desplazamiento compartido. El detalle ejecutable vive en el issue de la Decisión 0030 (#66).
+
 ## CI-CD (Integración y Despliegue Continuos)
 
 GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minutos de ejecución por cambios que aún están en revisión. La validación es local y obligatoria antes de abrir el PR:

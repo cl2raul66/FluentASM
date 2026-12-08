@@ -132,11 +132,11 @@ public sealed class DiagnosticAdorner
 
         var position = e.GetCurrentPoint(_editor).Position;
 
-        // Si la tarjeta se abrió con una acción explícita (teclado o clic en
-        // el gutter), no dejar que el ratón la oculte ni reinicie el
-        // temporizador. Solo cambiar a modo ratón si el puntero entra en un
-        // diagnóstico diferente O si está sobre el mismo (para que
-        // PointerExited pueda cerrarlo al salir).
+        // Si la tarjeta se abrió con una acción explícita (teclado o
+        // navegación a la incidencia), no dejar que el ratón la oculte ni
+        // reinicie el temporizador. Solo cambiar a modo ratón si el puntero
+        // entra en un diagnóstico diferente O si está sobre el mismo (para
+        // que PointerExited pueda cerrarlo al salir).
         if (_flyoutPinned && _flyout.IsOpen)
         {
             // Verificar si el puntero está sobre un diagnóstico (el mismo o diferente)
@@ -234,8 +234,8 @@ public sealed class DiagnosticAdorner
     /// Muestra la tarjeta de detalle de un diagnóstico concreto en la posición
     /// de su rango dentro del editor.
     /// <para>
-    /// La usa el gutter de diagnósticos al pulsar una fila: la tarjeta queda
-    /// fijada y no exige que el puntero permanezca sobre el icono.
+    /// La usa la navegación a una incidencia: la tarjeta queda fijada y no
+    /// exige que el puntero permanezca sobre el subrayado.
     /// </para>
     /// </summary>
     public void ShowDiagnostic(DiagnosticItem diagnostic)

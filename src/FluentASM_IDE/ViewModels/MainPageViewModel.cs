@@ -234,35 +234,60 @@ public partial class MainPageViewModel : UiThreadRecipient,
     }
 
     /// <summary>Abre la paleta de incidencias: errores y advertencias (Ctrl+.).</summary>
-    public void OpenIncidentsPalette()
-    {
-        // Sin documento no hay diagnósticos que consultar. El feedback de este
-        // caso pertenece al punto 3; aquí solo se evita abrir una superficie
-        // que no puede mostrar nada.
-        if (!Editor.HasOpenDocument)
-        {
-            return;
-        }
-
-        CommandPalette.Close();
-        IncidentsPalette.Open();
-        IncidentsPaletteOpened?.Invoke();
-    }
+    public void OpenIncidentsPalette() => OpenIncidentsPaletteCore(null);
 
     /// <summary>
     /// Abre la paleta de incidencias filtrada por una de sus dos listas. La
     /// usan los contadores del dock de estado.
     /// </summary>
-    public void OpenIncidentsPalette(IncidentSection section)
+    public void OpenIncidentsPalette(IncidentSection section) => OpenIncidentsPaletteCore(section);
+
+    /// <summary>
+    /// Puerta única de la paleta de incidencias. Sin documento o sin
+    /// incidencias no se abre: el estado se comunica en el dock en vez de
+    /// mostrar una superficie vacía.
+    /// </summary>
+    private void OpenIncidentsPaletteCore(IncidentSection? section)
     {
         if (!Editor.HasOpenDocument)
         {
+            StatusText = IdeStatusMessages.NoActiveDocument;
+            return;
+        }
+
+        if (!IncidentsPalette.HasIncidents)
+        {
+            StatusText = IdeStatusMessages.NoActiveIncidents;
             return;
         }
 
         CommandPalette.Close();
-        IncidentsPalette.Open(section);
+
+        bool opened = section is { } requested
+            ? IncidentsPalette.Open(requested)
+            : IncidentsPalette.Open();
+
+        if (!opened)
+        {
+            StatusText = IdeStatusMessages.NoActiveIncidents;
+            return;
+        }
+
+        ClearStaleIncidentsStatus();
         IncidentsPaletteOpened?.Invoke();
+    }
+
+    /// <summary>
+    /// Borra el aviso de «sin incidencias» cuando la paleta se abre con datos:
+    /// el mensaje anterior dejaría de ser cierto y contradiría la lista.
+    /// </summary>
+    private void ClearStaleIncidentsStatus()
+    {
+        if (string.Equals(StatusText, IdeStatusMessages.NoActiveDocument, StringComparison.Ordinal) ||
+            string.Equals(StatusText, IdeStatusMessages.NoActiveIncidents, StringComparison.Ordinal))
+        {
+            StatusText = string.Empty;
+        }
     }
 
     /// <summary>

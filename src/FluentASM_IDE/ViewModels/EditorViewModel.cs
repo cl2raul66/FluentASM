@@ -124,7 +124,7 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     /// <summary>
     /// Indica que se ha cargado un documento real. La vista usa esta
     /// propiedad para mostrar u ocultar la superficie de edición: sin
-    /// documento no hay editor, gutter ni IntelliSense.
+    /// documento no hay editor ni IntelliSense.
     /// </summary>
     public bool HasOpenDocument
     {
@@ -302,8 +302,7 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     }
 
     /// <summary>
-    /// Actualiza el número de líneas del documento. El gutter de diagnósticos
-    /// usa ese dato para calcular sus filas.
+    /// Actualiza el número de líneas del documento.
     /// </summary>
     public void UpdateLineCount(int count)
     {

@@ -37,8 +37,6 @@
 
                     <Color x:Key="TitleBarBackgroundColor">#DDF3F3F5</Color>
                     <Color x:Key="TitleBarBorderColor">#20000000</Color>
-                    <Color x:Key="GutterDividerColor">#18000000</Color>
-                    <Color x:Key="GutterTextColor">#8A9099</Color>
                     <Color x:Key="PaletteBackdropColor">#38000000</Color>
                     <Color x:Key="ModalBackgroundColor">#FAFFFFFF</Color>
                     <Color x:Key="ModalHeaderColor">#F3F4F6</Color>
@@ -67,8 +65,6 @@
 
                     <SolidColorBrush x:Key="TitleBarBackgroundBrush" Color="{StaticResource TitleBarBackgroundColor}" />
                     <SolidColorBrush x:Key="TitleBarBorderBrush" Color="{StaticResource TitleBarBorderColor}" />
-                    <SolidColorBrush x:Key="GutterDividerBrush" Color="{StaticResource GutterDividerColor}" />
-                    <SolidColorBrush x:Key="GutterTextBrush" Color="{StaticResource GutterTextColor}" />
                     <SolidColorBrush x:Key="PaletteBackdropBrush" Color="{StaticResource PaletteBackdropColor}" />
                     <SolidColorBrush x:Key="ModalBackgroundBrush" Color="{StaticResource ModalBackgroundColor}" />
                     <SolidColorBrush x:Key="ModalHeaderBrush" Color="{StaticResource ModalHeaderColor}" />
@@ -102,8 +98,6 @@
 
                     <Color x:Key="TitleBarBackgroundColor">#DDF3F3F5</Color>
                     <Color x:Key="TitleBarBorderColor">#20000000</Color>
-                    <Color x:Key="GutterDividerColor">#18000000</Color>
-                    <Color x:Key="GutterTextColor">#8A9099</Color>
                     <Color x:Key="PaletteBackdropColor">#38000000</Color>
                     <Color x:Key="ModalBackgroundColor">#FAFFFFFF</Color>
                     <Color x:Key="ModalHeaderColor">#F3F4F6</Color>
@@ -132,8 +126,6 @@
 
                     <SolidColorBrush x:Key="TitleBarBackgroundBrush" Color="{StaticResource TitleBarBackgroundColor}" />
                     <SolidColorBrush x:Key="TitleBarBorderBrush" Color="{StaticResource TitleBarBorderColor}" />
-                    <SolidColorBrush x:Key="GutterDividerBrush" Color="{StaticResource GutterDividerColor}" />
-                    <SolidColorBrush x:Key="GutterTextBrush" Color="{StaticResource GutterTextColor}" />
                     <SolidColorBrush x:Key="PaletteBackdropBrush" Color="{StaticResource PaletteBackdropColor}" />
                     <SolidColorBrush x:Key="ModalBackgroundBrush" Color="{StaticResource ModalBackgroundColor}" />
                     <SolidColorBrush x:Key="ModalHeaderBrush" Color="{StaticResource ModalHeaderColor}" />
@@ -167,8 +159,6 @@
 
                     <Color x:Key="TitleBarBackgroundColor">#DDF3F3F5</Color>
                     <Color x:Key="TitleBarBorderColor">#20000000</Color>
-                    <Color x:Key="GutterDividerColor">#18000000</Color>
-                    <Color x:Key="GutterTextColor">#8A9099</Color>
                     <Color x:Key="PaletteBackdropColor">#38000000</Color>
                     <Color x:Key="ModalBackgroundColor">#FAFFFFFF</Color>
                     <Color x:Key="ModalHeaderColor">#F3F4F6</Color>
@@ -197,8 +187,6 @@
 
                     <SolidColorBrush x:Key="TitleBarBackgroundBrush" Color="{StaticResource TitleBarBackgroundColor}" />
                     <SolidColorBrush x:Key="TitleBarBorderBrush" Color="{StaticResource TitleBarBorderColor}" />
-                    <SolidColorBrush x:Key="GutterDividerBrush" Color="{StaticResource GutterDividerColor}" />
-                    <SolidColorBrush x:Key="GutterTextBrush" Color="{StaticResource GutterTextColor}" />
                     <SolidColorBrush x:Key="PaletteBackdropBrush" Color="{StaticResource PaletteBackdropColor}" />
                     <SolidColorBrush x:Key="ModalBackgroundBrush" Color="{StaticResource ModalBackgroundColor}" />
                     <SolidColorBrush x:Key="ModalHeaderBrush" Color="{StaticResource ModalHeaderColor}" />
