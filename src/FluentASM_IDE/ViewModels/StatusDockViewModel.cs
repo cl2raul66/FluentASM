@@ -475,6 +475,17 @@ public partial class StatusDockViewModel : UiThreadRecipient,
         {
             DiagnosticErrorCount = Math.Max(0, message.ErrorCount);
             DiagnosticWarningCount = Math.Max(0, message.WarningCount);
+
+            // Si aparecen incidencias, el aviso de documento limpio deja de ser
+            // cierto y no debe convivir con los contadores.
+            if ((DiagnosticErrorCount > 0 || DiagnosticWarningCount > 0) &&
+                string.Equals(
+                    StatusText,
+                    IdeStatusMessages.NoActiveIncidents,
+                    StringComparison.Ordinal))
+            {
+                StatusText = string.Empty;
+            }
         });
     }
 
