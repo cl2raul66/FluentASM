@@ -236,16 +236,6 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-
-                    <!--  Empty state  -->
-                    <TextBlock
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        FontFamily="Segoe UI Variable, Segoe UI, sans-serif"
-                        FontSize="12.5"
-                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
-                        Text="{x:Bind ViewModel.EmptyMessage, Mode=OneWay}"
-                        Visibility="{x:Bind ViewModel.EmptyMessageVisibility, Mode=OneWay}" />
                 </Grid>
 
                 <!--  Footer hints  -->
@@ -282,7 +272,10 @@
                                     Text="salir" />
                             </StackPanel>
 
-                            <StackPanel Orientation="Horizontal" Spacing="4">
+                            <StackPanel
+                                Orientation="Horizontal"
+                                Spacing="4"
+                                Visibility="{x:Bind ViewModel.SectionSwitchHintVisibility, Mode=OneWay}">
                                 <Border
                                     Padding="5,1"
                                     Background="{ThemeResource SurfaceContainerHighBrush}"

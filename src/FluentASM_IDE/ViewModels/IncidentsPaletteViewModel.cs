@@ -53,17 +53,18 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
     [NotifyPropertyChangedFor(nameof(IsWarningsSelected))]
     [NotifyPropertyChangedFor(nameof(ErrorsTabForeground))]
     [NotifyPropertyChangedFor(nameof(WarningsTabForeground))]
-    [NotifyPropertyChangedFor(nameof(EmptyMessage))]
     public partial IncidentSection ActiveSection { get; set; } = IncidentSection.Errors;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ErrorCountText))]
     [NotifyPropertyChangedFor(nameof(ErrorsTabVisibility))]
+    [NotifyPropertyChangedFor(nameof(SectionSwitchHintVisibility))]
     public partial int ErrorCount { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(WarningCountText))]
     [NotifyPropertyChangedFor(nameof(WarningsTabVisibility))]
+    [NotifyPropertyChangedFor(nameof(SectionSwitchHintVisibility))]
     public partial int WarningCount { get; set; }
 
     /// <summary>Incidencias visibles de la sección activa.</summary>
@@ -103,17 +104,20 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
         ? Visibility.Visible
         : Visibility.Collapsed;
 
-    /// <summary>Mensaje mostrado cuando la sección activa no tiene incidencias.</summary>
-    public string EmptyMessage => ErrorCount == 0 && WarningCount == 0
-        ? "No hay incidencias en el documento activo."
-        : ActiveSection == IncidentSection.Errors
-            ? "No hay errores en el documento activo."
-            : "No hay advertencias en el documento activo.";
-
-    /// <summary>Visibilidad del mensaje de lista vacía.</summary>
-    public Visibility EmptyMessageVisibility => Items.Count == 0
+    /// <summary>
+    /// Pista de <c>Ctrl+Tab</c>: solo tiene sentido cuando las dos listas
+    /// tienen contenido y se puede alternar entre ellas.
+    /// </summary>
+    public Visibility SectionSwitchHintVisibility => ErrorCount > 0 && WarningCount > 0
         ? Visibility.Visible
         : Visibility.Collapsed;
+
+    /// <summary>
+    /// Indica si el documento activo tiene alguna incidencia que consultar.
+    /// Usa el mismo criterio que <see cref="UpdateCounts"/>.
+    /// </summary>
+    public bool HasIncidents => _editor.Diagnostics.Any(
+        diagnostic => diagnostic.IsError || diagnostic.IsWarning);
 
     public IncidentsPaletteViewModel(EditorViewModel editor, IMessenger messenger)
         : base(messenger)
@@ -130,22 +134,31 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
     /// Abre la paleta de incidencias. Empieza en Errores si existen; en caso
     /// contrario, en Advertencias (Ctrl+.).
     /// <para>
-    /// Si ya estaba abierta, conserva la pestaña activa.
+    /// Si ya estaba abierta, conserva la pestaña activa. Devuelve <c>false</c>
+    /// cuando el documento no tiene ninguna incidencia: una paleta vacía no se
+    /// abre.
     /// </para>
     /// </summary>
-    public void Open() => Open(null);
+    public bool Open() => Open(null);
 
     /// <summary>
     /// Abre la paleta de incidencias sobre una lista concreta. Los contadores
     /// del dock la usan para filtrar por severidad.
     /// <para>
     /// Si la lista solicitada está vacía, se abre la otra: una lista sin
-    /// contenido no tiene nada que consultar.
+    /// contenido no tiene nada que consultar. Devuelve <c>false</c> si no hay
+    /// incidencias de ningún tipo.
     /// </para>
     /// </summary>
-    public void Open(IncidentSection? section)
+    public bool Open(IncidentSection? section)
     {
         UpdateCounts();
+
+        if (ErrorCount == 0 && WarningCount == 0)
+        {
+            IsOpen = false;
+            return false;
+        }
 
         if (section is { } requested && HasContent(requested))
         {
@@ -162,6 +175,7 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
 
         IsOpen = true;
         Messenger.Send(new PaletteOpenedMessage());
+        return true;
     }
 
     /// <summary>Cierra la paleta sin ejecutar nada.</summary>
@@ -340,7 +354,8 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
             return;
         }
 
-        // Sin incidencias de ningún tipo: la lista queda vacía.
+        // Sin incidencias de ningún tipo la paleta se cierra antes de llegar
+        // aquí; se deja la lista vacía como salvaguarda.
         RebuildItems();
     }
 
@@ -401,7 +416,6 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
         }
 
         ResetActiveItem();
-        OnPropertyChanged(nameof(EmptyMessageVisibility));
     }
 
     /// <summary>
@@ -494,6 +508,16 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
             }
 
             UpdateCounts();
+
+            if (ErrorCount == 0 && WarningCount == 0)
+            {
+                // La paleta vacía ya no se mantiene: se cierra y el dock
+                // comunica el estado vigente.
+                Close();
+                _editor.SetStatusText(IdeStatusMessages.NoActiveIncidents);
+                return;
+            }
+
             RefreshSections();
         });
     }
