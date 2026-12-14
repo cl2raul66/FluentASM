@@ -816,7 +816,8 @@ public sealed partial class CodeEditorControl : UserControl
             Editor.CloseIntelliSense();
         }
 
-        // Mostrar TeachingTip de diagnóstico si el caret está sobre un error (navegación por teclado).
+        // La tarjeta de diagnóstico está deshabilitada por la Decisión 0034;
+        // la llamada se conserva para que la reactivación sea un solo cambio.
         _diagnosticAdorner?.ShowAtCaret();
 
         PositionIntelliSenseOverlay();
