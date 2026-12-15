@@ -29,36 +29,8 @@ public sealed partial class IntelliSenseOverlay : UserControl
         DependencyProperty.Register(nameof(ContextVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
             new PropertyMetadata(Visibility.Collapsed));
 
-    public static readonly DependencyProperty QuickInfoVisibilityProperty =
-        DependencyProperty.Register(nameof(QuickInfoVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
-            new PropertyMetadata(Visibility.Collapsed));
-
-    public static readonly DependencyProperty DetailVisibilityProperty =
-        DependencyProperty.Register(nameof(DetailVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
-            new PropertyMetadata(Visibility.Collapsed));
-
-    public static readonly DependencyProperty DocumentationTextVisibilityProperty =
-        DependencyProperty.Register(nameof(DocumentationTextVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
-            new PropertyMetadata(Visibility.Collapsed));
-
-    public static readonly DependencyProperty OperationDetailsVisibilityProperty =
-        DependencyProperty.Register(nameof(OperationDetailsVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
-            new PropertyMetadata(Visibility.Collapsed));
-
-    public static readonly DependencyProperty InputsVisibilityProperty =
-        DependencyProperty.Register(nameof(InputsVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
-            new PropertyMetadata(Visibility.Collapsed));
-
-    public static readonly DependencyProperty ModifiesVisibilityProperty =
-        DependencyProperty.Register(nameof(ModifiesVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
-            new PropertyMetadata(Visibility.Collapsed));
-
-    public static readonly DependencyProperty ReturnsVisibilityProperty =
-        DependencyProperty.Register(nameof(ReturnsVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
-            new PropertyMetadata(Visibility.Collapsed));
-
-    public static readonly DependencyProperty FlagsVisibilityProperty =
-        DependencyProperty.Register(nameof(FlagsVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
+    public static readonly DependencyProperty DocumentationVisibilityProperty =
+        DependencyProperty.Register(nameof(DocumentationVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
             new PropertyMetadata(Visibility.Collapsed));
 
     public static readonly DependencyProperty SelectedSignatureProperty =
@@ -113,52 +85,10 @@ public sealed partial class IntelliSenseOverlay : UserControl
         private set => SetValue(ContextVisibilityProperty, value);
     }
 
-    public Visibility QuickInfoVisibility
+    public Visibility DocumentationVisibility
     {
-        get => (Visibility)GetValue(QuickInfoVisibilityProperty);
-        private set => SetValue(QuickInfoVisibilityProperty, value);
-    }
-
-    public Visibility DetailVisibility
-    {
-        get => (Visibility)GetValue(DetailVisibilityProperty);
-        private set => SetValue(DetailVisibilityProperty, value);
-    }
-
-    public Visibility DocumentationTextVisibility
-    {
-        get => (Visibility)GetValue(DocumentationTextVisibilityProperty);
-        private set => SetValue(DocumentationTextVisibilityProperty, value);
-    }
-
-    public Visibility OperationDetailsVisibility
-    {
-        get => (Visibility)GetValue(OperationDetailsVisibilityProperty);
-        private set => SetValue(OperationDetailsVisibilityProperty, value);
-    }
-
-    public Visibility InputsVisibility
-    {
-        get => (Visibility)GetValue(InputsVisibilityProperty);
-        private set => SetValue(InputsVisibilityProperty, value);
-    }
-
-    public Visibility ModifiesVisibility
-    {
-        get => (Visibility)GetValue(ModifiesVisibilityProperty);
-        private set => SetValue(ModifiesVisibilityProperty, value);
-    }
-
-    public Visibility ReturnsVisibility
-    {
-        get => (Visibility)GetValue(ReturnsVisibilityProperty);
-        private set => SetValue(ReturnsVisibilityProperty, value);
-    }
-
-    public Visibility FlagsVisibility
-    {
-        get => (Visibility)GetValue(FlagsVisibilityProperty);
-        private set => SetValue(FlagsVisibilityProperty, value);
+        get => (Visibility)GetValue(DocumentationVisibilityProperty);
+        private set => SetValue(DocumentationVisibilityProperty, value);
     }
 
     public string SelectedSignature
@@ -386,16 +316,9 @@ public sealed partial class IntelliSenseOverlay : UserControl
     private void UpdateDocumentation()
     {
         CompletionItem? item = SelectedItem;
-        QuickInfoVisibility = item is not null && item.HasQuickInfo
+        DocumentationVisibility = item is not null && item.HasDocumentation
             ? Visibility.Visible
             : Visibility.Collapsed;
-        DetailVisibility = item?.DetailVisibility ?? Visibility.Collapsed;
-        DocumentationTextVisibility = item?.DocumentationTextVisibility ?? Visibility.Collapsed;
-        OperationDetailsVisibility = item?.OperationDetailsVisibility ?? Visibility.Collapsed;
-        InputsVisibility = item?.InputsVisibility ?? Visibility.Collapsed;
-        ModifiesVisibility = item?.ModifiesVisibility ?? Visibility.Collapsed;
-        ReturnsVisibility = item?.ReturnsVisibility ?? Visibility.Collapsed;
-        FlagsVisibility = item?.FlagsVisibility ?? Visibility.Collapsed;
         SelectedSignature = item?.Signature ?? string.Empty;
         SelectedDetail = item?.Detail ?? string.Empty;
         SelectedDocumentation = item?.Documentation ?? string.Empty;

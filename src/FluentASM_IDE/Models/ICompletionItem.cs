@@ -23,8 +23,7 @@ public interface ICompletionItem
     FluentIconKind Icon { get; set; }
     string IconColorHex { get; set; }
     string Category { get; set; }
-    bool HasDocumentation { get; }
-    bool HasQuickInfo { get; }
+    bool HasDocumentation { get; set; }
     string Documentation { get; set; }
     bool HasExplicitInsertText { get; set; }
     string InsertText { get; set; }
@@ -38,13 +37,6 @@ public interface ICompletionItem
     Thickness SelectedBorderThickness { get; }
     SolidColorBrush ItemBackground { get; }
     Visibility DocCardVisibility { get; }
-    Visibility DetailVisibility { get; }
-    Visibility DocumentationTextVisibility { get; }
-    Visibility OperationDetailsVisibility { get; }
-    Visibility InputsVisibility { get; }
-    Visibility ModifiesVisibility { get; }
-    Visibility ReturnsVisibility { get; }
-    Visibility FlagsVisibility { get; }
     SolidColorBrush IconBrush { get; }
 
     void RefreshTheme();

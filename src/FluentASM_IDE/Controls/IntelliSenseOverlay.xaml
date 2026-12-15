@@ -84,8 +84,7 @@
                                                    FontSize="10"
                                                    Foreground="{ThemeResource OutlineBrush}"
                                                    Margin="21,2,0,0"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   Visibility="{Binding DetailVisibility}" />
+                                                   TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Border>
                             </DataTemplate>
@@ -127,7 +126,7 @@
                 </Grid>
             </Border>
 
-            <!-- Quick Info; permanece oculta cuando no hay nada que mostrar. -->
+            <!-- Documentación; permanece oculta mientras no hay selección. -->
             <Border Width="310"
                     Background="{ThemeResource ModalBackgroundBrush}"
                     BorderBrush="{ThemeResource OutlineVariantBrush}"
@@ -135,7 +134,7 @@
                     CornerRadius="8"
                     Padding="12"
                     VerticalAlignment="Top"
-                    Visibility="{x:Bind QuickInfoVisibility, Mode=OneWay}">
+                    Visibility="{x:Bind DocumentationVisibility, Mode=OneWay}">
                 <StackPanel Spacing="6">
                     <TextBlock Text="{x:Bind SelectedSignature, Mode=OneWay}"
                                FontFamily="Cascadia Code, Consolas"
@@ -149,8 +148,7 @@
                                FontSize="11.5"
                                Foreground="{ThemeResource OnSurfaceVariantBrush}"
                                TextWrapping="Wrap"
-                               LineHeight="16"
-                               Visibility="{x:Bind DetailVisibility, Mode=OneWay}" />
+                               LineHeight="16" />
 
                     <TextBlock Text="{x:Bind SelectedDocumentation, Mode=OneWay}"
                                FontFamily="Segoe UI Variable, Segoe UI, sans-serif"
@@ -159,64 +157,57 @@
                                TextWrapping="Wrap"
                                LineHeight="15"
                                MaxHeight="150"
-                               TextTrimming="CharacterEllipsis"
-                               Visibility="{x:Bind DocumentationTextVisibility, Mode=OneWay}" />
+                               TextTrimming="CharacterEllipsis" />
 
-                    <StackPanel Spacing="6" Visibility="{x:Bind OperationDetailsVisibility, Mode=OneWay}">
-                        <Border Height="1" Background="{ThemeResource TitleBarBorderBrush}" Margin="0,2" />
+                    <Border Height="1" Background="{ThemeResource TitleBarBorderBrush}" Margin="0,2" />
 
-                        <StackPanel Spacing="3">
-                            <StackPanel Orientation="Horizontal" Spacing="4"
-                                        Visibility="{x:Bind InputsVisibility, Mode=OneWay}">
-                                <TextBlock Text="Entradas:"
-                                           FontFamily="Cascadia Code, Consolas"
-                                           FontSize="11"
-                                           Foreground="{ThemeResource OutlineBrush}" />
-                                <TextBlock Text="{x:Bind SelectedInputs, Mode=OneWay}"
-                                           FontFamily="Cascadia Code, Consolas"
-                                           FontSize="11"
-                                           Foreground="{ThemeResource OnSurfaceBrush}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
+                    <StackPanel Spacing="3">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="Entradas:"
+                                       FontFamily="Cascadia Code, Consolas"
+                                       FontSize="11"
+                                       Foreground="{ThemeResource OutlineBrush}" />
+                            <TextBlock Text="{x:Bind SelectedInputs, Mode=OneWay}"
+                                       FontFamily="Cascadia Code, Consolas"
+                                       FontSize="11"
+                                       Foreground="{ThemeResource OnSurfaceBrush}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
 
-                            <StackPanel Orientation="Horizontal" Spacing="4"
-                                        Visibility="{x:Bind ModifiesVisibility, Mode=OneWay}">
-                                <TextBlock Text="Modifica:"
-                                           FontFamily="Cascadia Code, Consolas"
-                                           FontSize="11"
-                                           Foreground="{ThemeResource OutlineBrush}" />
-                                <TextBlock Text="{x:Bind SelectedModifies, Mode=OneWay}"
-                                           FontFamily="Cascadia Code, Consolas"
-                                           FontSize="11"
-                                           Foreground="{ThemeResource OnSurfaceBrush}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="Modifica:"
+                                       FontFamily="Cascadia Code, Consolas"
+                                       FontSize="11"
+                                       Foreground="{ThemeResource OutlineBrush}" />
+                            <TextBlock Text="{x:Bind SelectedModifies, Mode=OneWay}"
+                                       FontFamily="Cascadia Code, Consolas"
+                                       FontSize="11"
+                                       Foreground="{ThemeResource OnSurfaceBrush}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
 
-                            <StackPanel Orientation="Horizontal" Spacing="4"
-                                        Visibility="{x:Bind ReturnsVisibility, Mode=OneWay}">
-                                <TextBlock Text="Retorna:"
-                                           FontFamily="Cascadia Code, Consolas"
-                                           FontSize="11"
-                                           Foreground="{ThemeResource OutlineBrush}" />
-                                <TextBlock Text="{x:Bind SelectedReturns, Mode=OneWay}"
-                                           FontFamily="Cascadia Code, Consolas"
-                                           FontSize="11"
-                                           Foreground="{ThemeResource OnSurfaceBrush}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="Retorna:"
+                                       FontFamily="Cascadia Code, Consolas"
+                                       FontSize="11"
+                                       Foreground="{ThemeResource OutlineBrush}" />
+                            <TextBlock Text="{x:Bind SelectedReturns, Mode=OneWay}"
+                                       FontFamily="Cascadia Code, Consolas"
+                                       FontSize="11"
+                                       Foreground="{ThemeResource OnSurfaceBrush}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
 
-                            <StackPanel Orientation="Horizontal" Spacing="4"
-                                        Visibility="{x:Bind FlagsVisibility, Mode=OneWay}">
-                                <TextBlock Text="Banderas:"
-                                           FontFamily="Cascadia Code, Consolas"
-                                           FontSize="11"
-                                           Foreground="{ThemeResource OutlineBrush}" />
-                                <TextBlock Text="{x:Bind SelectedFlags, Mode=OneWay}"
-                                           FontFamily="Cascadia Code, Consolas"
-                                           FontSize="11"
-                                           Foreground="{ThemeResource OnSurfaceBrush}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="Banderas:"
+                                       FontFamily="Cascadia Code, Consolas"
+                                       FontSize="11"
+                                       Foreground="{ThemeResource OutlineBrush}" />
+                            <TextBlock Text="{x:Bind SelectedFlags, Mode=OneWay}"
+                                       FontFamily="Cascadia Code, Consolas"
+                                       FontSize="11"
+                                       Foreground="{ThemeResource OnSurfaceBrush}"
+                                       TextWrapping="Wrap" />
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>

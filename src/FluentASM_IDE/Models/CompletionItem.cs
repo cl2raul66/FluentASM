@@ -24,13 +24,11 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
     public string Inputs { get; set; } = string.Empty;
     public string Modifies { get; set; } = string.Empty;
     public string Returns { get; set; } = string.Empty;
-    public string FlagsAffected { get; set; } = string.Empty;
+    public string FlagsAffected { get; set; } = "Ninguna";
     public FluentIconKind Icon { get; set; } = FluentIconKind.Code;
     public string IconColorHex { get; set; } = "#60CDFF";
     public string Category { get; set; } = "Methods";
-    public bool IsVerb { get; set; }
-    public bool IsRoutine { get; set; }
-    public bool HasSignature { get; set; }
+    public bool HasDocumentation { get; set; }
     public string Documentation { get; set; } = string.Empty;
     public bool HasExplicitInsertText { get; set; }
     public string InsertText { get; set; } = string.Empty;
@@ -76,9 +74,6 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
             _ => "Verbos"
         };
 
-        bool isVerb = lsp.Kind == FluentASM.Lsp.Protocol.CompletionItemKind.Method;
-        bool isRoutine = lsp.Kind == FluentASM.Lsp.Protocol.CompletionItemKind.Function;
-
         return new CompletionItem
         {
             Label = lsp.Label,
@@ -92,17 +87,15 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
             CaretOffset = lsp.CaretOffset,
             InsertTextFormat = lsp.InsertTextFormat,
             Signature = lsp.Metadata?.Signature ?? lsp.Label,
-            Inputs = lsp.Metadata?.Inputs ?? string.Empty,
-            Modifies = lsp.Metadata?.Modifies ?? string.Empty,
-            Returns = lsp.Metadata?.Returns ?? string.Empty,
-            FlagsAffected = lsp.Metadata?.FlagsAffected ?? string.Empty,
+            Inputs = lsp.Metadata?.Inputs ?? "Ninguno",
+            Modifies = lsp.Metadata?.Modifies ?? "Ninguno",
+            Returns = lsp.Metadata?.Returns ?? "void",
+            FlagsAffected = lsp.Metadata?.FlagsAffected ?? "Ninguna",
             Icon = icon,
             IconColorHex = colorHex,
             Category = category,
             Documentation = lsp.Documentation?.Value ?? string.Empty,
-            IsVerb = isVerb,
-            IsRoutine = isRoutine,
-            HasSignature = lsp.Metadata is not null && !string.IsNullOrWhiteSpace(lsp.Metadata.Signature)
+            HasDocumentation = lsp.Metadata is not null || lsp.Documentation is not null
         };
     }
 
@@ -115,53 +108,7 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
     public Thickness SelectedBorderThickness => IsSelected ? new Thickness(3, 0, 0, 0) : new Thickness(0);
 
     public SolidColorBrush ItemBackground => IsSelected ? (IsDarkTheme ? SelectedBrushDark : SelectedBrushLight) : TransparentBrush;
-
-    public bool HasDocumentation =>
-        !string.IsNullOrWhiteSpace(Detail) || !string.IsNullOrWhiteSpace(Documentation);
-
-    public bool ShowsOperationDetails => IsVerb || IsRoutine;
-
-    public Visibility DetailVisibility =>
-        string.IsNullOrWhiteSpace(Detail) ? Visibility.Collapsed : Visibility.Visible;
-
-    public Visibility DocumentationTextVisibility =>
-        string.IsNullOrWhiteSpace(Documentation) ? Visibility.Collapsed : Visibility.Visible;
-
-    public Visibility InputsVisibility =>
-        ShowsOperationDetails && !string.IsNullOrWhiteSpace(Inputs)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-
-    public Visibility ModifiesVisibility =>
-        ShowsOperationDetails && !string.IsNullOrWhiteSpace(Modifies)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-
-    public Visibility ReturnsVisibility =>
-        ShowsOperationDetails &&
-        !string.IsNullOrWhiteSpace(Returns) &&
-        !(IsVerb && string.Equals(Returns.Trim(), "void", StringComparison.OrdinalIgnoreCase))
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-
-    public Visibility FlagsVisibility =>
-        ShowsOperationDetails && !string.IsNullOrWhiteSpace(FlagsAffected)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-
-    public Visibility OperationDetailsVisibility =>
-        InputsVisibility == Visibility.Visible ||
-        ModifiesVisibility == Visibility.Visible ||
-        ReturnsVisibility == Visibility.Visible ||
-        FlagsVisibility == Visibility.Visible
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-
-    public bool HasOperationDetails => OperationDetailsVisibility == Visibility.Visible;
-
-    public bool HasQuickInfo => HasSignature || HasDocumentation || HasOperationDetails;
-
-    public Visibility DocCardVisibility => (IsSelected && HasQuickInfo) ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility DocCardVisibility => (IsSelected && HasDocumentation) ? Visibility.Visible : Visibility.Collapsed;
 
     public void RefreshTheme()
     {

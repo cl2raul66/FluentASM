@@ -636,31 +636,6 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   3. **Zona segura intacta:** se conserva el cálculo de banda reservada por la paleta y la inversión de anclaje cuando la línea no cabe en la zona segura; solo cambia el origen de la coordenada medida.
 * **Consecuencias:** la paleta y `Enter` desplazan el editor a la línea correcta en cualquier posición del documento; desaparece el salto al final que dejaba la incidencia fuera de la vista. El subrayado, la tarjeta de detalle y el `StatusDock` no cambian. Esta decisión corrige el punto 7 de la Decisión 0014 en lo relativo a la suma del desplazamiento compartido. El detalle ejecutable vive en el issue de la Decisión 0030 (#66).
 
-### Decisión 0033 — Quick Info de IntelliSense por tipo y metadatos sin relleno en la IDE (2026-12-08)
-
-* **Contexto:** el punto 5 de `idea-controles-sin-datos.md` detectó que la tarjeta de `IntelliSenseOverlay` presentaba como metadatos reales valores que no lo eran: `CompletionItem.FromLsp()` rellenaba `Inputs`/`Modifies`/`Returns` con `Ninguno`/`Ninguno`/`void` y `FlagsAffected` con `Ninguna` cuando faltaba la metadata; `HasDocumentation` era verdadero con solo existir metadata; y las cuatro filas «Entradas / Modifica / Retorna / Banderas» aparecían también en registros, directivas, etiquetas y diagnósticos, donde no son semántica de operación. El fallback del IDE casi nunca se ejecutaba porque el LSP adjunta metadata a todos los ítems: el origen era el contrato, que obliga a rellenar `Inputs`, `Modifies` y `Returns` con cadenas no nulas. La IDE se corrige ahora; el contrato se traslada a la Fase 3 (`plan-0005` 3B.1) porque depende del descriptor de target y del host JSON-RPC.
-* **Decisión:**
-  1. **Quick Info:** la tarjeta se abre cuando hay una firma real, detalle, documentación o alguna fila de operación con valor. `HasDocumentation` significa texto de documentación real; `HasQuickInfo` decide la superficie.
-  2. **Filas por tipo:** las cuatro filas solo se evalúan en operaciones (`Method` = verbo, `Function` = rutina). En el resto de tipos se ocultan, junto con el separador.
-  3. **Valores ausentes:** una fila solo se muestra si su valor no está vacío. `CompletionItem.FromLsp()` deja de asignar `Ninguno`/`void`/`Ninguna` cuando falta la metadata; la ausencia es cadena vacía.
-  4. **Verbos:** `Retorna: void` se oculta; un verbo es una sentencia y la firma ya lo describe. Si el LSP declara un retorno real, la fila aparece.
-  5. **Rutinas:** se muestran `Entradas`, `Modifica` y `Retorna`; `Banderas` se oculta cuando el LSP no la declara.
-  6. **Taxonomía:** la IDE no define los grupos; consume `Category` y `Kind` del LSP. Se refinará cuando `FLUENT_SYNTAX` esté completo.
-  7. **LSP diferido:** `FluentItemMetadata` y los productores no cambian en este ciclo; el contrato con ausencia explícita queda en `plan-0005` 3B.1.
-* **Consecuencias:** desaparecen de la tarjeta los metadatos inventados con el contrato actual; la tarjeta se acerca al Quick Info de Visual Studio; la IDE queda preparada para recibir valores reales sin cambios. El LSP sigue enviando rellenos a clientes externos hasta 3B.1, y la tarjeta depende de que `Method`/`Function` sigan siendo operaciones. El detalle ejecutable vive en `plan-0013-tarjeta-intellisense-por-tipo.md` y en el issue #69.
-
-### Decisión 0034 — Tarjeta de diagnóstico deshabilitada temporalmente (2026-12-10)
-
-* **Contexto:** durante la revisión manual de la Decisión 0033 (#69) la tarjeta de `DiagnosticAdorner` resultó invasiva. Se abre con `FlyoutShowMode.Standard` y contiene el botón de corrección rápida, por lo que puede llevarse el foco del editor y cortar la escritura. Además, `ShowAtCaret()` se ejecuta al final de cada cambio de selección: si el caret sigue dentro del diagnóstico, la tarjeta reaparece después de pulsar `Esc`. Ese mismo foco es el que necesita IntelliSense para aceptar sugerencias, así que la tarjeta puede interrumpir el completado. La validación UI/UX del IDE necesita un editor predecible, sin superficies automáticas que secuestren el foco.
-* **Decisión:**
-  1. **Sin tarjeta:** se deshabilita en todas sus rutas (hover, caret y previsualización de la paleta) mediante el interruptor `FlyoutEnabled` de `DiagnosticAdorner`.
-  2. **Subrayado intacto:** errores y advertencias conservan su estilo y color en el texto.
-  3. **Paleta intacta:** `Ctrl+.` sigue listando incidencias con código, mensaje y ubicación; `Enter` sigue navegando; la previsualización sigue desplazando el editor dentro de la zona segura, sin tarjeta.
-  4. **Dock intacto:** contadores, tooltip y apertura filtrada no cambian.
-  5. **Correcciones rápidas:** se aplican desde la paleta; no se pierde la acción.
-  6. **Reversible:** reactivar la tarjeta es cambiar `FlyoutEnabled` a `true`.
-* **Consecuencias:** se pierde la consulta de detalle al pasar el puntero o mover el caret; la información sigue disponible en la paleta y el resumen en el dock. La escritura y el IntelliSense dejan de competir con la tarjeta. La reactivación exige una superficie que no robe el foco, que no reaparezca tras `Esc` y que no se abra en cada cambio de selección. El detalle ejecutable vive en `plan-0014-deshabilitar-tarjeta-diagnostico.md` y en el issue #70, sub-issue de #69.
-
 ## CI-CD (Integración y Despliegue Continuos)
 
 GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minutos de ejecución por cambios que aún están en revisión. La validación es local y obligatoria antes de abrir el PR:

@@ -47,7 +47,7 @@ miCalculadoraCli
     .initialize()
 ```
 
-## Inicio rápido
+## Probarlo
 
 ### Requisitos
 
@@ -108,18 +108,11 @@ Para salir de QEMU pulsa `Ctrl+A` y luego `x`. Si `qemu-system-x86_64` no está 
 - **Sin código oculto:** sin máquina virtual ni *runtime*. El compilador valida anchos, banderas y contratos antes de emitir los bytes.
 - **Bare metal x64:** genera imágenes planas ejecutables en QEMU, con la base preparada para incorporar más arquitecturas.
 
-## Herramientas
-
-- **IDE (`FluentASM_IDE`):** banco de trabajo de escritorio WinUI 3 para abrir, editar, compilar y ejecutar proyectos `.fproj` y `.fworkspace`, con IntelliSense, diagnósticos, paleta de incidencias, formato y ejecución en QEMU. Detalles en [src/FluentASM_IDE/README.md](src/FluentASM_IDE/README.md).
-- **LSP (`FluentASM.Lsp`):** servicio de lenguaje reutilizable (`net10.0`, sin WinUI) que ofrece diagnósticos, resaltado, completado contextual, hover, símbolos, acciones rápidas y formato. Detalles en [src/FluentASM.Lsp/README.md](src/FluentASM.Lsp/README.md).
-
 ## Documentación
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) — requisitos, flujo de contribución, estructura del repositorio, versionado, roadmap y decisiones de diseño.
 - [FLUENT_SYNTAX.md](FLUENT_SYNTAX.md) — sintaxis común, modelo `Bit` / `Byte` y contratos de llamada.
 - [FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md) — registros, direccionamiento y catálogo de instrucciones x64.
-- [src/FluentASM_IDE/README.md](src/FluentASM_IDE/README.md) — IDE WinUI 3: requisitos, comandos, menú contextual del Explorador, estructura y validación.
-- [src/FluentASM.Lsp/README.md](src/FluentASM.Lsp/README.md) — servicio de lenguaje: contratos, estructura y transporte.
 - [src/fSample/README.md](src/fSample/README.md) — ejemplo integral para validar QEMU desde el IDE.
 
 ## Licencia

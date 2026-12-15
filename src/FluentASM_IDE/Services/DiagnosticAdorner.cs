@@ -15,24 +15,17 @@ using Windows.UI;
 namespace FluentASM_IDE.Services;
 
 /// <summary>
-/// Encapsula toda la lógica de adornos de diagnóstico (subrayados, colores y tarjeta)
+/// Encapsula toda la lógica de adornos de diagnóstico (subrayados, colores, Flyout hover)
 /// para mantener el componente de editor limpio y enfocado en coordinación de alto nivel.
 /// </summary>
 /// <remarks>
-/// La tarjeta está deshabilitada temporalmente por la Decisión 0034: el subrayado
-/// y el coloreado del rango siguen activos. La tarjeta usaba <see cref="Flyout"/> con
-/// <see cref="FlyoutShowMode.Standard"/> para permitir pulsar el botón de quick-fix,
-/// pero ese modo puede llevarse el foco del editor. La reactivación exige una
-/// superficie que no robe el foco; ver <c>plan-0014-deshabilitar-tarjeta-diagnostico.md</c>.
+/// Usa <see cref="Flyout"/> con <see cref="FlyoutShowMode.Standard"/> para que el usuario pueda
+/// mover el ratón sobre la tarjeta y pulsar el botón de quick-fix sin que se cierre.
+/// Se cierra al hacer clic fuera, pulsar Escape, o al cambiar de diagnóstico.
 /// </remarks>
 public sealed class DiagnosticAdorner
 {
     private const double HoverMoveTolerance = 3.0;
-
-    // Decisión 0034: la tarjeta de diagnóstico está deshabilitada hasta el
-    // rediseño de una superficie que no robe el foco. El subrayado sigue activo.
-    // TODO(0034): reactivar solo cuando se cumplan los criterios de plan-0014.
-    private static readonly bool FlyoutEnabled = false;
 
     private static readonly Color ErrorColor = Color.FromArgb(255, 255, 180, 171);
     private static readonly Color WarningColor = Color.FromArgb(255, 255, 212, 190);
@@ -131,11 +124,6 @@ public sealed class DiagnosticAdorner
 
     public void OnPointerMoved(PointerRoutedEventArgs e)
     {
-        if (!FlyoutEnabled)
-        {
-            return;
-        }
-
         if (!_isLoaded || _vm.Diagnostics.Count == 0)
         {
             HideFlyout();
@@ -197,8 +185,6 @@ public sealed class DiagnosticAdorner
     /// </summary>
     public void ShowAtCaret()
     {
-        if (!FlyoutEnabled) return;
-
         if (!_isLoaded || _vm.Diagnostics.Count == 0) return;
 
         // Obtener posición del caret en pantalla.
@@ -254,11 +240,6 @@ public sealed class DiagnosticAdorner
     /// </summary>
     public void ShowDiagnostic(DiagnosticItem diagnostic)
     {
-        if (!FlyoutEnabled)
-        {
-            return;
-        }
-
         if (!_isLoaded || diagnostic is null)
         {
             return;
@@ -315,12 +296,6 @@ public sealed class DiagnosticAdorner
 
     private void ShowFlyoutAt(Point position, DiagnosticItem? diag = null)
     {
-        if (!FlyoutEnabled)
-        {
-            HideFlyout();
-            return;
-        }
-
         try
         {
             var foundDiag = diag ?? FindDiagnosticAtPoint(position, out int matchedOffset);
