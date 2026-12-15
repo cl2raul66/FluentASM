@@ -35,28 +35,38 @@ internal sealed class EditorKeyboardHandler
         bool isShift = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) &
                         CoreVirtualKeyStates.Down) != 0;
 
-        // La navegación del overlay se atiende en PreviewKeyDown para que
-        // Ningún control pueda consumir antes las flechas o Intro.
-        // Ctrl+O y Ctrl+S son atajos globales del shell: se dejan
-        // llegar a él en lugar de consumirse aquí.
-
-        // Global editor shortcuts
-        if (e.Key == VirtualKey.Tab)
-        {
-            e.Handled = true;
-            _editor.Document.Selection.TypeText(IndentUnit);
-        }
-        else if (e.Key == VirtualKey.Enter)
-        {
-            // La Capa A es la única responsable de los saltos de línea.
-            e.Handled = true;
-            HandleEnterKey();
-        }
-        else if (isCtrl && isShift && e.Key == VirtualKey.O)
+        // Enter y Tab se atienden en PreviewKeyDown (evento de túnel) para que
+        // el RichEditBox no los consuma antes. Aquí solo quedan los atajos
+        // que no compiten con la edición nativa.
+        if (isCtrl && isShift && e.Key == VirtualKey.O)
         {
             e.Handled = true;
             _vm.RequestShellCommand(ShellCommands.Symbols);
         }
+    }
+
+    /// <summary>
+    /// Atiende las teclas de edición que el editor debe procesar antes que el
+    /// control nativo. Devuelve <c>true</c> si la pulsación quedó atendida.
+    /// </summary>
+    public bool TryHandleEditingKey(KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Tab)
+        {
+            e.Handled = true;
+            _editor.Document.Selection.TypeText(IndentUnit);
+            return true;
+        }
+
+        if (e.Key == VirtualKey.Enter)
+        {
+            // La Capa A es la única responsable de los saltos de línea.
+            e.Handled = true;
+            HandleEnterKey();
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>

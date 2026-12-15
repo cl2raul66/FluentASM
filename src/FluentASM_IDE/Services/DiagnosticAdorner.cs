@@ -536,6 +536,25 @@ public sealed class DiagnosticAdorner
                     }
                     if (start >= text.Length || end <= start) continue;
 
+                    // Regla de presentación: un rango que abarca varias líneas
+                    // (por ejemplo, un diagnóstico de recuperación del parser
+                    // que se extiende hasta el final del archivo) se subraya
+                    // solo en su primera línea. La paleta conserva el rango
+                    // completo; esto no valida ni recorta el diagnóstico.
+                    if (diag.EndLine > diag.Line)
+                    {
+                        end = DocumentText.ToEditorOffset(text, diag.Line, 0);
+                        while (end > start && (text[end - 1] == '\r' || text[end - 1] == '\n'))
+                        {
+                            end--;
+                        }
+
+                        if (end <= start)
+                        {
+                            end = Math.Min(text.Length, start + 1);
+                        }
+                    }
+
                     int safeEnd = Math.Min(end, text.Length);
                     var range = _editor.Document.GetRange(start, safeEnd);
                     range.CharacterFormat.ForegroundColor = diag.IsError

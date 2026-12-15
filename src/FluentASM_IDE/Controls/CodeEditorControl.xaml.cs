@@ -955,6 +955,10 @@ public sealed partial class CodeEditorControl : UserControl
                 return;
             }
         }
+
+        // Enter y Tab se atienden aquí (evento de túnel) para que el
+        // RichEditBox no los consuma antes y se pierda la indentación.
+        _keyboardHandler?.TryHandleEditingKey(e);
     }
 
     private void OnEditorKeyDown(object sender, KeyRoutedEventArgs e)
