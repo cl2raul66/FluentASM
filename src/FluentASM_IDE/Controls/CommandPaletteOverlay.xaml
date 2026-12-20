@@ -57,7 +57,7 @@
                             IsEnabled="True"
                             IsTabStop="True"
                             KeyDown="OnCommandInputKeyDown"
-                            PlaceholderText="Escribe un comando con '/' o busca ayuda... (ej. /revalidate, /build, Gpr)"
+                            PlaceholderText="Escribe un comando con '/' o busca ayuda... (ej. /revalidate, /build, gpr)"
                             Text="{x:Bind CommandQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     </Grid>
                 </Border>

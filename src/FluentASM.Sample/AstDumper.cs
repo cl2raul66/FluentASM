@@ -127,10 +127,13 @@ internal static class AstDumper
         NotValueSyntax => "not",
         LabelReferenceSyntax label => label.Label.Text,
         MagnitudeSyntax magnitude => $"{magnitude.Unit.Text}:{magnitude.Size.Text}",
+        RegisterSliceSyntax slice =>
+            $"{slice.Register.Text}:{slice.Start.Text}" +
+            (slice.End is null ? string.Empty : $"..{slice.End.Text}"),
         MemberAccessSyntax member => $"{Describe(member.Receiver)}.{member.Member.Text}",
         MemoryOperandSyntax memory => DescribeMemory(memory),
         PortOperandSyntax port => $"Port[{Describe(port.Address)}]",
-        RegisterPairSyntax pair => $"({Describe(pair.High)}:{Describe(pair.Low)})",
+        RegisterPairSyntax pair => $"({Describe(pair.High)};{Describe(pair.Low)})",
         ConditionalExpressionSyntax conditional =>
             $"{Describe(conditional.Value)} if {Describe(conditional.Condition)}",
         LambdaExpressionSyntax lambda => DescribeLambda(lambda),

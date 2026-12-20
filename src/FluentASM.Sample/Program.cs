@@ -47,7 +47,7 @@ internal static class Program
 
     /// <summary>
     /// Rutinas de usuario que el ejecutor en memoria de M4 completa y el valor
-    /// de 64 bits que dejan en <c>Gpr0</c> (<c>RAX</c>).
+    /// de 64 bits que dejan en <c>gpr0</c> (<c>RAX</c>).
     /// </summary>
     private static readonly (string Title, string File, long ExpectedGpr0)[] ExecutionSamples =
     [
@@ -181,7 +181,7 @@ internal static class Program
                 + $"{ImageSamples.Length}/{ImageSamples.Length} imágenes byte a byte deterministas "
                 + "(entrada en 0 y sin relleno) y 1/1 desbordamiento de LOOP detectado; "
                 + "1/1 workspace publicado con mapa coherente y sin artefactos en las partes; "
-                + $"{ExecutionSamples.Length}/{ExecutionSamples.Length} rutinas ejecutadas en memoria con el Gpr0 esperado; "
+                + $"{ExecutionSamples.Length}/{ExecutionSamples.Length} rutinas ejecutadas en memoria con el gpr0 esperado; "
                 + "1/1 imagen bare metal rechazada; "
                 + $"1/1 imagen .img booteable determinista; {qemuSummary}.");
             return 0;
@@ -350,7 +350,7 @@ internal static class Program
                 ? "sin parámetros"
                 : string.Join(
                     ", ",
-                    routine.Parameters.Select(parameter => $"{parameter.Name} -> Gpr{parameter.RegisterIndex}"));
+                    routine.Parameters.Select(parameter => $"{parameter.Name} -> gpr{parameter.RegisterIndex}"));
             var returns = routine.Returns is { } returnsReference
                 ? returnsReference.Display
                 : "sin retorno declarado";
@@ -804,7 +804,7 @@ internal static class Program
     }
 
     /// <summary>
-    /// Ejecuta en memoria las imágenes de M4, comprueba el valor de <c>Gpr0</c>
+    /// Ejecuta en memoria las imágenes de M4, comprueba el valor de <c>gpr0</c>
     /// y verifica que la imagen *bare metal* se rechace por usar instrucciones
     /// privilegiadas.
     /// </summary>
@@ -849,7 +849,7 @@ internal static class Program
         var first = InMemoryRunner.Run(image.Image, image.Map);
         var second = InMemoryRunner.Run(image.Image, image.Map);
         Console.WriteLine(
-            $"Ejecución en memoria: Gpr0 = {first.ReturnValue} (esperado {expected}), "
+            $"Ejecución en memoria: gpr0 = {first.ReturnValue} (esperado {expected}), "
             + $"segunda ejecución: {second.ReturnValue}.");
 
         if (!first.Success)
@@ -861,11 +861,11 @@ internal static class Program
         if (first.ReturnValue != expected || second.ReturnValue != expected)
         {
             Console.WriteLine(
-                $"RESULTADO: FALLO — Gpr0 = {first.ReturnValue}/{second.ReturnValue}, se esperaba {expected}.");
+                $"RESULTADO: FALLO — gpr0 = {first.ReturnValue}/{second.ReturnValue}, se esperaba {expected}.");
             return 1;
         }
 
-        Console.WriteLine("RESULTADO: OK — rutina ejecutada en memoria con el Gpr0 esperado.");
+        Console.WriteLine("RESULTADO: OK — rutina ejecutada en memoria con el gpr0 esperado.");
         return 0;
     }
 

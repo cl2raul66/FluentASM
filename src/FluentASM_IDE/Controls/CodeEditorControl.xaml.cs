@@ -1900,7 +1900,7 @@ public sealed partial class CodeEditorControl : UserControl
             return;
         }
 
-        // Line 13 (1-based): "Gpr1.copy([numA])" inside main routine.
+        // Line 13 (1-based): "gpr1.copy([numA])" inside main routine.
         int targetPos = DocumentText.ToEditorOffset(text, 12, 0);
         while (targetPos < text.Length && (text[targetPos] == ' ' || text[targetPos] == '\t'))
         {

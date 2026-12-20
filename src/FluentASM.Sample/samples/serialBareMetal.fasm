@@ -10,9 +10,9 @@ serialBareMetal
                 d.id(main)
                 d.run(() -> {
                     Frf.interrupt(0)                    // desactiva interrupciones al iniciar
-                    Gpr2.low16.copy([puertoCom1])       // Gpr2.low16 (DX) = 0x03F8
-                    Gpr0.low8.copy([letra])             // Gpr0.low8 (AL) = 'A'
-                    Port[Gpr2.low16].copy(Gpr0.low8)    // OUT DX, AL
+                    gpr2:16.copy([puertoCom1])       // gpr2:16 (DX) = 0x03F8
+                    gpr0:8.copy([letra])             // gpr0:8 (AL) = 'A'
+                    Port[gpr2:16].copy(gpr0:8)    // OUT DX, AL
                     Cpu.halt()                          // detiene la CPU limpiamente
                 })
             })

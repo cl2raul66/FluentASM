@@ -688,7 +688,7 @@ public sealed class Parser
         {
             Advance();
             var high = ParseChainExpression();
-            Expect(TokenKind.Colon, "':'");
+            Expect(TokenKind.Semicolon, "';'");
             var low = ParseChainExpression();
             Expect(TokenKind.CloseParen, "')'");
             return new RegisterPairSyntax(high, low, SpanFrom(start));
@@ -742,6 +742,19 @@ public sealed class Parser
 
         var identifier = Advance();
         ExpressionSyntax expression = new IdentifierExpressionSyntax(identifier);
+
+        if (Check(TokenKind.Colon))
+        {
+            Advance(); // ':'
+            var sliceStart = Expect(TokenKind.Integer, "un número de bits");
+            Token? sliceEnd = null;
+            if (Match(TokenKind.DotDot))
+            {
+                sliceEnd = Expect(TokenKind.Integer, "un número de bits");
+            }
+
+            expression = new RegisterSliceSyntax(identifier, sliceStart, sliceEnd, SpanFrom(start));
+        }
 
         while (Check(TokenKind.Dot) && IsIdentifierLike(Peek(1).Kind))
         {
@@ -876,7 +889,7 @@ public sealed class Parser
         {
             Advance();
             var first = ParseExpression();
-            if (Match(TokenKind.Colon))
+            if (Match(TokenKind.Semicolon))
             {
                 var second = ParseExpression();
                 Expect(TokenKind.CloseParen, "')'");

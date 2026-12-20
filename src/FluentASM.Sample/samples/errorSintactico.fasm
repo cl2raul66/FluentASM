@@ -7,8 +7,8 @@ bucleDemoRoto
             rt.define(d -> {
                 d.id(main)
                 d.run(() -> {
-                    Gpr0.copy(defaultValue)
-                    Gpr1.compare([limite -])
+                    gpr0.copy(defaultValue)
+                    gpr1.compare([limite -])
                     Ipr.flowStackJump()
                 })
             })

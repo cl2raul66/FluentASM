@@ -118,8 +118,8 @@ Cada proyecto publicable se versiona por separado: `core` (`FluentASM.Core`), `c
 
 El proyecto sigue convenciones consistentes tanto en el código C# del compilador como en el código `.fasm`:
 
-- **Registros y unidades del lenguaje:** `PascalCase` (`Gpr0`, `Frf`, `Ipr`, `Stack`, `Cpu`, `Bit`, `Byte`).
-- **Verbos, atributos y vistas:** `camelCase` (`copy`, `add`, `low32`, `flowCall`, `flowStackJump`).
+- **Registros de propósito general:** `gpr` + índice en `camelCase` (`gpr0`–`gpr15`); el resto de unidades y magnitudes en `PascalCase` (`Frf`, `Ipr`, `Stack`, `Cpu`, `Bit`, `Byte`).
+- **Verbos, atributos y porciones:** `camelCase` y operador `:` (`copy`, `add`, `gpr0:32`, `gpr0:8..15`, `flowCall`, `flowStackJump`).
 - **Identificadores de usuario (`.fasm`) y variables locales (C#):** `camelCase` (`miCalculadoraCli`, `numA`, `sumar`, `valorOrigen`).
 - **Etiquetas locales (`.fasm`):** `@` + `camelCase` (`@bucle`, `@fin`).
 - **Comentarios:** `//` hasta fin de línea o `/* ... */` en bloque.
@@ -132,15 +132,15 @@ El proyecto sigue convenciones consistentes tanto en el código C# del compilado
 
 | Categoría | Nombres en FluentASM |
 |---|---|
-| Transferencia y memoria | `copy`, `copyUnsigned`, `copySigned`, `loadAddress`, `exchange`, `conditionalCopy`, `copyBlock`, `fillBlock` |
-| Aritmética | `add`, `sub`, `addWithCarry`, `subWithBorrow`, `increment`, `decrement`, `negate`, `multiply`, `multiplyWide`, `divide`, `divideSigned`, `signExtend`, `compare` |
-| Lógica y bits | `and`, `or`, `xor`, `not`, `test`, `shiftLeft`, `shiftRightLogical`, `shiftRightArithmetic`, `rotateLeft`, `rotateRight`, `testBit`, `setBit`, `clearBit`, `toggleBit` |
-| Banderas (`Frf`) | `carry`, `direction`, `interrupt`, condiciones (`zero`, `carry`, `sign`, `overflow`, `parity`, y alias legibles `equal`, `notEqual`, `less`, `greater`, `below`, `above`) |
+| Transferencia y memoria | `copy`, `copyUnsigned`, `loadAddress`, `exchange`, `conditionalCopy`, `copyBlock`, `fillBlock` |
+| Aritmética | `add`, `sub`, `addWithCarry`, `subWithBorrow`, `increment`, `decrement`, `negate`, `multiply`, `divide`, `compare` |
+| Lógica y bits | `and`, `or`, `xor`, `not`, `test`, `shiftLeft`, `shiftRightLogical`, `rotateLeft`, `rotateRight`, `testBit`, `setBit`, `clearBit`, `toggleBit` |
+| Banderas (`Frf`) | `carry`, `direction`, `interrupt`, condiciones (`zero`, `carry`, `overflow`, `parity`, y alias legibles `equal`, `notEqual`, `below`, `belowOrEqual`, `above`, `aboveOrEqual`) |
 | Pila (`Stack`) | `Stack.push`, `pop(Stack)`, `Stack.reserve`, `Stack.release` |
 | Control de flujo (`Ipr`) | `flowJump`, `flowCall`, `flowStackJump`, `flowLoop` |
 | Hardware (*bare metal*) | `Cpu.noOperation`, `Cpu.pause`, `Cpu.halt`, `Port[...]` |
 
-**Nombres prohibidos (legacy o descartados):** `Rax`, `Eax`, `Rcx`–`R15`, `RIP`, `rFlags`/`RFLAGS`, `Mov`, `Alu`/`.alu`, `subNoWrite`, `andNoWrite`, `Gpr.mult<2,0>`, `Push`, `Pop`, `stackWrite`, `stackRead`, `Jmp`, `Je`–`Jnp`, `Call`, `Ret`, `Nop`, `Hlt`, `Movzx`, `Movsx`, `Lea`.
+**Nombres prohibidos (legacy o descartados):** `Gpr0`–`Gpr15` (usar `gpr0`–`gpr15`), `Rax`, `Eax`, `Rcx`–`R15`, `RIP`, `rFlags`/`RFLAGS`, `.low32`/`.low16`/`.low8`/`.high8` (usar `:32`, `:16`, `:8`, `:8..15`), nombres e instrucciones con signo (`IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD`, `SAR`, `JL`/`JGE`/`JLE`/`JG`, `JS`/`JNS`, condiciones `Frf.sign`/`Frf.less`/`Frf.lessOrEqual`/`Frf.greater`/`Frf.greaterOrEqual`) y verbos descartados (`multiplyWide`, `divideSigned`, `signExtend`), `Mov`, `Alu`/`.alu`, `subNoWrite`, `andNoWrite`, `Gpr.mult<2,0>`, `Push`, `Pop`, `stackWrite`, `stackRead`, `Jmp`, `Je`–`Jnp`, `Call`, `Ret`, `Nop`, `Hlt`, `Movzx`, `Movsx`, `Lea`.
 
 ## Estructura del código fuente (`src/`)
 
@@ -183,11 +183,11 @@ FluentASM es un lenguaje ensamblador moderno, práctico, seguro, eficiente y có
 
 ### Principios rectores
 
-1. **Claridad y honestidad física.** Prefiere `Gpr0.copy(Gpr1)` sobre `mov rax, rcx`. Todo constructo refleja lo que ocurre físicamente en la CPU.
-2. **Estructura *type-state* + bloques legibles.** La cabecera del programa sigue un flujo guiado por el nombre del proyecto (`Proyecto.data(...).execute(...).initialize()`), con un argumento por método fluido (comas solo en listas homogéneas). Adentro, bloques `{}` claros: sin `()` señala estado/ventana (`Gpr0.low32`), con `()` ejecuta una instrucción real (`Gpr0.copy(...)`).
+1. **Claridad y honestidad física.** Prefiere `gpr0.copy(gpr1)` sobre `mov rax, rcx`. Todo constructo refleja lo que ocurre físicamente en la CPU.
+2. **Estructura *type-state* + bloques legibles.** La cabecera del programa sigue un flujo guiado por el nombre del proyecto (`Proyecto.data(...).execute(...).initialize()`), con un argumento por método fluido (comas solo en listas homogéneas). Adentro, bloques `{}` claros: sin `()` señala estado/porción (`gpr0:32`, `Frf.zero`), con `()` ejecuta una instrucción real (`gpr0.copy(...)`).
 3. **Un solo modelo físico (`Bit` / `Byte`).** Sin abstracciones como `int`, `float`, `string` o `struct`.
 4. **Principio de Garantía de Completitud y cero datos duros en ejecución.** Las plantillas aportan valores predeterminados explícitos. Dentro de `.execute(...)` no se escriben datos literales mágicos: el estado base limpio se expresa con `defaultValue`, y los valores reales viven en `.data(...)` o recursos externos.
-5. **Seguridad Tipo 1 y eficiencia.** Cero código oculto en tiempo de ejecución. El compilador valida tamaños, vistas, banderas válidas y contratos de llamada antes de emitir bytes.
+5. **Seguridad Tipo 1 y eficiencia.** Cero código oculto en tiempo de ejecución. El compilador valida tamaños, porciones, banderas válidas y contratos de llamada antes de emitir bytes.
 6. **Libertad *bare metal* y evolución multi-CPU.** Se diseña libre de ataduras a sistemas operativos existentes, implementando primero x64 real y extrayendo el estándar multi-arquitectura al sumar una segunda CPU.
 
 ### Qué FluentASM NO es
@@ -218,13 +218,13 @@ FluentASM es un lenguaje ensamblador moderno, práctico, seguro, eficiente y có
 
 | Concepto | Registro físico asignado |
 |---|---|
-| Entrada 1 | `Gpr1` |
-| Entrada 2 | `Gpr2` |
-| Entrada 3 | `Gpr8` |
-| Entrada 4 | `Gpr9` |
-| Retorno principal | `Gpr0` |
-| Puntero de pila | `Gpr4` (`Stack`) |
-| Puntero de marco | `Gpr5` |
+| Entrada 1 | `gpr1` |
+| Entrada 2 | `gpr2` |
+| Entrada 3 | `gpr8` |
+| Entrada 4 | `gpr9` |
+| Retorno principal | `gpr0` |
+| Puntero de pila | `gpr4` (`Stack`) |
+| Puntero de marco | `gpr5` |
 
 ### Contratos de llamada y pila
 
@@ -255,7 +255,7 @@ FluentASM es un lenguaje ensamblador moderno, práctico, seguro, eficiente y có
 |---|---|
 | `FASM1xxx` | Léxico y sintáctico |
 | `FASM2xxx` | Programa, símbolos, secciones y datos duros en `.execute` |
-| `FASM3xxx` | ATM (`Bit`/`Byte`), registros, vistas y banderas |
+| `FASM3xxx` | ATM (`Bit`/`Byte`), registros, porciones y banderas |
 | `FASM4xxx` | Operandos, direccionamiento, verbos y flujo |
 | `FASM5xxx` | Contratos de llamada (`flowCall`), pila y alineación |
 | `FASM9xxx` | Errores internos del compilador |
@@ -543,7 +543,7 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
 * **Contexto:** el compilador ya emite x64 real y el lenguaje se define en una capa común (`FLUENT_SYNTAX.md`) con una implementación específica (`FLUENT_SYNTAX_X64.md`). Para incorporar ARM64 o RISC-V sin crear lenguajes distintos, hace falta separar lo portable de lo físico y fijar cómo se expone una capacidad exclusiva de una CPU.
 * **Decisión:**
   1. **Un solo lenguaje:** no se bifurca la sintaxis por arquitectura. El núcleo común define estructura, `Bit`/`Byte`, contratos, diagnósticos y verbos comunes; cada arquitectura tiene su documento con registros, codificaciones, banderas, alineación y convención de llamada.
-  2. **Descriptor de target:** el compilador consume una descripción por arquitectura (registros, vistas, verbos, encoding, flags, endianness, memoria, llamadas, layout e intrínsecos). El `.fproj` selecciona el target mediante `architecture`.
+  2. **Descriptor de target:** el compilador consume una descripción por arquitectura (registros, porciones, verbos, encoding, flags, endianness, memoria, llamadas, layout e intrínsecos). El `.fproj` selecciona el target mediante `architecture`.
   3. **Intrínsecos explícitos:** una instrucción o recurso exclusivo se expone con un verbo documentado y diagnosticable. Si el target no lo soporta, se rechaza; no hay traducción silenciosa ni respaldo oculto que cambie el resultado observable.
   4. **Mismo resultado observable:** un programa escrito solo con el núcleo común debe producir el mismo resultado en todas las arquitecturas soportadas. La verificación se hace ejecutando cada imagen en su entorno real o emulado, no comparando bytes entre ISAs.
   5. **Imagen plana por target:** cada arquitectura conserva la regla de la Decisión 0023: entrada en el offset 0, secciones contiguas y mapa externo exacto.

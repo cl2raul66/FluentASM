@@ -11,7 +11,7 @@ namespace FluentASM.Core.Syntax;
 /// </remarks>
 public enum TokenKind
 {
-    /// <summary>Identificador de usuario, registro o unidad (<c>Gpr0</c>, <c>sumar</c>).</summary>
+    /// <summary>Identificador de usuario, registro o unidad (<c>gpr0</c>, <c>sumar</c>).</summary>
     Identifier,
 
     /// <summary>Etiqueta local con prefijo <c>@</c> (<c>@bucle</c>).</summary>
@@ -53,11 +53,17 @@ public enum TokenKind
     /// <summary>Punto de navegación <c>.</c>.</summary>
     Dot,
 
-    /// <summary>Calificador de magnitud <c>:</c>.</summary>
+    /// <summary>Calificador de magnitud o porción <c>:</c>.</summary>
     Colon,
+
+    /// <summary>Separador de tuplas de receptor <c>;</c>.</summary>
+    Semicolon,
 
     /// <summary>Separador de listas homogéneas <c>,</c>.</summary>
     Comma,
+
+    /// <summary>Rango inclusivo de bits <c>..</c>.</summary>
+    DotDot,
 
     /// <summary>Paréntesis de apertura <c>(</c>.</summary>
     OpenParen,

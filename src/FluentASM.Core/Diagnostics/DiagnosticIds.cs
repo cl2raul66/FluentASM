@@ -110,21 +110,21 @@ public static class DiagnosticIds
     /// <summary>Una parte declara <c>entryPoint</c> u <c>output</c> propios.</summary>
     public const string ProjectPartHasEntryOrOutput = "FASM2020";
 
-    // FASM3xxx — ATM (Bit/Byte), registros, vistas y banderas.
+    // FASM3xxx — ATM (Bit/Byte), registros, porciones y banderas.
 
-    /// <summary>Conflicto entre <c>.high8</c> y <c>.low8</c> con prefijo <c>REX</c> en la misma instrucción.</summary>
+    /// <summary>Conflicto entre <c>gprN:8..15</c> y <c>gprM:8</c> con prefijo <c>REX</c> en la misma instrucción.</summary>
     public const string High8Low8Conflict = "FASM3002";
 
     /// <summary>Nombre legacy prohibido, con sugerencia al nombre canónico.</summary>
     public const string LegacyName = "FASM3012";
 
-    /// <summary>Índice de <c>Gpr</c> fuera del rango 0–15.</summary>
+    /// <summary>Índice de <c>gpr</c> fuera del rango 0–15.</summary>
     public const string GprIndexOutOfRange = "FASM3013";
 
-    /// <summary>Vista de registro desconocida.</summary>
+    /// <summary>Porción de registro desconocida.</summary>
     public const string InvalidRegisterView = "FASM3014";
 
-    /// <summary><c>.high8</c> usado en un registro que no lo posee (<c>Gpr4</c>–<c>Gpr15</c>).</summary>
+    /// <summary>Porción <c>:8..15</c> usada en un registro que no la posee (<c>gpr4</c>–<c>gpr15</c>).</summary>
     public const string High8NotAvailable = "FASM3015";
 
     /// <summary>Se esperaba una magnitud en bytes y se recibió una en bits (o viceversa).</summary>
@@ -156,7 +156,7 @@ public static class DiagnosticIds
     /// <summary>Escala de direccionamiento inválida (solo 1, 2, 4 u 8).</summary>
     public const string InvalidScale = "FASM4002";
 
-    /// <summary><c>Gpr4</c> usado como índice en direccionamiento SIB.</summary>
+    /// <summary><c>gpr4</c> usado como índice en direccionamiento SIB.</summary>
     public const string Gpr4AsIndex = "FASM4003";
 
     /// <summary>Número de argumentos incorrecto para el verbo.</summary>

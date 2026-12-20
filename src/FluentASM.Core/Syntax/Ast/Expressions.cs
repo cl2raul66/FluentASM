@@ -43,7 +43,14 @@ public sealed record MagnitudeSyntax(
     Token Size,
     TextSpan Span) : ExpressionSyntax(Span);
 
-/// <summary>Acceso a miembro o vista, por ejemplo <c>Gpr0.low32</c> o <c>Frf.zero</c>.</summary>
+/// <summary>Porción de bits de un registro de propósito general, por ejemplo <c>gpr0:32</c> o <c>gpr0:8..15</c>.</summary>
+public sealed record RegisterSliceSyntax(
+    Token Register,
+    Token Start,
+    Token? End,
+    TextSpan Span) : ExpressionSyntax(Span);
+
+/// <summary>Acceso a miembro semántico, por ejemplo <c>Frf.zero</c> o <c>Ipr.current</c>.</summary>
 public sealed record MemberAccessSyntax(
     ExpressionSyntax Receiver,
     Token Member,
@@ -61,7 +68,7 @@ public sealed record PortOperandSyntax(
     ExpressionSyntax Address,
     TextSpan Span) : ExpressionSyntax(Span);
 
-/// <summary>Tupla de destino <c>(Gpr2:Gpr0)</c>.</summary>
+/// <summary>Par de registros de propósito general <c>(gpr2;gpr0)</c>.</summary>
 public sealed record RegisterPairSyntax(
     ExpressionSyntax High,
     ExpressionSyntax Low,

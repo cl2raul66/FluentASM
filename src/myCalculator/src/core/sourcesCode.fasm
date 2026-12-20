@@ -13,33 +13,33 @@ core
 
             rt.define(d -> {
                 d.id(main)
-                d.returns(Gpr0)
+                d.returns(gpr0)
                 d.run(() -> {
                     Frf.interrupt(0)
 
                     // 5 + 3 = 8: la parte additionOperation define sumar.
-                    Gpr1.copy([numA])
-                    Gpr2.copy([numB])
-                    Ipr.flowCall(c -> c.target(sumar).inputs(Gpr1, Gpr2).output(Gpr0))
-                    Gpr0.low8.add([asciiZero])
-                    Gpr2.low16.copy([puertoCom1])
-                    Port[Gpr2.low16].copy(Gpr0.low8)    
+                    gpr1.copy([numA])
+                    gpr2.copy([numB])
+                    Ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
+                    gpr0:8.add([asciiZero])
+                    gpr2:16.copy([puertoCom1])
+                    Port[gpr2:16].copy(gpr0:8)    
 
                     // 5 - 3 = 2: la parte subtractionOperation define restar.
-                    Gpr1.copy([numA])
-                    Gpr2.copy([numB])
-                    Ipr.flowCall(c -> c.target(restar).inputs(Gpr1, Gpr2).output(Gpr0))
-                    Gpr0.low8.add([asciiZero])
-                    Gpr2.low16.copy([puertoCom1])
-                    Port[Gpr2.low16].copy(Gpr0.low8)
+                    gpr1.copy([numA])
+                    gpr2.copy([numB])
+                    Ipr.flowCall(c -> c.target(restar).inputs(gpr1, gpr2).output(gpr0))
+                    gpr0:8.add([asciiZero])
+                    gpr2:16.copy([puertoCom1])
+                    Port[gpr2:16].copy(gpr0:8)
 
                     // Salto de línea para que QEMU muestre "82\r\n".
-                    Gpr0.low8.copy([cr])
-                    Gpr2.low16.copy([puertoCom1])
-                    Port[Gpr2.low16].copy(Gpr0.low8)
-                    Gpr0.low8.copy([lf])
-                    Gpr2.low16.copy([puertoCom1])
-                    Port[Gpr2.low16].copy(Gpr0.low8)
+                    gpr0:8.copy([cr])
+                    gpr2:16.copy([puertoCom1])
+                    Port[gpr2:16].copy(gpr0:8)
+                    gpr0:8.copy([lf])
+                    gpr2:16.copy([puertoCom1])
+                    Port[gpr2:16].copy(gpr0:8)
 
                     Cpu.halt()
                 })

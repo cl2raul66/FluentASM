@@ -94,13 +94,18 @@ internal static class ContextualCompletionProvider
 
     private static CompletionAnalysis Analyze(DocumentSnapshot snapshot, int offset)
     {
+        var tokens = snapshot.LexResult.Tokens;
+        if (TryAnalyzeGprSliceCompletion(snapshot, tokens, offset, out CompletionAnalysis? sliceAnalysis))
+        {
+            return sliceAnalysis!;
+        }
+
         if (IsInsideNonCodeLiteral(snapshot, offset))
         {
             return CompletionAnalysis.None;
         }
 
         PrefixInfo prefix = GetPrefix(snapshot.Text, snapshot.LexResult.Tokens, offset);
-        var tokens = snapshot.LexResult.Tokens;
         var delimiters = BuildDelimiterStack(tokens, offset);
         SectionInfo section = GetSectionInfo(tokens, offset);
         int braceDepth = GetBraceDepth(tokens, offset);
@@ -237,6 +242,83 @@ internal static class ContextualCompletionProvider
         }
 
         return CompletionAnalysis.Root(prefix, scope, section, hasLeadingDot: false, "Raíz");
+    }
+
+    private static bool TryAnalyzeGprSliceCompletion(
+        DocumentSnapshot snapshot,
+        IReadOnlyList<Token> tokens,
+        int offset,
+        out CompletionAnalysis? analysis)
+    {
+        analysis = null;
+        int last = -1;
+        for (int index = 0; index < tokens.Count; index++)
+        {
+            Token candidate = tokens[index];
+            if (candidate.Kind == TokenKind.EndOfFile || candidate.Span.Start >= offset)
+            {
+                break;
+            }
+
+            last = index;
+        }
+
+        if (last < 1)
+        {
+            return false;
+        }
+
+        Token token = tokens[last];
+        int colonIndex;
+        PrefixInfo prefix;
+        if (token.Kind == TokenKind.Colon)
+        {
+            colonIndex = last;
+            prefix = new PrefixInfo(string.Empty, offset, offset);
+        }
+        else if (token.Kind == TokenKind.Integer && tokens[last - 1].Kind == TokenKind.Colon)
+        {
+            colonIndex = last - 1;
+            int length = Math.Clamp(offset - token.Span.Start, 0, token.Text.Length);
+            prefix = new PrefixInfo(token.Text[..length], token.Span.Start, offset);
+        }
+        else
+        {
+            return false;
+        }
+
+        if (colonIndex < 1)
+        {
+            return false;
+        }
+
+        Token baseToken = tokens[colonIndex - 1];
+        if (!IsIdentifierToken(baseToken.Kind) ||
+            !RegisterModel.TryGetGprIndex(baseToken.Text, out int gprIndex) ||
+            gprIndex < 0 ||
+            gprIndex >= LanguageCatalog.Gprs.Count)
+        {
+            return false;
+        }
+
+        RoutineScope scope = FindRoutineScope(snapshot, offset);
+        if (!scope.IsInBody)
+        {
+            return false;
+        }
+
+        GprDescriptor descriptor = LanguageCatalog.Gprs[gprIndex];
+        SectionInfo section = GetSectionInfo(tokens, offset);
+        var path = new ReceiverPath(descriptor.Name, Array.Empty<string>());
+        analysis = CompletionAnalysis.Member(
+            prefix,
+            scope,
+            descriptor.Name,
+            "GprSlice",
+            descriptor.Name + " · porción",
+            section,
+            path);
+        return true;
     }
 
     private static CompletionAnalysis? AnalyzeReceiver(
@@ -493,18 +575,7 @@ internal static class ContextualCompletionProvider
             return index >= 0 && index < LanguageCatalog.Gprs.Count;
         }
 
-        int separator = name.IndexOf('.', StringComparison.Ordinal);
-        if (separator <= 0 || separator == name.Length - 1)
-        {
-            return false;
-        }
-
-        string register = name[..separator];
-        string view = name[(separator + 1)..];
-        return RegisterModel.TryGetGprIndex(register, out index) &&
-            index >= 0 &&
-            index < LanguageCatalog.Gprs.Count &&
-            IsValidGprView(register, view);
+        return false;
     }
 
     private static bool IsDataDescriptorContext(
@@ -554,12 +625,69 @@ internal static class ContextualCompletionProvider
         return false;
     }
 
-    private static bool IsValidGprView(string receiver, string member)
+    private static bool IsValidGprView(string receiver, string slice)
     {
         GprDescriptor? descriptor = LanguageCatalog.Gprs.FirstOrDefault(
             gpr => string.Equals(gpr.Name, receiver, StringComparison.Ordinal));
-        return descriptor is not null && descriptor.ValidViews.Any(
-            view => string.Equals(view.Suffix.TrimStart('.'), member, StringComparison.Ordinal));
+        if (descriptor is null ||
+            !TryParseSliceSuffix(slice, out RegisterView view, out _))
+        {
+            return false;
+        }
+
+        return descriptor.ValidViews.Any(candidate =>
+            ViewOfSuffix(candidate.Suffix) == view);
+    }
+
+    private static bool TryParseSliceSuffix(
+        string suffix,
+        out RegisterView view,
+        out int bits)
+    {
+        view = RegisterView.Invalid;
+        bits = 0;
+        if (!suffix.StartsWith(':'))
+        {
+            return false;
+        }
+
+        string range = suffix[1..];
+        string? start = range;
+        string? end = null;
+        int dots = range.IndexOf("..", StringComparison.Ordinal);
+        if (dots >= 0)
+        {
+            start = range[..dots];
+            end = range[(dots + 2)..];
+        }
+
+        if (!RegisterModel.TryParseView(start, end, out view) ||
+            view == RegisterView.Invalid)
+        {
+            view = RegisterView.Invalid;
+            return false;
+        }
+
+        bits = view switch
+        {
+            RegisterView.Low32 => 32,
+            RegisterView.Low16 => 16,
+            RegisterView.Low8 or RegisterView.High8 => 8,
+            _ => 64,
+        };
+        return true;
+    }
+
+    private static RegisterView ViewOfSuffix(string suffix)
+    {
+        if (suffix.Length == 0)
+        {
+            return RegisterView.Full;
+        }
+
+        return TryParseSliceSuffix(suffix, out RegisterView view, out _)
+            ? view
+            : RegisterView.Invalid;
     }
 
     private static bool IsFlagStateVerb(string method) =>
@@ -843,8 +971,8 @@ internal static class ContextualCompletionProvider
     {
         return analysis.ReceiverKind switch
         {
-            "Gpr" => CreateGprCandidates(analysis, includeViews: true),
-            "GprView" => CreateGprCandidates(analysis, includeViews: false),
+            "Gpr" or "GprView" => CreateGprCandidates(analysis),
+            "GprSlice" => CreateGprSliceCandidates(analysis),
             "Register" => CreateVerbCandidates(ReceiverShape.Register),
             "Memory" => CreateMemoryMemberCandidates(analysis),
             "Port" => CreateVerbCandidates(ReceiverShape.Port),
@@ -859,8 +987,17 @@ internal static class ContextualCompletionProvider
     }
 
     private static IReadOnlyList<Candidate> CreateGprCandidates(
-        CompletionAnalysis analysis,
-        bool includeViews)
+        CompletionAnalysis analysis)
+    {
+        int receiverBits = TryGetReceiverBits(analysis) ?? 64;
+        return CreateVerbCandidates(
+            ReceiverShape.Register,
+            definition => receiverBits > 8 ||
+                definition.Name != "copyUnsigned");
+    }
+
+    private static IReadOnlyList<Candidate> CreateGprSliceCandidates(
+        CompletionAnalysis analysis)
     {
         var candidates = new List<Candidate>();
         GprDescriptor? descriptor = LanguageCatalog.Gprs.FirstOrDefault(
@@ -870,41 +1007,38 @@ internal static class ContextualCompletionProvider
             return candidates;
         }
 
-        if (includeViews)
+        foreach (RegisterViewDescriptor view in descriptor.ValidViews)
         {
-            for (int viewIndex = 0; viewIndex < descriptor.ValidViews.Length; viewIndex++)
+            string suffix = view.Suffix.Length == 0 ? ":64" : view.Suffix;
+            string label = descriptor.Name + suffix;
+            if (!LspCatalog.TryGetItem(label, out LspCompletionItem source))
             {
-                RegisterViewDescriptor view = descriptor.ValidViews[viewIndex];
-                if (view.Suffix.Length == 0)
-                {
-                    continue;
-                }
-
-                string label = descriptor.Name + view.Suffix;
-                if (!LspCatalog.TryGetItem(label, out LspCompletionItem source))
-                {
-                    continue;
-                }
-
-                string member = view.Suffix.TrimStart('.');
-                candidates.Add(FromCatalog(
-                    source,
-                    label,
-                    member,
-                    member,
-                    "Registros",
-                    viewIndex.ToString("D2") + "_" + view.Suffix,
-                    source.Metadata?.Category ?? "Registros"));
+                continue;
             }
+
+            string insertion = suffix[1..];
+            candidates.Add(FromCatalog(
+                source,
+                label,
+                insertion,
+                insertion,
+                "Registros",
+                GetSliceSortText(suffix) + "_" + label,
+                source.Metadata?.Category ?? "Registros"));
         }
 
-        int receiverBits = TryGetReceiverBits(analysis) ?? 64;
-        candidates.AddRange(CreateVerbCandidates(
-            ReceiverShape.Register,
-            definition => receiverBits > 8 ||
-                (definition.Name is not ("copyUnsigned" or "copySigned"))));
         return candidates;
     }
+
+    private static string GetSliceSortText(string suffix) => suffix switch
+    {
+        ":8" => "01",
+        ":16" => "02",
+        ":32" => "03",
+        ":8..15" => "04",
+        ":64" => "05",
+        _ => "06",
+    };
 
     private static IReadOnlyList<Candidate> CreateMemoryMemberCandidates(
         CompletionAnalysis analysis)
@@ -919,26 +1053,14 @@ internal static class ContextualCompletionProvider
         CompletionAnalysis analysis)
     {
         ReceiverPath path = analysis.ReceiverPath;
-        if (path.Members.Count != 1 ||
-            !IsFullGprName(path.Base) ||
-            !IsFullGprName(path.Members[0]))
+        if (!IsCanonicalPair(path))
         {
             return Array.Empty<Candidate>();
         }
 
-        bool multiplyPair =
-            path.Base == "Gpr2" && path.Members[0] == "Gpr0";
-        bool dividePair =
-            path.Base == "Gpr0" && path.Members[0] == "Gpr2";
-
         return CreateVerbCandidates(
             ReceiverShape.Pair,
-            definition => definition.Name switch
-            {
-                "multiplyWide" or "signExtend" => multiplyPair,
-                "divide" or "divideSigned" => dividePair,
-                _ => false,
-            });
+            definition => definition.Name is "multiply" or "divide");
     }
 
     private static IReadOnlyList<Candidate> CreateFrfCandidates()
@@ -1245,7 +1367,7 @@ internal static class ContextualCompletionProvider
 
     private static IReadOnlyList<Candidate> CreatePortAddressCandidates()
     {
-        if (!LspCatalog.TryGetItem("Gpr2.low16", out LspCompletionItem source))
+        if (!LspCatalog.TryGetItem("gpr2:16", out LspCompletionItem source))
         {
             return Array.Empty<Candidate>();
         }
@@ -1254,11 +1376,11 @@ internal static class ContextualCompletionProvider
         {
             FromCatalog(
                 source,
-                "Gpr2.low16",
-                "Gpr2.low16",
-                "Gpr2.low16",
+                "gpr2:16",
+                "gpr2:16",
+                "gpr2:16",
                 "Registros",
-                "00_Gpr2.low16",
+                "00_gpr2:16",
                 source.Metadata?.Category ?? "Registros"),
         };
     }
@@ -1334,7 +1456,7 @@ internal static class ContextualCompletionProvider
                     ? "Ninguno"
                     : routine.ParameterCount.ToString() + " parámetro(s)",
                 Modifies: routine.HasReturn ? routine.ReturnDisplay + " (retorno)" : "Stack",
-                Returns: routine.HasReturn ? routine.ReturnDisplay ?? "Gpr" : "void");
+                Returns: routine.HasReturn ? routine.ReturnDisplay ?? "gpr0" : "void");
 
             candidates.Add(new Candidate(
                 routine.Name,
@@ -1496,10 +1618,10 @@ internal static class ContextualCompletionProvider
 
     private static string? GetExpectedInputDisplay(LocalRoutineParameter parameter) => parameter.Bits switch
     {
-        64 => "Gpr" + parameter.RegisterIndex,
-        32 => "Gpr" + parameter.RegisterIndex + ".low32",
-        16 => "Gpr" + parameter.RegisterIndex + ".low16",
-        8 => "Gpr" + parameter.RegisterIndex + ".low8",
+        64 => "gpr" + parameter.RegisterIndex,
+        32 => "gpr" + parameter.RegisterIndex + ":32",
+        16 => "gpr" + parameter.RegisterIndex + ":16",
+        8 => "gpr" + parameter.RegisterIndex + ":8",
         _ => null,
     };
 
@@ -1530,7 +1652,7 @@ internal static class ContextualCompletionProvider
                     _ => $"{routine.ParameterCount} parámetros",
                 },
                 Modifies: routine.HasReturn ? routine.ReturnDisplay + " (retorno)" : "Stack",
-                Returns: routine.HasReturn ? routine.ReturnDisplay ?? "Gpr" : "void");
+                Returns: routine.HasReturn ? routine.ReturnDisplay ?? "gpr0" : "void");
 
             candidates.Add(new Candidate(
                 routine.Name,
@@ -1563,7 +1685,7 @@ internal static class ContextualCompletionProvider
             "loadAddress" => CreateMemoryDataCandidates(snapshot),
             "value" => CreateContextualKeywordCandidates("defaultValue"),
             "copy" => CreateCopyArgumentCandidates(snapshot, analysis),
-            "copyUnsigned" or "copySigned" =>
+            "copyUnsigned" =>
                 CreateExtensionArgumentCandidates(snapshot, analysis),
             "copyBlock" => CreateCopyBlockArgumentCandidates(analysis),
             "fillBlock" => CreateFillBlockArgumentCandidates(),
@@ -1571,11 +1693,11 @@ internal static class ContextualCompletionProvider
                 CreateConditionalCopyArgumentCandidates(snapshot, analysis),
             "exchange" or
             "add" or "sub" or "addWithCarry" or "subWithBorrow" or
-            "compare" or "multiply" or "and" or "or" or "xor" or "test" =>
+            "compare" or "and" or "or" or "xor" or "test" =>
                 CreateValueOperandCandidates(snapshot, analysis),
-            "multiplyWide" or "divide" or "divideSigned" =>
+            "multiply" or "divide" =>
                 CreatePairOperandCandidates(),
-            "shiftLeft" or "shiftRightLogical" or "shiftRightArithmetic" or
+            "shiftLeft" or "shiftRightLogical" or
             "rotateLeft" or "rotateRight" =>
                 CreateShiftArgumentCandidates(snapshot, analysis),
             "testBit" or "setBit" or "clearBit" or "toggleBit" =>
@@ -1634,7 +1756,7 @@ internal static class ContextualCompletionProvider
 
     private static IReadOnlyList<Candidate> CreatePortCopyArgumentCandidates()
     {
-        if (!LspCatalog.TryGetItem("Gpr0.low8", out LspCompletionItem source))
+        if (!LspCatalog.TryGetItem("gpr0:8", out LspCompletionItem source))
         {
             return Array.Empty<Candidate>();
         }
@@ -1643,11 +1765,11 @@ internal static class ContextualCompletionProvider
         {
             FromCatalog(
                 source,
-                "Gpr0.low8",
-                "Gpr0.low8",
-                "Gpr0.low8",
+                "gpr0:8",
+                "gpr0:8",
+                "gpr0:8",
                 "Registros",
-                "00_Gpr0.low8",
+                "00_gpr0:8",
                 source.Metadata?.Category ?? "Registros"),
         };
     }
@@ -1663,14 +1785,14 @@ internal static class ContextualCompletionProvider
         }
 
         long bytes = bits / 8;
-        string label = $"Byte:{bytes} [Gpr6]";
+        string label = $"Byte:{bytes} [gpr6]";
         return new[]
         {
             new Candidate(
                 label,
                 CompletionItemKind.Field,
-                "Origen de bloque: Gpr6",
-                MarkupContent.Markdown("Origen canónico de `copyBlock`: `Byte:N [Gpr6]`."),
+                "Origen de bloque: gpr6",
+                MarkupContent.Markdown("Origen canónico de `copyBlock`: `Byte:N [gpr6]`."),
                 label,
                 "Byte:" + bytes,
                 "Memoria",
@@ -1680,14 +1802,14 @@ internal static class ContextualCompletionProvider
                     Signature: label,
                     Description: "Bloque de origen para copyBlock.",
                     Inputs: label,
-                    Modifies: "Gpr1, Gpr6, Gpr7",
+                    Modifies: "gpr1, gpr6, gpr7",
                     Returns: "void")),
         };
     }
 
     private static IReadOnlyList<Candidate> CreateFillBlockArgumentCandidates()
     {
-        if (!LspCatalog.TryGetItem("Gpr0.low8", out LspCompletionItem source))
+        if (!LspCatalog.TryGetItem("gpr0:8", out LspCompletionItem source))
         {
             return Array.Empty<Candidate>();
         }
@@ -1696,11 +1818,11 @@ internal static class ContextualCompletionProvider
         {
             FromCatalog(
                 source,
-                "Gpr0.low8",
-                "Gpr0.low8",
-                "Gpr0.low8",
+                "gpr0:8",
+                "gpr0:8",
+                "gpr0:8",
                 "Registros",
-                "00_Gpr0.low8",
+                "00_gpr0:8",
                 source.Metadata?.Category ?? "Registros"),
         };
     }
@@ -1797,11 +1919,11 @@ internal static class ContextualCompletionProvider
     {
         bool receiverIsHigh8 =
             receiver.Members.Count == 1 &&
-            receiver.Members[0] == "high8" &&
+            receiver.Members[0] == ":8..15" &&
             IsFullGprName(receiver.Base);
         bool receiverIsConflictingLow8 =
             receiver.Members.Count == 1 &&
-            receiver.Members[0] == "low8" &&
+            receiver.Members[0] == ":8" &&
             TryGetGprNumber(receiver.Base) is >= 4 and <= 7;
 
         if (!receiverIsHigh8 && !receiverIsConflictingLow8)
@@ -1809,17 +1931,19 @@ internal static class ContextualCompletionProvider
             return true;
         }
 
-        string[] parts = candidate.Label.Split('.', 2);
-        if (parts.Length != 2 ||
-            TryGetGprNumber(parts[0]) is not int candidateRegister)
+        string label = candidate.Label;
+        int separator = label.IndexOf(':', StringComparison.Ordinal);
+        if (separator <= 0 ||
+            TryGetGprNumber(label[..separator]) is not int candidateRegister)
         {
             return true;
         }
 
+        string suffix = label[separator..];
         bool candidateIsHigh8 =
-            parts[1] == "high8" && candidateRegister is >= 0 and <= 3;
+            suffix == ":8..15" && candidateRegister is >= 0 and <= 3;
         bool candidateIsConflictingLow8 =
-            parts[1] == "low8" && candidateRegister is >= 4 and <= 7;
+            suffix == ":8" && candidateRegister is >= 4 and <= 7;
 
         return !((receiverIsHigh8 && candidateIsConflictingLow8) ||
             (receiverIsConflictingLow8 && candidateIsHigh8));
@@ -1942,16 +2066,16 @@ internal static class ContextualCompletionProvider
         var candidates = new List<Candidate>(
             CreateMagnitudeCandidates(MagnitudeUnitKind.Bit));
 
-        // El contador variable de x64 es exactamente CL (`Gpr1.low8`).
-        if (LspCatalog.TryGetItem("Gpr1.low8", out LspCompletionItem source))
+        // El contador variable de x64 es exactamente CL (`gpr1:8`).
+        if (LspCatalog.TryGetItem("gpr1:8", out LspCompletionItem source))
         {
             candidates.Add(FromCatalog(
                 source,
-                "Gpr1.low8",
-                "Gpr1.low8",
-                "Gpr1.low8",
+                "gpr1:8",
+                "gpr1:8",
+                "gpr1:8",
                 "Registros",
-                "90_Gpr1.low8",
+                "90_gpr1:8",
                 source.Metadata?.Category ?? "Registros"));
         }
 
@@ -1982,18 +2106,12 @@ internal static class ContextualCompletionProvider
 
             if (path.Members.Count != 1 ||
                 !IsValidGprView(receiver, path.Members[0]) ||
-                !RegisterModel.TryParseView(path.Members[0], out RegisterView view))
+                !TryParseSliceSuffix(path.Members[0], out _, out int receiverBits))
             {
                 return null;
             }
 
-            return view switch
-            {
-                RegisterView.Low32 => 32,
-                RegisterView.Low16 => 16,
-                RegisterView.Low8 or RegisterView.High8 => 8,
-                _ => 64,
-            };
+            return receiverBits;
         }
 
         RoutineParameter? parameter = analysis.Scope.Parameters.FirstOrDefault(
@@ -2274,7 +2392,7 @@ internal static class ContextualCompletionProvider
             Signature: $"{parameter.Name}: {parameter.Magnitude.Display}",
             Description: "Alias de entrada de la rutina actual.",
             Inputs: "Ninguno",
-            Modifies: $"Gpr{parameter.RegisterIndex}",
+            Modifies: $"gpr{parameter.RegisterIndex}",
             Returns: parameter.Magnitude.Display);
 
         return new Candidate(
@@ -2927,6 +3045,11 @@ internal static class ContextualCompletionProvider
         }
 
         Token token = tokens[index];
+        if (TryParseGprSliceReceiver(tokens, index, out ReceiverPath? slice))
+        {
+            return slice;
+        }
+
         if (IsIdentifierToken(token.Kind))
         {
             if (index > 0 && tokens[index - 1].Kind == TokenKind.Dot)
@@ -2972,6 +3095,46 @@ internal static class ContextualCompletionProvider
 
         ReceiverPath? callBase = ParseReceiverPath(tokens, methodDot, depth + 1);
         return callBase?.Append(tokens[opener - 1].Text);
+    }
+
+    private static bool TryParseGprSliceReceiver(
+        IReadOnlyList<Token> tokens,
+        int endIndex,
+        out ReceiverPath? pair)
+    {
+        pair = null;
+        if (tokens[endIndex].Kind != TokenKind.Integer)
+        {
+            return false;
+        }
+
+        if (endIndex >= 4 &&
+            tokens[endIndex - 1].Kind == TokenKind.DotDot &&
+            tokens[endIndex - 2].Kind == TokenKind.Integer &&
+            tokens[endIndex - 3].Kind == TokenKind.Colon &&
+            IsIdentifierToken(tokens[endIndex - 4].Kind) &&
+            RegisterModel.TryGetGprIndex(tokens[endIndex - 4].Text, out _))
+        {
+            string suffix = ":" + tokens[endIndex - 2].Text + ".." + tokens[endIndex].Text;
+            pair = new ReceiverPath(
+                tokens[endIndex - 4].Text,
+                new[] { suffix });
+            return true;
+        }
+
+        if (endIndex >= 2 &&
+            tokens[endIndex - 1].Kind == TokenKind.Colon &&
+            IsIdentifierToken(tokens[endIndex - 2].Kind) &&
+            RegisterModel.TryGetGprIndex(tokens[endIndex - 2].Text, out _))
+        {
+            string suffix = ":" + tokens[endIndex].Text;
+            pair = new ReceiverPath(
+                tokens[endIndex - 2].Text,
+                new[] { suffix });
+            return true;
+        }
+
+        return false;
     }
 
     private static ReceiverPath? ParseMemoryOrPortReceiver(
@@ -3060,10 +3223,10 @@ internal static class ContextualCompletionProvider
 
         return count == 3 &&
             tokens[openerIndex + 1].Kind == TokenKind.Identifier &&
-            tokens[openerIndex + 1].Text == "Gpr2" &&
-            tokens[openerIndex + 2].Kind == TokenKind.Dot &&
-            tokens[openerIndex + 3].Kind == TokenKind.Identifier &&
-            tokens[openerIndex + 3].Text == "low16";
+            tokens[openerIndex + 1].Text == "gpr2" &&
+            tokens[openerIndex + 2].Kind == TokenKind.Colon &&
+            tokens[openerIndex + 3].Kind == TokenKind.Integer &&
+            tokens[openerIndex + 3].IntegerValue == 16;
     }
 
     private static string? FindMemoryAddressBase(
@@ -3091,7 +3254,7 @@ internal static class ContextualCompletionProvider
     {
         pair = null;
         int depth = 0;
-        int colon = -1;
+        int semicolon = -1;
         for (int index = openerIndex + 1; index < closerIndex; index++)
         {
             Token token = tokens[index];
@@ -3103,23 +3266,23 @@ internal static class ContextualCompletionProvider
             {
                 depth--;
             }
-            else if (token.Kind == TokenKind.Colon && depth == 0)
+            else if (token.Kind == TokenKind.Semicolon && depth == 0)
             {
-                colon = index;
+                semicolon = index;
                 break;
             }
         }
 
-        if (colon <= openerIndex || colon + 1 >= closerIndex ||
-            !IsIdentifierToken(tokens[colon - 1].Kind) ||
-            !IsIdentifierToken(tokens[colon + 1].Kind))
+        if (semicolon <= openerIndex || semicolon + 1 >= closerIndex ||
+            !IsIdentifierToken(tokens[semicolon - 1].Kind) ||
+            !IsIdentifierToken(tokens[semicolon + 1].Kind))
         {
             return false;
         }
 
         pair = new ReceiverPath(
-            tokens[colon - 1].Text,
-            new[] { tokens[colon + 1].Text },
+            tokens[semicolon - 1].Text,
+            new[] { tokens[semicolon + 1].Text },
             ReceiverShape.Pair,
             Bits: 128);
         return true;
@@ -3390,24 +3553,17 @@ internal static class ContextualCompletionProvider
         path.Members.Count == 1 &&
         IsFullGprName(path.Base) &&
         IsFullGprName(path.Members[0]) &&
-        ((path.Base == "Gpr2" && path.Members[0] == "Gpr0") ||
-            (path.Base == "Gpr0" && path.Members[0] == "Gpr2"));
+        path.Base == "gpr2" &&
+        path.Members[0] == "gpr0";
 
     private static bool IsPairVerbAllowed(ReceiverPath path, string method)
     {
-        if (path.Members.Count != 1)
+        if (!IsCanonicalPair(path))
         {
             return false;
         }
 
-        return method switch
-        {
-            "multiplyWide" or "signExtend" =>
-                path.Base == "Gpr2" && path.Members[0] == "Gpr0",
-            "divide" or "divideSigned" =>
-                path.Base == "Gpr0" && path.Members[0] == "Gpr2",
-            _ => false,
-        };
+        return method is "multiply" or "divide";
     }
 
     private static string? FindFlowTargetName(IReadOnlyList<Token> tokens, int beforeIndex)

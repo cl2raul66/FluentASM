@@ -146,7 +146,7 @@ internal sealed class VerbValidator
                 {
                     Error(
                         DiagnosticIds.InvalidVerb,
-                        "Stack.push solo admite un registro Gpr o Frf.",
+                        "Stack.push solo admite un registro gpr o Frf.",
                         action.Arguments[0]);
                 }
 
@@ -157,7 +157,7 @@ internal sealed class VerbValidator
                 {
                     Error(
                         DiagnosticIds.InvalidVerb,
-                        "pop requiere Stack como argumento: 'Gpr0.pop(Stack)'.",
+                        "pop requiere Stack como argumento: 'gpr0.pop(Stack)'.",
                         action.Arguments[0]);
                 }
 
@@ -169,7 +169,7 @@ internal sealed class VerbValidator
                 {
                     diagnostics.Error(
                         DiagnosticIds.MemoryToMemoryCopy,
-                        "No existe copia directa memoria → memoria con '.copy'; usa un Gpr intermedio o copyBlock.",
+                        "No existe copia directa memoria → memoria con '.copy'; usa un gpr intermedio o copyBlock.",
                         action.Verb.Location,
                         action.Span);
                 }
@@ -181,7 +181,7 @@ internal sealed class VerbValidator
                 {
                     Error(
                         DiagnosticIds.InvalidVerb,
-                        "conditionalCopy requiere una fuente condicionada: 'Gpr0.conditionalCopy(Gpr1 if Frf.equal)'.",
+                        "conditionalCopy requiere una fuente condicionada: 'gpr0.conditionalCopy(gpr1 if Frf.equal)'.",
                         action.Arguments[0]);
                 }
 
@@ -209,38 +209,21 @@ internal sealed class VerbValidator
 
                 break;
 
-            case "multiplyWide":
-            case "signExtend":
+            case "multiply":
+            case "divide":
                 if (!IsPair(action.Receiver, high: 2, low: 0))
                 {
                     Error(
                         DiagnosticIds.InvalidVerb,
-                        $"'{verb}' exige la tupla de receptor (Gpr2:Gpr0).",
-                        action.Receiver);
-                }
-
-                break;
-
-            case "divide":
-            case "divideSigned":
-                if (!IsPair(action.Receiver, high: 0, low: 2))
-                {
-                    Error(
-                        DiagnosticIds.InvalidVerb,
-                        $"'{verb}' exige la tupla de receptor (Gpr0:Gpr2).",
+                        $"'{verb}' exige el par de receptor (gpr2;gpr0).",
                         action.Receiver);
                 }
 
                 break;
 
             case "carry":
-            case "parity":
-            case "adjust":
-            case "zero":
-            case "sign":
             case "interrupt":
             case "direction":
-            case "overflow":
                 if (action.Arguments[0] is not (IntegerLiteralSyntax or NotValueSyntax))
                 {
                     Error(
@@ -373,6 +356,8 @@ internal sealed class VerbValidator
     {
         IdentifierExpressionSyntax identifier
             when RegisterModel.TryGetLegacySuggestion(identifier.Identifier.Text, out _) => identifier.Identifier,
+        RegisterSliceSyntax slice
+            when RegisterModel.TryGetLegacySuggestion(slice.Register.Text, out _) => slice.Register,
         MemberAccessSyntax member => FindLegacyReceiver(member.Receiver),
         RegisterPairSyntax pair => FindLegacyReceiver(pair.High) ?? FindLegacyReceiver(pair.Low),
         _ => null,

@@ -30,7 +30,7 @@ porque el IDE lanza QEMU con `cmd.exe /k`.
 
 - Datos iniciales en `.data`, incluida una cadena ASCII terminada en NUL.
 - Una rutina (`imprimirCadena`) con entrada declarada y contrato `Ipr.flowCall`.
-- Bucle con puntero, direccionamiento indirecto `Byte:1 [Gpr3]` y salto
+- Bucle con puntero, direccionamiento indirecto `Byte:1 [gpr3]` y salto
   condicional sobre `Frf.zero`.
 - Llamada a `sumar` con entradas y salida verificadas por el compilador.
 - Aritmética, división y conservación del resto con `Stack.push` / `pop`.

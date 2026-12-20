@@ -36,12 +36,11 @@ public static class X64LanguageCatalogProvider
     {
         { "copy", new VerbMeta { Description = "Transferencia de datos / carga de valor (MOV)", Syntax = "target.copy(source)", UsageContext = "Registro, memoria o puerto" } },
         { "copyUnsigned", new VerbMeta { Description = "Extension con ceros (MOVZX)", Syntax = "target.copyUnsigned(source)", UsageContext = "Registro" } },
-        { "copySigned", new VerbMeta { Description = "Extension con signo (MOVSX/MOVSXD)", Syntax = "target.copySigned(source)", UsageContext = "Registro" } },
         { "loadAddress", new VerbMeta { Description = "Calculo de direccion efectiva (LEA)", Syntax = "target.loadAddress(label)", UsageContext = "Registro" } },
         { "exchange", new VerbMeta { Description = "Intercambio de valores (XCHG)", Syntax = "target.exchange(source)", UsageContext = "Registro o memoria" } },
         { "conditionalCopy", new VerbMeta { Description = "Copia condicional (CMOVcc)", Syntax = "target.conditionalCopy(source if Frf.cond)", UsageContext = "Registro" } },
-        { "copyBlock", new VerbMeta { Description = "Copia de bloque de memoria (REP MOVSB)", Syntax = "Byte:N [Gpr7].copyBlock(Byte:N [Gpr6])", UsageContext = "Memoria" } },
-        { "fillBlock", new VerbMeta { Description = "Relleno de bloque de memoria (REP STOSB)", Syntax = "Byte:N [Gpr7].fillBlock(Gpr0.low8)", UsageContext = "Memoria" } },
+        { "copyBlock", new VerbMeta { Description = "Copia de bloque de memoria (REP MOVSB)", Syntax = "Byte:N [gpr7].copyBlock(Byte:N [gpr6])", UsageContext = "Memoria" } },
+        { "fillBlock", new VerbMeta { Description = "Relleno de bloque de memoria (REP STOSB)", Syntax = "Byte:N [gpr7].fillBlock(gpr0:8)", UsageContext = "Memoria" } },
         { "add", new VerbMeta { Description = "Suma aritmetica (ADD)", Syntax = "target.add(source)", UsageContext = "Registro o memoria" } },
         { "sub", new VerbMeta { Description = "Resta aritmetica (SUB)", Syntax = "target.sub(source)", UsageContext = "Registro o memoria" } },
         { "addWithCarry", new VerbMeta { Description = "Suma con acarreo (ADC)", Syntax = "target.addWithCarry(source)", UsageContext = "Registro o memoria" } },
@@ -50,11 +49,8 @@ public static class X64LanguageCatalogProvider
         { "increment", new VerbMeta { Description = "Incremento (INC)", Syntax = "target.increment()", UsageContext = "Registro o memoria" } },
         { "decrement", new VerbMeta { Description = "Decremento (DEC)", Syntax = "target.decrement()", UsageContext = "Registro o memoria" } },
         { "negate", new VerbMeta { Description = "Negacion / complemento a dos (NEG)", Syntax = "target.negate()", UsageContext = "Registro o memoria" } },
-        { "multiply", new VerbMeta { Description = "Multiplicacion de 64 bits (IMUL)", Syntax = "target.multiply(source)", UsageContext = "Registro o memoria" } },
-        { "multiplyWide", new VerbMeta { Description = "Multiplicacion ancha 128 bits (MUL)", Syntax = "(Gpr2:Gpr0).multiplyWide(source)", UsageContext = "Par de registros" } },
-        { "divide", new VerbMeta { Description = "Division sin signo (DIV)", Syntax = "(Gpr0:Gpr2).divide(source)", UsageContext = "Par de registros" } },
-        { "divideSigned", new VerbMeta { Description = "Division con signo (IDIV)", Syntax = "(Gpr0:Gpr2).divideSigned(source)", UsageContext = "Par de registros" } },
-        { "signExtend", new VerbMeta { Description = "Extension de signo para division (CQO)", Syntax = "(Gpr2:Gpr0).signExtend()", UsageContext = "Par de registros" } },
+        { "multiply", new VerbMeta { Description = "Multiplicacion ancha sin signo (MUL)", Syntax = "(gpr2;gpr0).multiply(source)", UsageContext = "Par de registros" } },
+        { "divide", new VerbMeta { Description = "Division sin signo (DIV)", Syntax = "(gpr2;gpr0).divide(source)", UsageContext = "Par de registros" } },
         { "and", new VerbMeta { Description = "AND bit a bit (AND)", Syntax = "target.and(source)", UsageContext = "Registro o memoria" } },
         { "or", new VerbMeta { Description = "OR bit a bit (OR)", Syntax = "target.or(source)", UsageContext = "Registro o memoria" } },
         { "xor", new VerbMeta { Description = "XOR bit a bit (XOR)", Syntax = "target.xor(source)", UsageContext = "Registro o memoria" } },
@@ -62,7 +58,6 @@ public static class X64LanguageCatalogProvider
         { "not", new VerbMeta { Description = "Inversion bit a bit (NOT)", Syntax = "target.not()", UsageContext = "Registro o memoria" } },
         { "shiftLeft", new VerbMeta { Description = "Desplazamiento izquierdo (SHL/SAL)", Syntax = "target.shiftLeft(Bit:N)", UsageContext = "Registro o memoria" } },
         { "shiftRightLogical", new VerbMeta { Description = "Desplazamiento derecho logico (SHR)", Syntax = "target.shiftRightLogical(Bit:N)", UsageContext = "Registro o memoria" } },
-        { "shiftRightArithmetic", new VerbMeta { Description = "Desplazamiento derecho aritmetico (SAR)", Syntax = "target.shiftRightArithmetic(Bit:N)", UsageContext = "Registro o memoria" } },
         { "rotateLeft", new VerbMeta { Description = "Rotacion izquierda (ROL)", Syntax = "target.rotateLeft(Bit:N)", UsageContext = "Registro o memoria" } },
         { "rotateRight", new VerbMeta { Description = "Rotacion derecha (ROR)", Syntax = "target.rotateRight(Bit:N)", UsageContext = "Registro o memoria" } },
         { "testBit", new VerbMeta { Description = "Test de bit (BT)", Syntax = "target.testBit(Bit:N)", UsageContext = "Registro o memoria" } },
@@ -81,13 +76,8 @@ public static class X64LanguageCatalogProvider
         { "pause", new VerbMeta { Description = "Pausa eficiente (PAUSE/F3 90)", Syntax = "Cpu.pause()", UsageContext = "Cpu" } },
         { "halt", new VerbMeta { Description = "Detencion de CPU (HLT)", Syntax = "Cpu.halt()", UsageContext = "Cpu" } },
         { "carry", new VerbMeta { Description = "Manipulacion de Frf.carry (STC/CLC/CMC)", Syntax = "Frf.carry(1 | 0 | not)", UsageContext = "Frf" } },
-        { "parity", new VerbMeta { Description = "Manipulacion de Frf.parity", Syntax = "Frf.parity(1 | 0 | not)", UsageContext = "Frf" } },
-        { "adjust", new VerbMeta { Description = "Manipulacion de Frf.adjust", Syntax = "Frf.adjust(1 | 0 | not)", UsageContext = "Frf" } },
-        { "zero", new VerbMeta { Description = "Manipulacion de Frf.zero", Syntax = "Frf.zero(1 | 0 | not)", UsageContext = "Frf" } },
-        { "sign", new VerbMeta { Description = "Manipulacion de Frf.sign", Syntax = "Frf.sign(1 | 0 | not)", UsageContext = "Frf" } },
         { "interrupt", new VerbMeta { Description = "Manipulacion de Frf.interrupt (CLI/STI)", Syntax = "Frf.interrupt(1 | 0)", UsageContext = "Frf" } },
         { "direction", new VerbMeta { Description = "Manipulacion de Frf.direction (CLD/STD)", Syntax = "Frf.direction(1 | 0)", UsageContext = "Frf" } },
-        { "overflow", new VerbMeta { Description = "Manipulacion de Frf.overflow", Syntax = "Frf.overflow(1 | 0 | not)", UsageContext = "Frf" } },
     }.ToImmutableDictionary(StringComparer.Ordinal);
 
     private static readonly ImmutableDictionary<string, MagnitudeMeta> MagnitudeMetadata = new Dictionary<string, MagnitudeMeta>
@@ -106,14 +96,14 @@ public static class X64LanguageCatalogProvider
 
     private static readonly ImmutableDictionary<string, ContextualKeywordMeta> ContextualKeywordMetadata = new Dictionary<string, ContextualKeywordMeta>
     {
-        { "defaultValue", new ContextualKeywordMeta { Description = "Estado base limpio (todos los bits en cero)", Syntax = "Gpr0.copy(defaultValue)", UsageContext = "Emite la forma fisica mas corta para poner el contenedor en cero sin literal duro." } },
+        { "defaultValue", new ContextualKeywordMeta { Description = "Estado base limpio (todos los bits en cero)", Syntax = "gpr0.copy(defaultValue)", UsageContext = "Emite la forma fisica mas corta para poner el contenedor en cero sin literal duro." } },
         { "if", new ContextualKeywordMeta { Description = "Condiciona un salto al estado de una bandera", Syntax = "Ipr.flowJump(@etiqueta if Frf.condicion)", UsageContext = "Usado dentro de flowJump para saltos condicionales." } },
         { "not", new ContextualKeywordMeta { Description = "Invierte una condicion de bandera o ejecuta NOT bit a bit", Syntax = "Ipr.flowJump(@etiqueta if not Frf.carry) / receptor.not()", UsageContext = "Prefijo en condiciones; verbo sin receptor para NOT bit a bit." } },
         { "and", new ContextualKeywordMeta { Description = "AND entre banderas (condicion) o bit a bit (verbo)", Syntax = "Frf.cond1 and Frf.cond2 / receptor.and(fuente)", UsageContext = "Operador binario en condiciones; verbo logico en instrucciones." } },
         { "or", new ContextualKeywordMeta { Description = "OR entre banderas (condicion) o bit a bit (verbo)", Syntax = "Frf.cond1 or Frf.cond2 / receptor.or(fuente)", UsageContext = "Operador binario en condiciones; verbo logico en instrucciones." } },
         { "equal", new ContextualKeywordMeta { Description = "Alias legible para Frf.zero (ZF = 1)", Syntax = "Ipr.flowJump(@etiqueta if Frf.equal)", UsageContext = "Equivalente a Frf.zero." } },
         { "unequal", new ContextualKeywordMeta { Description = "Alias legible para not Frf.zero (ZF = 0)", Syntax = "Ipr.flowJump(@etiqueta if Frf.unequal)", UsageContext = "Equivalente a not Frf.zero." } },
-        { "Port", new ContextualKeywordMeta { Description = "Unidad de E/S hardware de 16 bits", Syntax = "Port[0x03F8] / Port[Gpr2.low16]", UsageContext = "Acceso a puertos de hardware; puertos > 0xFF usan Gpr2.low16 (DX)." } },
+        { "Port", new ContextualKeywordMeta { Description = "Unidad de E/S hardware de 16 bits", Syntax = "Port[0x03F8] / Port[gpr2:16]", UsageContext = "Acceso a puertos de hardware; puertos > 0xFF usan gpr2:16 (DX)." } },
         { "Bit", new ContextualKeywordMeta { Description = "Calificador de magnitud en bits", Syntax = "Bit:3 / Bit:64", UsageContext = "Ancho de bits para inmediatos, desplazamientos, indices de bit." } },
         { "Byte", new ContextualKeywordMeta { Description = "Calificador de magnitud en bytes", Syntax = "Byte:8 / Byte:16", UsageContext = "Extension en bytes para memoria, pila, alineaciones." } },
     }.ToImmutableDictionary(StringComparer.Ordinal);
@@ -129,7 +119,7 @@ public static class X64LanguageCatalogProvider
             views.Add(RegisterViewDescriptor.Low16);
             views.Add(RegisterViewDescriptor.Low8);
             if (i <= 3) { views.Add(RegisterViewDescriptor.High8); }
-            array.Add(new GprDescriptor($"Gpr{i}", i, views.ToImmutable(),
+            array.Add(new GprDescriptor($"gpr{i}", i, views.ToImmutable(),
                 i == 0 || i == 1 || i == 2 || (i >= 8 && i <= 11),
                 GetGprRole(i), GetGprHardwareRef(i)));
         }
@@ -138,10 +128,10 @@ public static class X64LanguageCatalogProvider
 
     public static ImmutableArray<UnitDescriptor> GetUnitDescriptors() => ImmutableArray.Create<UnitDescriptor>(
         new("Frf", "Registro de banderas (RFLAGS)", CoreSemantics.RegisterUnit.Frf, ImmutableArray<RegisterViewDescriptor>.Empty,
-            ImmutableArray.Create<string>("carry", "parity", "adjust", "zero", "sign", "interrupt", "direction", "overflow")),
+            ImmutableArray.Create<string>("carry", "parity", "adjust", "zero", "interrupt", "direction", "overflow")),
         new("Ipr", "Puntero de instruccion (RIP)", CoreSemantics.RegisterUnit.Ipr, ImmutableArray<RegisterViewDescriptor>.Empty,
             ImmutableArray.Create<string>("current")),
-        new("Stack", "Pila sobre Gpr4 (RSP)", CoreSemantics.RegisterUnit.Stack, ImmutableArray<RegisterViewDescriptor>.Empty,
+        new("Stack", "Pila sobre gpr4 (RSP)", CoreSemantics.RegisterUnit.Stack, ImmutableArray<RegisterViewDescriptor>.Empty,
             ImmutableArray.Create<string>("push", "pop", "reserve", "release")),
         new("Cpu", "Control de maquina", CoreSemantics.RegisterUnit.Cpu, ImmutableArray<RegisterViewDescriptor>.Empty,
             ImmutableArray.Create<string>("noOperation", "pause", "halt")),
@@ -156,6 +146,7 @@ public static class X64LanguageCatalogProvider
     }
 
     public static ImmutableArray<FlagDescriptor> GetFlagDescriptors() => CoreSemantics.FlagCatalog.Names
+        .Where(f => f.Name != "sign")
         .Select(f => new FlagDescriptor(f.Name, f.Flag, GetFlagBit(f.Flag), GetPhysicalMeaning(f.Name), GetWhoUpdates(f.Name)))
         .ToImmutableArray();
 
@@ -197,12 +188,12 @@ public static class X64LanguageCatalogProvider
             new DirectiveDescriptor("define", "define", ".data -> define / .execute -> routines -> define", "dt.define<Byte:N>(d -> d.id(nombre).value(valor)) / rt.define(d -> { d.id(nombre).returns(...).run(...) })", "Declara un simbolo de datos o una rutina segun la seccion activa."),
             new DirectiveDescriptor("routines", "routines", ".execute", "ex.routines(rt -> { rt.define(...) })", "Agrupa las definiciones de rutina de la seccion ejecutable."),
             new DirectiveDescriptor("id", "id", ".execute -> routines -> define", "d.id(nombreRutina)", "Identificador unico de la rutina."),
-            new DirectiveDescriptor("returns", "returns", ".execute -> routines -> define", "d.returns(GprN)", "Declara el registro de retorno de la rutina (o se omite si no devuelve valor)."),
+            new DirectiveDescriptor("returns", "returns", ".execute -> routines -> define", "d.returns(gprN)", "Declara el registro de retorno de la rutina (o se omite si no devuelve valor)."),
             new DirectiveDescriptor("run", "run", ".execute -> routines -> define", "d.run(() -> { ... }) o d.run((arg1<Byte:N>, ...) -> { ... })", "Bloque de instrucciones. Argumentos son alias directos sobre registros fisicos de entrada."),
             new DirectiveDescriptor("value", "value", ".data -> define", "d.value(10) / d.value(\"texto\") / d.value(defaultValue)", "Valor inicial del simbolo (entero, cadena o defaultValue)."),
             new DirectiveDescriptor("target", "target", ".execute -> flowCall", "c.target(nombreRutina)", "Identifica la rutina destino de la llamada."),
-            new DirectiveDescriptor("inputs", "inputs", ".execute -> flowCall", "c.inputs(Gpr1, Gpr2, ...)", "Lista homogenea de registros de entrada para la llamada."),
-            new DirectiveDescriptor("output", "output", ".execute -> flowCall", "c.output(Gpr0)", "Registro de salida que debe coincidir con d.returns de la rutina destino."),
+            new DirectiveDescriptor("inputs", "inputs", ".execute -> flowCall", "c.inputs(gpr1, gpr2, ...)", "Lista homogenea de registros de entrada para la llamada."),
+            new DirectiveDescriptor("output", "output", ".execute -> flowCall", "c.output(gpr2)", "Registro de salida que debe coincidir con d.returns de la rutina destino."),
             new DirectiveDescriptor("if", "if", "flowJump", "Ipr.flowJump(@etiqueta if Frf.condicion)", "Condiciona el salto al estado de una bandera de Frf (con prefijo opcional 'not')."),
             new DirectiveDescriptor("not", "not", "Condicion / verbo not", "not Frf.bandera / not operando", "Invierte la condicion de bandera o ejecuta el verbo NOT bit a bit."),
             new DirectiveDescriptor("and", "and", "Condicion / verbo and", "Frf.cond1 and Frf.cond2 / receptor.and(fuente)", "Operacion AND entre banderas (condicion) o bit a bit (verbo)."),
@@ -216,14 +207,14 @@ public static class X64LanguageCatalogProvider
     {
         return new Dictionary<string, ContextualKeywordMeta>
         {
-            { "defaultValue", new ContextualKeywordMeta { Description = "Estado base limpio (todos los bits en cero)", Syntax = "Gpr0.copy(defaultValue)", UsageContext = "Emite la forma fisica mas corta para poner el contenedor en cero sin literal duro." } },
+            { "defaultValue", new ContextualKeywordMeta { Description = "Estado base limpio (todos los bits en cero)", Syntax = "gpr0.copy(defaultValue)", UsageContext = "Emite la forma fisica mas corta para poner el contenedor en cero sin literal duro." } },
             { "if", new ContextualKeywordMeta { Description = "Condiciona un salto al estado de una bandera", Syntax = "Ipr.flowJump(@etiqueta if Frf.condicion)", UsageContext = "Usado dentro de flowJump para saltos condicionales." } },
             { "not", new ContextualKeywordMeta { Description = "Invierte una condicion de bandera o ejecuta NOT bit a bit", Syntax = "Ipr.flowJump(@etiqueta if not Frf.carry) / receptor.not()", UsageContext = "Prefijo en condiciones; verbo sin receptor para NOT bit a bit." } },
             { "and", new ContextualKeywordMeta { Description = "AND entre banderas (condicion) o bit a bit (verbo)", Syntax = "Frf.cond1 and Frf.cond2 / receptor.and(fuente)", UsageContext = "Operador binario en condiciones; verbo logico en instrucciones." } },
             { "or", new ContextualKeywordMeta { Description = "OR entre banderas (condicion) o bit a bit (verbo)", Syntax = "Frf.cond1 or Frf.cond2 / receptor.or(fuente)", UsageContext = "Operador binario en condiciones; verbo logico en instrucciones." } },
             { "equal", new ContextualKeywordMeta { Description = "Alias legible para Frf.zero (ZF = 1)", Syntax = "Ipr.flowJump(@etiqueta if Frf.equal)", UsageContext = "Equivalente a Frf.zero." } },
             { "unequal", new ContextualKeywordMeta { Description = "Alias legible para not Frf.zero (ZF = 0)", Syntax = "Ipr.flowJump(@etiqueta if Frf.unequal)", UsageContext = "Equivalente a not Frf.zero." } },
-            { "Port", new ContextualKeywordMeta { Description = "Unidad de E/S hardware de 16 bits", Syntax = "Port[0x03F8] / Port[Gpr2.low16]", UsageContext = "Acceso a puertos de hardware; puertos > 0xFF usan Gpr2.low16 (DX)." } },
+            { "Port", new ContextualKeywordMeta { Description = "Unidad de E/S hardware de 16 bits", Syntax = "Port[0x03F8] / Port[gpr2:16]", UsageContext = "Acceso a puertos de hardware; puertos > 0xFF usan gpr2:16 (DX)." } },
             { "Bit", new ContextualKeywordMeta { Description = "Calificador de magnitud en bits", Syntax = "Bit:3 / Bit:64", UsageContext = "Ancho de bits para inmediatos, desplazamientos, indices de bit." } },
             { "Byte", new ContextualKeywordMeta { Description = "Calificador de magnitud en bytes", Syntax = "Byte:8 / Byte:16", UsageContext = "Extension en bytes para memoria, pila, alineaciones." } },
         }.Select(kvp => new ContextualKeywordDescriptor(kvp.Key, kvp.Value.Description, kvp.Value.Syntax, kvp.Value.UsageContext))
@@ -268,9 +259,9 @@ public static class X64LanguageCatalogProvider
 
     private static string GetGprRole(int index) => index switch
     {
-        0 => "Retorno principal; acumulador en multiplyWide/divide; volatil",
-        1 => "Entrada 1; contador en flowLoop/copyBlock/shift variable (.low8); volatil",
-        2 => "Entrada 2; parte alta en multiplyWide y resto en divide; puerto en Port[Gpr2.low16]; volatil",
+        0 => "Retorno principal; acumulador en multiply/divide; volatil",
+        1 => "Entrada 1; contador en flowLoop/copyBlock/shift variable (gpr1:8); volatil",
+        2 => "Entrada 2; parte alta en multiply/divide; puerto en Port[gpr2:16]; volatil",
         3 => "Preservado por el llamado (callee-saved)",
         4 => "Puntero de pila (Stack); no usable como indice SIB",
         5 => "Puntero de marco; preservado (callee-saved)",

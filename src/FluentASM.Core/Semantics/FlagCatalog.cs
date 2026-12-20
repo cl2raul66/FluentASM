@@ -18,16 +18,11 @@ public static class FlagCatalog
         ["zero"] = FlagSet.Zero,
         ["equal"] = FlagSet.Zero,
         ["notEqual"] = FlagSet.Zero,
-        ["sign"] = FlagSet.Sign,
         ["interrupt"] = FlagSet.Interrupt,
         ["direction"] = FlagSet.Direction,
         ["overflow"] = FlagSet.Overflow,
         ["belowOrEqual"] = FlagSet.Carry | FlagSet.Zero,
         ["above"] = FlagSet.Carry | FlagSet.Zero,
-        ["less"] = FlagSet.Sign | FlagSet.Overflow,
-        ["greaterOrEqual"] = FlagSet.Sign | FlagSet.Overflow,
-        ["lessOrEqual"] = FlagSet.Zero | FlagSet.Sign | FlagSet.Overflow,
-        ["greater"] = FlagSet.Zero | FlagSet.Sign | FlagSet.Overflow,
     };
 
     public static readonly (FlagSet Flag, string Name)[] Names =

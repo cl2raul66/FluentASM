@@ -21,7 +21,7 @@ public sealed record BlockBodySyntax(
 
 /// <summary>
 /// Cuerpo de configuración fluida encadenada, por ejemplo
-/// <c>d.id(numA).value(10)</c> o <c>c.target(sumar).inputs(Gpr1).output(Gpr0)</c>.
+/// <c>d.id(numA).value(10)</c> o <c>c.target(sumar).inputs(gpr1).output(gpr0)</c>.
 /// </summary>
 public sealed record FluentChainBodySyntax(
     ExpressionSyntax Receiver,

@@ -4,7 +4,7 @@ bucleLargo
 
             rt.define(d -> {
                 d.id(main)
-                d.returns(Gpr0)
+                d.returns(gpr0)
                 d.run(() -> {
                 @ciclo:
                     Cpu.noOperation()

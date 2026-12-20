@@ -7,7 +7,7 @@ Ensamblador moderno, práctico y seguro con **sintaxis fluida (*type-state*)** y
 
 ## Ejemplo mínimo
 
-Este programa, disponible en `src/miCalculadoraCli/`, suma `10 + 20` y devuelve `30` en `Gpr0`:
+Este programa, disponible en `src/miCalculadoraCli/`, suma `10 + 20` y devuelve `30` en `gpr0`:
 
 ```fasm
 // Proyecto: src/miCalculadoraCli/miCalculadoraCli.fproj
@@ -23,21 +23,21 @@ miCalculadoraCli
 
             rt.define(d -> {
                 d.id(main)
-                d.returns(Gpr0)
+                d.returns(gpr0)
                 d.run(() -> {
-                    Gpr1.copy([numA])
-                    Gpr2.copy([numB])
-                    Ipr.flowCall(c -> c.target(sumar).inputs(Gpr1, Gpr2).output(Gpr0))
+                    gpr1.copy([numA])
+                    gpr2.copy([numB])
+                    Ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
                     Ipr.flowStackJump()
                 })
             })
 
             rt.define(d -> {
                 d.id(sumar)
-                d.returns(Gpr0)
+                d.returns(gpr0)
                 d.run((arg1<Byte:8>, arg2<Byte:8>) -> {
-                    Gpr0.copy(arg1)
-                    Gpr0.add(arg2)
+                    gpr0.copy(arg1)
+                    gpr0.add(arg2)
                     Ipr.flowStackJump()
                 })
             })
@@ -72,7 +72,7 @@ dotnet run --project src/FluentASM.Compiler -c Release -- run src/miCalculadoraC
 La salida debe incluir:
 
 ```text
-Gpr0 (RAX) = 30 (0x000000000000001E)
+gpr0 (RAX) = 30 (0x000000000000001E)
 ```
 
 ### 3. Generar la imagen `.x64`

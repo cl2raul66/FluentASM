@@ -13,15 +13,15 @@ internal sealed class FlowValidator
 {
     private static readonly HashSet<string> WriteOnlyReceivers = new(StringComparer.Ordinal)
     {
-        "copy", "copyUnsigned", "copySigned", "loadAddress", "pop",
+        "copy", "copyUnsigned", "loadAddress", "pop",
     };
 
     private static readonly HashSet<string> WritesReceiver = new(StringComparer.Ordinal)
     {
-        "copy", "copyUnsigned", "copySigned", "loadAddress", "exchange", "conditionalCopy",
+        "copy", "copyUnsigned", "loadAddress", "exchange", "conditionalCopy",
         "add", "sub", "addWithCarry", "subWithBorrow", "increment", "decrement", "negate",
         "multiply", "and", "or", "xor", "not",
-        "shiftLeft", "shiftRightLogical", "shiftRightArithmetic",
+        "shiftLeft", "shiftRightLogical",
         "rotateLeft", "rotateRight", "testBit", "setBit", "clearBit", "toggleBit",
         "pop",
     };
@@ -237,7 +237,7 @@ internal sealed class FlowValidator
         {
             Report(
                 DiagnosticIds.CallContractMismatch,
-                $"La entrada {index + 1} de '{target.DisplayName}' debe ser un registro Gpr.",
+                $"La entrada {index + 1} de '{target.DisplayName}' debe ser un registro gpr.",
                 expression);
             return false;
         }
@@ -249,7 +249,7 @@ internal sealed class FlowValidator
         {
             Report(
                 DiagnosticIds.CallContractMismatch,
-                $"La entrada {index + 1} de '{target.DisplayName}' corresponde a Gpr{parameter.RegisterIndex}, "
+                $"La entrada {index + 1} de '{target.DisplayName}' corresponde a gpr{parameter.RegisterIndex}, "
                 + $"no a {reference.Display}.",
                 expression);
             valid = false;
@@ -430,10 +430,8 @@ internal sealed class FlowValidator
 
         switch (verb)
         {
-            case "multiplyWide":
-            case "signExtend":
+            case "multiply":
             case "divide":
-            case "divideSigned":
                 Load(0);
                 Load(2);
                 break;

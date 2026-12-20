@@ -62,6 +62,7 @@ internal static class SyntaxTraversal
         NotValueSyntax keyword => keyword.Keyword,
         LabelReferenceSyntax label => label.Label,
         MagnitudeSyntax magnitude => magnitude.Unit,
+        RegisterSliceSyntax slice => slice.Register,
         MemberAccessSyntax member => FirstToken(member.Receiver) ?? member.Member,
         MemoryOperandSyntax memory => FirstToken(memory.Address.Base),
         PortOperandSyntax port => port.PortKeyword,

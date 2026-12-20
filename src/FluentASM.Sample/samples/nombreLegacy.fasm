@@ -4,7 +4,7 @@ nombreLegacy
             rt.define(d -> {
                 d.id(main)
                 d.run(() -> {
-                    Rax.copy(Gpr0)
+                    Rax.copy(gpr0)
                     Ipr.flowStackJump()
                 })
             })

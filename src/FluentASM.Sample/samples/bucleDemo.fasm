@@ -7,16 +7,16 @@ bucleDemo
 
             rt.define(d -> {
                 d.id(main)
-                d.returns(Gpr0)
+                d.returns(gpr0)
                 d.run(() -> {
-                    Gpr0.copy(defaultValue)       // acumulador = 0
-                    Gpr1.copy(defaultValue)       // contador = 0
+                    gpr0.copy(defaultValue)       // acumulador = 0
+                    gpr1.copy(defaultValue)       // contador = 0
                 @ciclo:
-                    Gpr0.add(Gpr1)
-                    Gpr1.increment()
-                    Gpr1.compare([limite])
+                    gpr0.add(gpr1)
+                    gpr1.increment()
+                    gpr1.compare([limite])
                     Ipr.flowJump(@ciclo if Frf.below)
-                    Ipr.flowStackJump()           // devuelve 0+1+2+3+4 = 10 en Gpr0
+                    Ipr.flowStackJump()           // devuelve 0+1+2+3+4 = 10 en gpr0
                 })
             })
 

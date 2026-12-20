@@ -30,7 +30,7 @@ internal static class Cli
         Uso:
           fluentasm build <ruta.fproj|ruta.fworkspace> [--map]
                                                 Publica la aplicación y escribe su imagen .x64.
-          fluentasm run <ruta.fproj>            Compila y ejecuta la imagen en memoria; imprime Gpr0.
+          fluentasm run <ruta.fproj>            Compila y ejecuta la imagen en memoria; imprime gpr0.
           fluentasm boot-image <ruta.fproj> [-o <ruta.img>] [--qemu]
                                                 Empaqueta la imagen en una .img arrancable por QEMU.
           fluentasm info  <ruta.fproj>          Muestra la configuración resuelta del proyecto.
@@ -289,7 +289,7 @@ internal static class Cli
         output.WriteLine(
             $"Ejecutado '{project.Name}' en memoria: {image.Image.Length} byte(s), "
             + $"entrada en el offset 0x{image.Map.EntryOffset:X8}.");
-        output.WriteLine($"Gpr0 (RAX) = {execution.ReturnValue} (0x{execution.ReturnValue:X16})");
+        output.WriteLine($"gpr0 (RAX) = {execution.ReturnValue} (0x{execution.ReturnValue:X16})");
         return CliExitCodes.Success;
     }
 

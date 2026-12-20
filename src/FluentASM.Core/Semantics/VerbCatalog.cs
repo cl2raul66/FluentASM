@@ -85,6 +85,9 @@ public static class VerbCatalog
             case RegisterPairSyntax:
                 return ReceiverShape.Pair;
 
+            case RegisterSliceSyntax:
+                return ReceiverShape.Register;
+
             case MemoryOperandSyntax:
                 return ReceiverShape.Memory;
 
@@ -138,7 +141,6 @@ public static class VerbCatalog
             // 5.1 Transferencia y memoria.
             ["copy"] = new("copy", ReceiverShape.Register | ReceiverShape.Memory | ReceiverShape.Port, 1, 1, FlagEffect.Preserve),
             ["copyUnsigned"] = new("copyUnsigned", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),
-            ["copySigned"] = new("copySigned", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),
             ["loadAddress"] = new("loadAddress", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),
             ["exchange"] = new("exchange", ReceiverShape.Register | ReceiverShape.Memory, 1, 1, FlagEffect.Preserve),
             ["conditionalCopy"] = new("conditionalCopy", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),
@@ -168,11 +170,8 @@ public static class VerbCatalog
                     FlagSet.Overflow | FlagSet.Sign | FlagSet.Zero | FlagSet.Adjust | FlagSet.Parity,
                     FlagSet.None)),
             ["negate"] = new("negate", ReceiverShape.Register | ReceiverShape.Memory, 0, 0, new FlagEffect(FlagSet.Arithmetic, FlagSet.None)),
-            ["multiply"] = Multiply("multiply", ReceiverShape.Register | ReceiverShape.Memory, 1),
-            ["multiplyWide"] = Multiply("multiplyWide", ReceiverShape.Pair, 1),
+            ["multiply"] = Multiply("multiply", ReceiverShape.Pair, 1),
             ["divide"] = Divide("divide"),
-            ["divideSigned"] = Divide("divideSigned"),
-            ["signExtend"] = new("signExtend", ReceiverShape.Pair, 0, 0, FlagEffect.Preserve),
 
             // 5.3 Lógica y manipulación de bits.
             ["and"] = Logic("and"),
@@ -182,7 +181,6 @@ public static class VerbCatalog
             ["not"] = new("not", ReceiverShape.Register | ReceiverShape.Memory, 0, 0, FlagEffect.Preserve),
             ["shiftLeft"] = Shift("shiftLeft"),
             ["shiftRightLogical"] = Shift("shiftRightLogical"),
-            ["shiftRightArithmetic"] = Shift("shiftRightArithmetic"),
             ["rotateLeft"] = Rotate("rotateLeft"),
             ["rotateRight"] = Rotate("rotateRight"),
             ["testBit"] = BitFlag("testBit"),
@@ -209,13 +207,8 @@ public static class VerbCatalog
 
             // 2.3 Manipulación directa de banderas.
             ["carry"] = FlagState("carry", FlagSet.Carry),
-            ["parity"] = FlagState("parity", FlagSet.Parity),
-            ["adjust"] = FlagState("adjust", FlagSet.Adjust),
-            ["zero"] = FlagState("zero", FlagSet.Zero),
-            ["sign"] = FlagState("sign", FlagSet.Sign),
             ["interrupt"] = FlagState("interrupt", FlagSet.Interrupt),
             ["direction"] = FlagState("direction", FlagSet.Direction),
-            ["overflow"] = FlagState("overflow", FlagSet.Overflow),
         };
 
         return definitions;

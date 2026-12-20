@@ -6,19 +6,19 @@ namespace FluentASM.Core.Semantics;
 
 /// <summary>
 /// Valida el modelo físico ATM de Fase 1 dentro de <c>.execute(...)</c>:
-/// magnitudes <c>Bit</c>/<c>Byte</c>, registros <c>GprN</c> y sus vistas,
+/// magnitudes <c>Bit</c>/<c>Byte</c>, registros <c>gprN</c> y sus porciones,
 /// nombres legacy prohibidos, acceso a memoria y política de literales.
 /// </summary>
 internal sealed class TypeValidator
 {
     private static readonly string[] FlagVerbs =
     [
-        "carry", "parity", "adjust", "zero", "sign", "interrupt", "direction", "overflow",
+        "carry", "interrupt", "direction",
     ];
 
     private static readonly string[] BitMagnitudeVerbs =
     [
-        "shiftLeft", "shiftRightLogical", "shiftRightArithmetic",
+        "shiftLeft", "shiftRightLogical",
         "rotateLeft", "rotateRight", "testBit", "setBit", "clearBit", "toggleBit",
     ];
 
@@ -27,7 +27,7 @@ internal sealed class TypeValidator
     private static readonly string[] SameWidthVerbs =
     [
         "copy", "exchange", "add", "sub", "addWithCarry", "subWithBorrow",
-        "and", "or", "xor", "compare", "test", "multiply", "conditionalCopy",
+        "and", "or", "xor", "compare", "test", "conditionalCopy",
     ];
 
     private readonly DiagnosticBag diagnostics;
@@ -85,7 +85,7 @@ internal sealed class TypeValidator
         {
             diagnostics.Error(
                 DiagnosticIds.GprIndexOutOfRange,
-                $"El registro '{token.Text}' está fuera del rango Gpr0–Gpr15 de Fase 1.",
+                $"El registro '{token.Text}' está fuera del rango gpr0–gpr15 de Fase 1.",
                 token.Location,
                 token.Span);
         }
@@ -113,6 +113,10 @@ internal sealed class TypeValidator
 
             case MemberAccessSyntax member:
                 ValidateMemberAccess(member);
+                break;
+
+            case RegisterSliceSyntax slice:
+                ValidateRegisterSlice(slice);
                 break;
 
             case MemoryOperandSyntax memory:
@@ -148,6 +152,10 @@ internal sealed class TypeValidator
 
             case MemberAccessSyntax member:
                 ValidateMemberReference(member);
+                break;
+
+            case RegisterSliceSyntax slice:
+                ValidateRegisterSlice(slice);
                 break;
 
             case MemoryOperandSyntax memory:
@@ -193,9 +201,9 @@ internal sealed class TypeValidator
 
         ValidateIdentifierName(baseIdentifier.Identifier);
 
-        if (RegisterModel.TryGetGprIndex(baseIdentifier.Identifier.Text, out var index))
+        if (TryGetGprIndexIncludingLegacy(baseIdentifier.Identifier.Text, out var index))
         {
-            ValidateGprView(baseIdentifier.Identifier, index, member.Member);
+            ValidateLegacyDotView(baseIdentifier.Identifier, index, member.Member);
             return;
         }
 
@@ -209,7 +217,7 @@ internal sealed class TypeValidator
         {
             diagnostics.Error(
                 DiagnosticIds.InvalidRegisterView,
-                $"La unidad '{unit}' no admite la vista '.{member.Member.Text}'.",
+                $"La unidad '{unit}' no admite la porción '.{member.Member.Text}'.",
                 member.Member.Location,
                 member.Member.Span);
         }
@@ -225,9 +233,9 @@ internal sealed class TypeValidator
 
         ValidateIdentifierName(baseIdentifier.Identifier);
 
-        if (RegisterModel.TryGetGprIndex(baseIdentifier.Identifier.Text, out var index))
+        if (TryGetGprIndexIncludingLegacy(baseIdentifier.Identifier.Text, out var index))
         {
-            ValidateGprView(baseIdentifier.Identifier, index, member.Member);
+            ValidateLegacyDotView(baseIdentifier.Identifier, index, member.Member);
             return;
         }
 
@@ -238,20 +246,59 @@ internal sealed class TypeValidator
         }
     }
 
-    private void ValidateGprView(Token register, int index, Token viewToken)
+    /// <summary>
+    /// Resuelve un índice de <c>gpr</c> aceptando tanto el nombre canónico
+    /// <c>gprN</c> como un nombre legacy <c>GprN</c> (para diagnosticar además
+    /// la porción escrita con la sintaxis antigua).
+    /// </summary>
+    private static bool TryGetGprIndexIncludingLegacy(string text, out int index)
     {
+        if (RegisterModel.TryGetGprIndex(text, out index))
+        {
+            return true;
+        }
+
+        if (RegisterModel.TryGetLegacySuggestion(text, out var suggestion))
+        {
+            var canonicalBase = suggestion.Split(':', 2)[0];
+            return RegisterModel.TryGetGprIndex(canonicalBase, out index);
+        }
+
+        index = -1;
+        return false;
+    }
+
+    private void ValidateRegisterSlice(RegisterSliceSyntax slice)
+    {
+        ValidateIdentifierName(slice.Register);
+
+        if (!TryGetGprIndexIncludingLegacy(slice.Register.Text, out var index))
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidRegisterView,
+                $"La sintaxis ':' de porciones solo se aplica a registros gpr0–gpr15; "
+                + $"'{slice.Register.Text}' no es un registro de propósito general.",
+                slice.Start.Location,
+                slice.Span);
+            return;
+        }
+
         if (index > 15)
         {
             return;
         }
 
-        if (!RegisterModel.TryParseView(viewToken.Text, out var view))
+        if (!RegisterModel.TryParseView(slice.Start.Text, slice.End?.Text, out var view))
         {
+            var written = slice.End is null
+                ? $":{slice.Start.Text}"
+                : $":{slice.Start.Text}..{slice.End.Text}";
             diagnostics.Error(
                 DiagnosticIds.InvalidRegisterView,
-                $"'{viewToken.Text}' no es una vista válida de Gpr{index}; usa low32, low16, low8 o high8.",
-                viewToken.Location,
-                viewToken.Span);
+                $"'{written}' no es una porción válida de gpr{index}; usa :8, :16, :32, :64 "
+                + "o :8..15 (este último solo en gpr0–gpr3).",
+                slice.Start.Location,
+                slice.Span);
             return;
         }
 
@@ -259,10 +306,37 @@ internal sealed class TypeValidator
         {
             diagnostics.Error(
                 DiagnosticIds.High8NotAvailable,
-                $".high8 solo existe en Gpr0–Gpr3; 'Gpr{index}.high8' no es accesible.",
-                viewToken.Location,
-                viewToken.Span);
+                $"gpr{index}:8..15 no es accesible: la porción de bits 8–15 solo existe en gpr0–gpr3.",
+                slice.Start.Location,
+                slice.Span);
         }
+    }
+
+    private void ValidateLegacyDotView(Token register, int index, Token viewToken)
+    {
+        if (index > 15)
+        {
+            return;
+        }
+
+        var portion = viewToken.Text switch
+        {
+            "low32" => "32",
+            "low16" => "16",
+            "low8" => "8",
+            "high8" => "8..15",
+            _ => null,
+        };
+
+        var suggested = portion is null ? $"gpr{index}:32" : $"gpr{index}:{portion}";
+        diagnostics.Error(
+            DiagnosticIds.InvalidRegisterView,
+            portion is null
+                ? $"'.{viewToken.Text}' no es una porción válida de gpr{index}; usa ':' "
+                  + "con :8, :16, :32, :64 o :8..15 (solo en gpr0–gpr3)."
+                : $"'.{viewToken.Text}' es la sintaxis antigua de porción; escribe '{suggested}'.",
+            viewToken.Location,
+            viewToken.Span);
     }
 
     private void ValidateValueIdentifier(IdentifierExpressionSyntax identifier)
@@ -305,7 +379,7 @@ internal sealed class TypeValidator
             var anchor = SyntaxTraversal.FirstToken(memory);
             diagnostics.Error(
                 DiagnosticIds.MemoryCapacityRequired,
-                "Todo acceso a memoria por registro exige capacidad explícita, por ejemplo 'Byte:8 [Gpr3]'.",
+                "Todo acceso a memoria por registro exige capacidad explícita, por ejemplo 'Byte:8 [gpr3]'.",
                 anchor?.Location,
                 memory.Span);
         }
@@ -344,7 +418,7 @@ internal sealed class TypeValidator
             var anchor = SyntaxTraversal.FirstToken(index.Register);
             diagnostics.Error(
                 DiagnosticIds.Gpr4AsIndex,
-                "Gpr4 (RSP) no puede usarse como índice SIB; usa otro registro como índice.",
+                "gpr4 (RSP) no puede usarse como índice SIB; usa otro registro como índice.",
                 anchor?.Location,
                 index.Register.Span);
         }
@@ -484,13 +558,19 @@ internal sealed class TypeValidator
             reference => reference.View == RegisterView.Low8 && reference.Index is >= 4 and <= 7);
         if (conflicting.Token is null)
         {
+            conflicting = references.FirstOrDefault(
+                reference => reference.IsGpr && reference.Index is >= 8 and <= 15);
+        }
+
+        if (conflicting.Token is null)
+        {
             return;
         }
 
         diagnostics.Error(
             DiagnosticIds.High8Low8Conflict,
             $"'{high8.Display}' y '{conflicting.Display}' no pueden coexistir en la misma instrucción: "
-            + $"'.low8' de Gpr4–Gpr7 exige prefijo REX, incompatible con '.high8'.",
+            + "gprN:8..15 exige ausencia de prefijo REX, incompatible con el otro operando.",
             conflicting.Token.Location,
             conflicting.Token.Span);
     }
@@ -562,7 +642,7 @@ internal sealed class TypeValidator
     {
         diagnostics.Error(
             DiagnosticIds.IprDirectCopy,
-            "Ipr no se lee ni se escribe con '.copy'; usa 'Gpr0.copy(Ipr.current)' o los verbos Ipr.flow*.",
+            "Ipr no se lee ni se escribe con '.copy'; usa 'gpr0.copy(Ipr.current)' o los verbos Ipr.flow*.",
             token.Location,
             token.Span);
     }
@@ -631,9 +711,21 @@ internal sealed class TypeValidator
                 return false;
 
             case MemberAccessSyntax:
-                if (RegisterModel.TryResolve(expression, out var member))
+                if (RegisterModel.TryResolve(expression, out var member)
+                    && member.View != RegisterView.Invalid)
                 {
                     bits = member.Bits;
+                    return true;
+                }
+
+                bits = 0;
+                return false;
+
+            case RegisterSliceSyntax:
+                if (RegisterModel.TryResolve(expression, out var slice)
+                    && slice.View != RegisterView.Invalid)
+                {
+                    bits = slice.Bits;
                     return true;
                 }
 

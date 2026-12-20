@@ -10,7 +10,7 @@ namespace FluentASM.Core.Execution;
 /// <remarks>
 /// El ejecutor solo admite rutinas de usuario que retornan con
 /// <c>Ipr.flowStackJump()</c> (<c>RET</c>) y dejan su resultado en
-/// <c>Gpr0</c> (<c>RAX</c>). Las imágenes con instrucciones privilegiadas se
+/// <c>gpr0</c> (<c>RAX</c>). Las imágenes con instrucciones privilegiadas se
 /// rechazan antes de reservar memoria ejecutable.
 /// </remarks>
 public sealed class InMemoryRunResult
@@ -25,7 +25,7 @@ public sealed class InMemoryRunResult
     /// <summary>Indica si la imagen llegó a ejecutarse.</summary>
     public bool Executed { get; }
 
-    /// <summary>Valor devuelto en <c>Gpr0</c> (<c>RAX</c>) por la rutina ejecutada.</summary>
+    /// <summary>Valor devuelto en <c>gpr0</c> (<c>RAX</c>) por la rutina ejecutada.</summary>
     public long ReturnValue { get; }
 
     /// <summary>Motivo del rechazo, o <see langword="null"/> si la ejecución fue correcta.</summary>
@@ -42,7 +42,7 @@ public sealed class InMemoryRunResult
 /// <summary>
 /// Lanzador de imágenes planas <c>.x64</c> PIC: reserva memoria ejecutable,
 /// copia los bytes de la imagen, invoca su offset <c>0</c> y recupera el valor
-/// de 64 bits que la rutina deja en <c>Gpr0</c> (<c>RAX</c>).
+/// de 64 bits que la rutina deja en <c>gpr0</c> (<c>RAX</c>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -75,7 +75,7 @@ public static partial class InMemoryRunner
     private static readonly string[] PrivilegedMnemonics = ["cli", "sti", "hlt", "in", "out"];
 
     /// <summary>
-    /// Ejecuta la imagen y devuelve el valor retornado en <c>Gpr0</c>.
+    /// Ejecuta la imagen y devuelve el valor retornado en <c>gpr0</c>.
     /// </summary>
     /// <param name="image">Bytes exactos de la imagen plana <c>.x64</c>.</param>
     /// <param name="map">

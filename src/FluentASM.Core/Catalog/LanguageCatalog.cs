@@ -32,7 +32,7 @@ public static class LanguageCatalog
     // REGISTROS
     // ---------------------------------------------------------------------
 
-    /// <summary>Registros de proposito general con sus vistas validas.</summary>
+    /// <summary>Registros de proposito general con sus porciones validas.</summary>
     public static IReadOnlyList<GprDescriptor> Gprs { get; } = X64LanguageCatalogProvider.GetGprDescriptors().ToImmutableList();
 
     /// <summary>Unidades fisicas no-GPR (Frf, Ipr, Stack, Cpu, Port).</summary>

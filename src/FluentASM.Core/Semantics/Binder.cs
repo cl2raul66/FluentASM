@@ -194,7 +194,7 @@ internal sealed class Binder
             {
                 diagnostics.Error(
                     DiagnosticIds.InvalidReturnRegister,
-                    "El retorno declarado en d.returns(...) debe ser un registro GprN (o una de sus vistas).",
+                    "El retorno declarado en d.returns(...) debe ser un registro gprN (o una de sus porciones).",
                     null,
                     returnsExpression.Span);
             }
@@ -429,6 +429,8 @@ internal sealed class Binder
     {
         IdentifierExpressionSyntax identifier
             when RegisterModel.TryGetLegacySuggestion(identifier.Identifier.Text, out _) => identifier.Identifier,
+        RegisterSliceSyntax slice
+            when RegisterModel.TryGetLegacySuggestion(slice.Register.Text, out _) => slice.Register,
         MemberAccessSyntax member => FindLegacyToken(member.Receiver),
         _ => null,
     };
