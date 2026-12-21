@@ -26,7 +26,7 @@ internal sealed class TypeValidator
 
     private static readonly string[] SameWidthVerbs =
     [
-        "copy", "exchange", "add", "sub", "addWithCarry", "subWithBorrow",
+        "exchange", "add", "sub", "addWithCarry", "subWithBorrow",
         "and", "or", "xor", "compare", "test", "conditionalCopy",
     ];
 
@@ -64,6 +64,7 @@ internal sealed class TypeValidator
         ValidateHigh8Low8Conflict(action);
         ValidateIprCopy(action);
         ValidateSameWidthOperands(action);
+        ValidateCopyOperands(action);
     }
 
     /// <summary>Comprueba que un identificador no use un nombre legacy prohibido.</summary>
@@ -670,6 +671,37 @@ internal sealed class TypeValidator
         diagnostics.Error(
             DiagnosticIds.WidthMismatch,
             $"El destino ocupa {receiverBits} bits y la fuente {sourceBits} bits; los anchos deben coincidir.",
+            anchor?.Location,
+            action.Arguments[0].Span);
+    }
+
+    private void ValidateCopyOperands(ActionStatementSyntax action)
+    {
+        if (action.Verb.Text != "copy" || action.Arguments.Count != 1)
+        {
+            return;
+        }
+
+        if (!TryGetWidth(action.Receiver, out var receiverBits)
+            || !TryGetWidth(action.Arguments[0], out var sourceBits))
+        {
+            return;
+        }
+
+        if (sourceBits <= receiverBits)
+        {
+            return;
+        }
+
+        var anchor = SyntaxTraversal.FirstToken(action.Arguments[0]);
+        var message = action.Receiver is MemoryOperandSyntax
+            ? $"La capacidad de memoria ocupa {receiverBits} bits y la fuente {sourceBits} bits; "
+                + "'copy' no trunca y exige que la fuente quepa."
+            : $"El destino ocupa {receiverBits} bits y la fuente {sourceBits} bits; "
+                + $"'copy' no trunca: usa un destino de al menos {sourceBits} bits.";
+        diagnostics.Error(
+            DiagnosticIds.WidthMismatch,
+            message,
             anchor?.Location,
             action.Arguments[0].Span);
     }

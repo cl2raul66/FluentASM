@@ -159,11 +159,12 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 
 | Verbo | Sintaxis | Instrucción x64 | Flags | Notas |
 |---|---|---|---|---|
-| `copy` | `gpr0.copy(gpr1)` | `MOV r64, r/m64` (`48 89 /r` / `48 8B /r`) | — | Copia 64b (o porción `:32`/`:16`/`:8`/`:8..15`) |
-| `copy` | `gpr0.copy([numA])` | `MOV r64, [rip+d32]` (`48 8B 05 ...`) | — | Carga desde símbolo de `.data` |
-| `copy` | `Byte:8 [gpr3].copy(gpr0)` | `MOV [r64], r64` (`48 89 /r`) | — | Almacena en memoria |
+| `copy` | `gpr0.copy(gpr1)` | `MOV r64, r/m64` (`48 89 /r` / `48 8B /r`) | — | Copia con el ancho de la porción (`:32`/`:16`/`:8`/`:8..15`); si la fuente es más angosta que el destino, rellena con ceros |
+| `copy` | `gpr0.copy([numA])` | `MOV r64, [rip+d32]` (`48 8B 05 ...`) | — | Carga desde símbolo de `.data` con la capacidad del símbolo como ancho de fuente |
+| `copy` | `Byte:8 [gpr3].copy(gpr0)` | `MOV [r64], r64` (`48 89 /r`) | — | Almacena en memoria: la capacidad del destino manda y la fuente debe caber (`FASM3022` si no); si la fuente es más angosta solo se escriben sus bytes, sin rellenar |
 | `copy(defaultValue)` | `gpr0.copy(defaultValue)` | `XOR r32, r32` (`31 C0+rd`) | ● `ZF=1,CF=0,OF=0` | Estado limpio a cero sin literal duro |
-| `copyUnsigned` | `gpr0.copyUnsigned(Byte:1 [gpr3])` | `MOVZX r64, m8/m16` (`0F B6`/`B7`) | — | Extiende con ceros a 64 bits (para `Byte:4`, usar `gpr0:32.copy(...)`) |
+| `copy` | `gpr0.copy(Byte:1 [gpr3])` / `gpr0.copy(gpr1:8)` | `MOVZX r64, r/m8` (`48 0F B6 /r`) o `r/m16` (`48 0F B7 /r`) | — | Fuente más angosta que el destino: extensión con ceros (8→16/32/64 y 16→32/64) |
+| `copy` | `gpr0.copy(gpr1:32)` / `gpr0.copy([y])` (`Byte:4`) | `MOV r32, r/m32` (`8B /r`) | — | 32→64: la arquitectura x64 ya pone a cero los 32 bits superiores |
 | `loadAddress` | `gpr0.loadAddress(tabla)` | `LEA r64, [rip+d32]` (`48 8D 05 ...`) | — | Calcula la dirección efectiva |
 | `exchange` | `gpr0.exchange(gpr1)` | `XCHG r/m64, r64` (`48 87 /r`) | — | Intercambia valores (con memoria es atómico) |
 | `conditionalCopy` | `gpr0.conditionalCopy(gpr1 if Frf.equal)` | `CMOVcc r64, r/m64` (`48 0F 4x /r`) | — | Copia solo si la condición es cierta |
@@ -185,7 +186,7 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 | `divide` | `(gpr2;gpr0).divide(gpr3)` | `DIV r/m64` (`48 F7 /6`) | `?` todos | Divide `gpr2:gpr0 / gpr3` → `gpr0`=cociente, `gpr2`=resto; la fuente es de 64 bits |
 | `compare` | `gpr0.compare(gpr1)` | `CMP r/m64, r64` (`48 39 /r`) | ● `CF,OF,SF,ZF,AF,PF` | Resta interna sin escribir destino |
 
-> **Sin instrucciones con signo:** el catálogo de Fase 1 no expone `IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD` ni `SAR`, ni comparaciones con signo (`JL`/`JGE`/`JLE`/`JG`). Por eso `multiply` y `divide` son siempre sin signo, usan el par receptor `(gpr2;gpr0)` (alto;bajo) y no existen `multiplyWide`, `divideSigned` ni `signExtend`. `negate` y las operaciones ALU siguen actualizando físicamente `SF` y `OF` en `RFLAGS`, pero `Frf.sign` no es una condición legible; solo se ofrecen saltos condicionales de igualdad, acarreo, paridad, desbordamiento (`Frf.overflow`) y sus alias sin signo.
+> **Sin instrucciones con signo:** el catálogo de Fase 1 no expone `IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD` ni `SAR`, ni comparaciones con signo (`JL`/`JGE`/`JLE`/`JG`). Por eso `multiply` y `divide` son siempre sin signo, usan el par receptor `(gpr2;gpr0)` (alto;bajo) y no existen `multiplyWide`, `divideSigned` ni `signExtend`. `negate` y las operaciones ALU siguen actualizando físicamente `SF` y `OF` en `RFLAGS`, pero `Frf.sign` no es una condición legible; solo se ofrecen saltos condicionales de igualdad, acarreo, paridad, desbordamiento (`Frf.overflow`) y sus alias sin signo. `copy` es el único verbo de transferencia con cambio de ancho: extiende con ceros cuando la fuente es más angosta (`MOVZX` para 8/16 bits; `MOV r32` para 32→64, porque la arquitectura ya pone a cero los 32 bits altos); `copyUnsigned` se retiró por redundante y no era una operación con signo. Una fuente más ancha que el destino registral o que la capacidad de memoria produce `FASM3022`; nunca se trunca en silencio.
 
 ### 5.3 Lógica y Manipulación de Bits
 
@@ -391,7 +392,7 @@ Port[0x03F8].copy(gpr0:8)            // imprime el dígito del resto
 | `FASM3014` | Porción inválida (`gpr0:12`, `gpr0:4`), sintaxis antigua con punto (`gpr0.low32`, `gpr0.low8`, ...) o `:` aplicado a una unidad que no es `gprN` |
 | `FASM3015` | Porción `:8..15` usada en `gpr4`–`gpr15` |
 | `FASM3020` / `FASM3021` | Mezcla inválida de `Bit` y `Byte` según el contexto |
-| `FASM3022` | Ancho incompatible entre receptor y fuente o capacidad de memoria |
+| `FASM3022` | Ancho incompatible entre receptor y fuente, o fuente que no cabe en la capacidad de memoria del destino; en `copy`, la fuente más angosta que un registro se extiende con ceros y nunca se trunca |
 | `FASM3023` | Falta capacidad explícita `Byte:N` en acceso a memoria por registro |
 | `FASM3060` | Acceso directo inválido a `Ipr` con `.copy` |
 | `FASM4001` | Verbo no aplicable al receptor, par `(gpr2;gpr0)` ausente/invertido en `multiply`/`divide`, o argumento de verbo inválido |

@@ -1,0 +1,18 @@
+copyExtiende32
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.returns(gpr0)
+                d.run(() -> {
+                    gpr0.copy(defaultValue)
+                    gpr0.decrement()
+                    gpr1.copy(defaultValue)
+                    gpr1.decrement()
+                    gpr0.copy(gpr1:32)
+                    Ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

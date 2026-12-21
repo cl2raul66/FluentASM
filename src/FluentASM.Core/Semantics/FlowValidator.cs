@@ -13,12 +13,12 @@ internal sealed class FlowValidator
 {
     private static readonly HashSet<string> WriteOnlyReceivers = new(StringComparer.Ordinal)
     {
-        "copy", "copyUnsigned", "loadAddress", "pop",
+        "copy", "loadAddress", "pop",
     };
 
     private static readonly HashSet<string> WritesReceiver = new(StringComparer.Ordinal)
     {
-        "copy", "copyUnsigned", "loadAddress", "exchange", "conditionalCopy",
+        "copy", "loadAddress", "exchange", "conditionalCopy",
         "add", "sub", "addWithCarry", "subWithBorrow", "increment", "decrement", "negate",
         "multiply", "and", "or", "xor", "not",
         "shiftLeft", "shiftRightLogical",

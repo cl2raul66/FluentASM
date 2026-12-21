@@ -140,7 +140,6 @@ public static class VerbCatalog
         {
             // 5.1 Transferencia y memoria.
             ["copy"] = new("copy", ReceiverShape.Register | ReceiverShape.Memory | ReceiverShape.Port, 1, 1, FlagEffect.Preserve),
-            ["copyUnsigned"] = new("copyUnsigned", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),
             ["loadAddress"] = new("loadAddress", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),
             ["exchange"] = new("exchange", ReceiverShape.Register | ReceiverShape.Memory, 1, 1, FlagEffect.Preserve),
             ["conditionalCopy"] = new("conditionalCopy", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),

@@ -165,10 +165,6 @@ internal sealed class X64InstructionEncoder
                     EncodeCopy();
                     break;
 
-                case "copyUnsigned":
-                    EncodeExtend();
-                    break;
-
                 case "loadAddress":
                     EncodeLoadAddress();
                     break;
@@ -395,11 +391,36 @@ internal sealed class X64InstructionEncoder
                     return;
                 }
 
-                var size = destination.Size;
+                var destinationSize = destination.Size;
+                var sourceSize = source.Register?.Size
+                    ?? (argument is MemoryOperandSyntax sourceMemory
+                        ? OperandSize(sourceMemory, destinationSize)
+                        : destinationSize);
+
+                if (argument is MemoryOperandSyntax memorySource
+                    && MemoryWidthBits(memorySource) is { } sourceBits
+                    && sourceBits > destinationSize * 8L)
+                {
+                    ReportWidthMismatch(destinationSize * 8L, sourceBits, memoryDestination: false);
+                    return;
+                }
+
+                if (sourceSize > destinationSize)
+                {
+                    Report(DiagnosticIds.WidthMismatch, "'copy' no trunca: la fuente es más ancha que el registro destino.");
+                    return;
+                }
+
+                if (sourceSize < destinationSize)
+                {
+                    EncodeCopyExtension(argument, destination, source, sourceSize, destinationSize);
+                    return;
+                }
+
                 var instruction = EmitRm(
-                    [size == 1 ? (byte)0x8A : (byte)0x8B],
-                    size,
-                    w: size == 8,
+                    [sourceSize == 1 ? (byte)0x8A : (byte)0x8B],
+                    sourceSize,
+                    w: sourceSize == 8,
                     destination,
                     source,
                     $"mov {Describe(action.Receiver)}, {Describe(argument)}");
@@ -416,7 +437,13 @@ internal sealed class X64InstructionEncoder
                     return;
                 }
 
-                var size = OperandSize(memory, sourceRegister.Size);
+                if (MemoryWidthBits(memory) is { } capacityBits && sourceRegister.Size * 8L > capacityBits)
+                {
+                    ReportWidthMismatch(capacityBits, sourceRegister.Size * 8L, memoryDestination: true);
+                    return;
+                }
+
+                var size = sourceRegister.Size;
                 var instruction = EmitRm(
                     [ByteOpcode(0x89, size)],
                     size,
@@ -446,39 +473,18 @@ internal sealed class X64InstructionEncoder
             output.Add(EmitRm([0x31], 4, w: false, zero, new X64RmOperand(zero, null), text));
         }
 
-        private void EncodeExtend()
+        private void EncodeCopyExtension(
+            ExpressionSyntax argument,
+            X64Register destination,
+            X64RmOperand source,
+            int sourceSize,
+            int destinationSize)
         {
-            if (action.Arguments.Count != 1
-                || !TryResolveRegister(action.Receiver, out _, out var destination))
-            {
-                Report(
-                    DiagnosticIds.InvalidVerb,
-                    "'copyUnsigned' exige un registro destino y un operando de origen.");
-                return;
-            }
-
-            var argument = action.Arguments[0];
-            if (!TryMakeRmOperand(argument, out var source))
-            {
-                Report(DiagnosticIds.InvalidVerb, "La fuente de extensión debe ser un registro o memoria.");
-                return;
-            }
-
-            if (destination.Size == 1)
-            {
-                Report(DiagnosticIds.InvalidVerb, "La extensión sin signo exige un destino de 16, 32 o 64 bits.");
-                return;
-            }
-
-            var sourceSize = source.Register?.Size ?? OperandSize((MemoryOperandSyntax)argument, 1);
-            var destinationSize = destination.Size;
-
             if (sourceSize == 4)
             {
-                var size = destinationSize == 8 ? 4 : destinationSize;
                 output.Add(EmitRm(
                     [0x8B],
-                    size,
+                    4,
                     w: false,
                     destination,
                     source,
@@ -493,11 +499,11 @@ internal sealed class X64InstructionEncoder
                 _ => [],
             };
 
-            if (opcode.Length == 0)
+            if (opcode.Length == 0 || destinationSize == 1)
             {
                 Report(
-                    DiagnosticIds.InvalidVerb,
-                    $"'movzx' no admite un origen de {sourceSize} byte(s).");
+                    DiagnosticIds.WidthMismatch,
+                    $"'copy' no admite extender un origen de {sourceSize} byte(s) a un destino de {destinationSize} byte(s).");
                 return;
             }
 
@@ -508,6 +514,32 @@ internal sealed class X64InstructionEncoder
                 destination,
                 source,
                 $"movzx {Describe(action.Receiver)}, {Describe(argument)}"));
+        }
+
+        private void ReportWidthMismatch(long destinationBits, long sourceBits, bool memoryDestination)
+        {
+            var message = memoryDestination
+                ? $"La capacidad de memoria ocupa {destinationBits} bits y la fuente {sourceBits} bits; "
+                    + "'copy' no trunca y exige que la fuente quepa."
+                : $"El destino ocupa {destinationBits} bits y la fuente {sourceBits} bits; "
+                    + $"'copy' no trunca: usa un destino de al menos {sourceBits} bits.";
+            Report(DiagnosticIds.WidthMismatch, message);
+        }
+
+        private long? MemoryWidthBits(MemoryOperandSyntax memory)
+        {
+            if (memory.Capacity is { } capacity && MagnitudeInfo.TryCreate(capacity, out var info))
+            {
+                return info.Bits;
+            }
+
+            if (memory.Address.Base is IdentifierExpressionSyntax symbol
+                && host.TryGetDataSymbol(symbol.Identifier.Text, out var data))
+            {
+                return data.BitSize;
+            }
+
+            return null;
         }
 
         private void EncodeLoadAddress()
@@ -1565,7 +1597,9 @@ internal sealed class X64InstructionEncoder
                     RegisterView.Full,
                     null,
                     identifier.Identifier);
-                register = new X64Register(parameter.RegisterIndex, 8);
+                var bits = parameter.Magnitude.Bits;
+                var size = bits <= 8 ? 1 : bits <= 16 ? 2 : bits <= 32 ? 4 : 8;
+                register = new X64Register(parameter.RegisterIndex, size);
                 return true;
             }
 

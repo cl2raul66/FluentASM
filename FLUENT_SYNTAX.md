@@ -194,7 +194,7 @@ Los valores concretos viven en `.data(...)` o en recursos externos:
 })
 ```
 
-- **Símbolo definido en `.data`:** al leerlo o escribirlo en `.execute` mediante `[numA]`, el compilador ya conoce su capacidad (`Byte:8`) y valida que coincida con el registro receptor/fuente.
+- **Símbolo definido en `.data`:** al leerlo o escribirlo en `.execute` mediante `[numA]`, el compilador ya conoce su capacidad (`Byte:8`). En `copy`, una fuente más angosta que un registro destino se extiende con ceros; una fuente más ancha que el destino registral produce `FASM3022`. En un almacén, la capacidad del destino manda y la fuente debe caber en ella (`FASM3022` si no cabe); si es más angosta solo se escriben sus bytes, sin rellenar el resto.
 - **Dirección genérica en registro:** cuando se accede a memoria mediante la dirección contenida en un registro (`[gpr3]` o `[gpr3 + 8]`), es obligatorio anteponer la capacidad exacta: `Byte:8 [gpr3]`.
 - **Dirección del símbolo:** para cargar la dirección en sí misma (y no su contenido), se usa `loadAddress(numA)`.
 
@@ -269,7 +269,7 @@ Los siguientes verbos forman la base común del lenguaje (el soporte exacto, reg
 
 | Grupo | Verbos |
 |---|---|
-| **Transferencia y memoria** | `copy`, `copyUnsigned`, `loadAddress`, `exchange`, `conditionalCopy`, `copyBlock`, `fillBlock` |
+| **Transferencia y memoria** | `copy`, `loadAddress`, `exchange`, `conditionalCopy`, `copyBlock`, `fillBlock` |
 | **Aritmética entera** | `add`, `sub`, `addWithCarry`, `subWithBorrow`, `increment`, `decrement`, `negate`, `multiply`, `divide`, `compare` |
 | **Lógica y bits** | `and`, `or`, `xor`, `not`, `test`, `shiftLeft`, `shiftRightLogical`, `rotateLeft`, `rotateRight`, `testBit`, `setBit`, `clearBit`, `toggleBit` |
 | **Banderas (`Frf`)** | `carry(1 \| 0 \| not)`, `direction(1 \| 0)`, `interrupt(1 \| 0)` |
@@ -277,7 +277,7 @@ Los siguientes verbos forman la base común del lenguaje (el soporte exacto, reg
 | **Pila (`Stack`)** | `Stack.push`, `pop(Stack)`, `Stack.reserve`, `Stack.release` |
 | **Hardware (*bare metal*)** | `Cpu.noOperation`, `Cpu.pause`, `Cpu.halt`, `Port[...]` |
 
-> `multiply` y `divide` son verbos comunes con receptor de **par de registros** en la forma canónica `(gpr2;gpr0)` (alto;bajo) y un único argumento fuente; en x64 emiten `MUL`/`DIV` sin signo. No existen `multiplyWide`, `divideSigned` ni `signExtend`, y no se exponen instrucciones con signo (`IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD`, `SAR`) ni comparaciones con signo (`JL`/`JGE`/`JLE`/`JG`).
+> `multiply` y `divide` son verbos comunes con receptor de **par de registros** en la forma canónica `(gpr2;gpr0)` (alto;bajo) y un único argumento fuente; en x64 emiten `MUL`/`DIV` sin signo. No existen `multiplyWide`, `divideSigned` ni `signExtend`, y no se exponen instrucciones con signo (`IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD`, `SAR`) ni comparaciones con signo (`JL`/`JGE`/`JLE`/`JG`). `copy` es el único verbo de transferencia con cambio de ancho: extiende con ceros cuando la fuente es más angosta que un registro destino y rechaza con `FASM3022` una fuente más ancha que el destino o que la capacidad de memoria; no existe `copyUnsigned`.
 
 ## 8. Gramática Formal Común (EBNF resumida)
 

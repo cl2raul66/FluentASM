@@ -132,7 +132,7 @@ El proyecto sigue convenciones consistentes tanto en el código C# del compilado
 
 | Categoría | Nombres en FluentASM |
 |---|---|
-| Transferencia y memoria | `copy`, `copyUnsigned`, `loadAddress`, `exchange`, `conditionalCopy`, `copyBlock`, `fillBlock` |
+| Transferencia y memoria | `copy`, `loadAddress`, `exchange`, `conditionalCopy`, `copyBlock`, `fillBlock` |
 | Aritmética | `add`, `sub`, `addWithCarry`, `subWithBorrow`, `increment`, `decrement`, `negate`, `multiply`, `divide`, `compare` |
 | Lógica y bits | `and`, `or`, `xor`, `not`, `test`, `shiftLeft`, `shiftRightLogical`, `rotateLeft`, `rotateRight`, `testBit`, `setBit`, `clearBit`, `toggleBit` |
 | Banderas (`Frf`) | `carry`, `direction`, `interrupt`, condiciones (`zero`, `carry`, `overflow`, `parity`, y alias legibles `equal`, `notEqual`, `below`, `belowOrEqual`, `above`, `aboveOrEqual`) |
@@ -140,7 +140,7 @@ El proyecto sigue convenciones consistentes tanto en el código C# del compilado
 | Control de flujo (`Ipr`) | `flowJump`, `flowCall`, `flowStackJump`, `flowLoop` |
 | Hardware (*bare metal*) | `Cpu.noOperation`, `Cpu.pause`, `Cpu.halt`, `Port[...]` |
 
-**Nombres prohibidos (legacy o descartados):** `Gpr0`–`Gpr15` (usar `gpr0`–`gpr15`), `Rax`, `Eax`, `Rcx`–`R15`, `RIP`, `rFlags`/`RFLAGS`, `.low32`/`.low16`/`.low8`/`.high8` (usar `:32`, `:16`, `:8`, `:8..15`), nombres e instrucciones con signo (`IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD`, `SAR`, `JL`/`JGE`/`JLE`/`JG`, `JS`/`JNS`, condiciones `Frf.sign`/`Frf.less`/`Frf.lessOrEqual`/`Frf.greater`/`Frf.greaterOrEqual`) y verbos descartados (`multiplyWide`, `divideSigned`, `signExtend`), `Mov`, `Alu`/`.alu`, `subNoWrite`, `andNoWrite`, `Gpr.mult<2,0>`, `Push`, `Pop`, `stackWrite`, `stackRead`, `Jmp`, `Je`–`Jnp`, `Call`, `Ret`, `Nop`, `Hlt`, `Movzx`, `Movsx`, `Lea`.
+**Nombres prohibidos (legacy o descartados):** `Gpr0`–`Gpr15` (usar `gpr0`–`gpr15`), `Rax`, `Eax`, `Rcx`–`R15`, `RIP`, `rFlags`/`RFLAGS`, `.low32`/`.low16`/`.low8`/`.high8` (usar `:32`, `:16`, `:8`, `:8..15`), nombres e instrucciones con signo (`IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD`, `SAR`, `JL`/`JGE`/`JLE`/`JG`, `JS`/`JNS`, condiciones `Frf.sign`/`Frf.less`/`Frf.lessOrEqual`/`Frf.greater`/`Frf.greaterOrEqual`) y verbos descartados (`copyUnsigned`, `multiplyWide`, `divideSigned`, `signExtend`), `Mov`, `Alu`/`.alu`, `subNoWrite`, `andNoWrite`, `Gpr.mult<2,0>`, `Push`, `Pop`, `stackWrite`, `stackRead`, `Jmp`, `Je`–`Jnp`, `Call`, `Ret`, `Nop`, `Hlt`, `Movzx`, `Movsx`, `Lea`.
 
 ## Estructura del código fuente (`src/`)
 
@@ -673,6 +673,19 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   6. **Validación en `FluentASM.Sample`:** genera proyecto simple y workspace en directorios temporales, los relee, compila o publica en memoria, comprueba determinismo y rechazo de sobrescritura. No se crea proyecto de tests.
   7. **Límite con Fase 4:** no se crean Partes `.bin`, exports/imports ni `fasm_admin`. El generador de texto es la base canónica de la conversión texto ↔ binario de `plan-0006` §4A; el comando de IDE «Nuevo proyecto…» queda para una decisión propia.
 * **Consecuencias:** `fluentasm new` y `fluentasm new workspace` producen proyectos que se leen, compilan y publican sin edición manual. Los diagnósticos de creación no se confunden con errores de archivo. El detalle ejecutable vive en `plan-0010-creacion-de-proyectos.md`.
+
+### Decisión 0036 — `copy` unificado con extensión a ceros y retirada de `copyUnsigned` (2026-12-21)
+
+* **Contexto:** `copy` exigía anchos iguales (`FASM3022`) y la carga de una fuente más angosta en un registro más ancho quedaba exclusivamente en `copyUnsigned` (`MOVZX`). Ese verbo venía de la pareja `copyUnsigned`/`copySigned`; al retirarse las operaciones con signo, el adjetivo «unsigned» dejó de contrastar con nada y sugería una operación con signo inexistente. Además, x86-64 ya pone a cero los 32 bits altos al escribir un registro de 32 bits: tratar 32→64 distinto de 8/16→64 era una excepción innecesaria a la regla arquitectónica. En `src/fSample` la impresión de `hola` dependía de cargar bytes sueltos en un registro de 64 bits y el análisis mostró que `copy` con igual anchura no podía expresarlo sin `copyUnsigned`.
+* **Decisión:**
+  1. **Un solo verbo de transferencia:** `copy` sustituye funcionalmente a `copyUnsigned`. `copyUnsigned` se retira de `VerbCatalog`, `FlowValidator`, del codificador y de la metadata del catálogo; `Movzx` legacy y `copyUnsigned` se diagnostican como nombres legacy/descartados (`FASM3012`) sugiriendo `copy`.
+  2. **Cargas a registro:** si la fuente es más angosta que el destino, `copy` rellena con ceros la parte alta. 8→16/32/64 y 16→32/64 emiten `MOVZX` (`0F B6`/`0F B7`, con `REX.W` cuando el destino es de 64 bits); 32→64 emite `MOV r32, r/m32` porque la arquitectura ya pone a cero los 32 bits superiores; igual anchura emite `MOV` normal.
+  3. **Sin truncamiento silencioso:** si la fuente es más ancha que el destino registral, `copy` emite `FASM3022` y no genera imagen. El validador de tipos decide el ancho y el codificador vuelve a comprobar que la fuente quepa antes de emitir bytes.
+  4. **Almacenes (registro → memoria):** la capacidad del destino manda y la fuente debe caber en ella (`FASM3022` si no cabe). Si la fuente es más angosta, se escriben solo sus bytes en memoria; no se rellena el resto con ceros (para eso existe `fillBlock`). El codificador usa el ancho de la fuente, no el de la capacidad, para no escribir bytes de más.
+  5. **Regla x86-64 generalizada:** la extensión con ceros forma parte de `copy` como una sola regla y no como una excepción por ancho; no se reintroducen `copySigned` ni operaciones con signo.
+  6. **Validación y documentación:** `FLUENT_SYNTAX_X64.md` y `FLUENT_SYNTAX.md` describen `copy` como único verbo de transferencia; `FluentASM.Sample` cubre la extensión 8/16→64 y 32→64 (bytes esperados y ejecución en CPU real), el almacén parcial, `FASM3022` por fuente más ancha o que no cabe y el rechazo de `copyUnsigned`.
+  7. **Alcance:** el cambio se limita a `FluentASM.Core`, `FluentASM.Build`, `FluentASM.Compiler`, `FluentASM.Projects`, `FluentASM.Sample` y documentación; no modifica `FluentASM_IDE*` ni `FluentASM.Lsp`.
+* **Consecuencias:** desaparece un verbo redundante y su nombre engañoso; `copy` aplica la misma regla de extensión que la CPU usa entre 32 y 64 bits y rechaza explícitamente cualquier truncamiento. El detalle ejecutable vive en `FLUENT_SYNTAX_X64.md` §5 y en los samples `copy*.fasm`.
 
 ## CI-CD (Integración y Despliegue Continuos)
 

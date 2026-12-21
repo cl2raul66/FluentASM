@@ -1,0 +1,27 @@
+copyExtiendeParametro
+    .data(dt -> {
+        dt.define<Byte:1>(d -> d.id(x).value(0xCD))
+    })
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.returns(gpr0)
+                d.run(() -> {
+                    gpr1.copy([x])
+                    Ipr.flowCall(c -> c.target(extender).inputs(gpr1:8).output(gpr0))
+                    Ipr.flowStackJump()
+                })
+            })
+
+            rt.define(d -> {
+                d.id(extender)
+                d.returns(gpr0)
+                d.run((arg1<Byte:1>) -> {
+                    gpr0.copy(arg1)
+                    Ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

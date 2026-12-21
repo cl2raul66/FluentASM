@@ -34,8 +34,7 @@ public static class X64LanguageCatalogProvider
 
     private static readonly ImmutableDictionary<string, VerbMeta> VerbMetadata = new Dictionary<string, VerbMeta>
     {
-        { "copy", new VerbMeta { Description = "Transferencia de datos / carga de valor (MOV)", Syntax = "target.copy(source)", UsageContext = "Registro, memoria o puerto" } },
-        { "copyUnsigned", new VerbMeta { Description = "Extension con ceros (MOVZX)", Syntax = "target.copyUnsigned(source)", UsageContext = "Registro" } },
+        { "copy", new VerbMeta { Description = "Transferencia de datos / carga con extension a ceros (MOV/MOVZX)", Syntax = "target.copy(source)", UsageContext = "Registro, memoria o puerto" } },
         { "loadAddress", new VerbMeta { Description = "Calculo de direccion efectiva (LEA)", Syntax = "target.loadAddress(label)", UsageContext = "Registro" } },
         { "exchange", new VerbMeta { Description = "Intercambio de valores (XCHG)", Syntax = "target.exchange(source)", UsageContext = "Registro o memoria" } },
         { "conditionalCopy", new VerbMeta { Description = "Copia condicional (CMOVcc)", Syntax = "target.conditionalCopy(source if Frf.cond)", UsageContext = "Registro" } },

@@ -62,6 +62,10 @@ internal static class Program
         ("ejecución 7.1", "miCalculadoraCli.fasm", 30),
         ("ejecución 7.2", "bucleDemo.fasm", 10),
         ("ejecución con entrada reordenada", "entradaTardia.fasm", 0),
+        ("ejecución copy 8→64 desde memoria", "copyExtiendeByte.fasm", 0xAB),
+        ("ejecución copy 16→64 desde memoria", "copyExtiendeWord.fasm", 0xBEEF),
+        ("ejecución copy 32→64 desde registro", "copyExtiende32.fasm", 0xFFFF_FFFF),
+        ("ejecución copy 8→64 desde parámetro", "copyExtiendeParametro.fasm", 0xCD),
     ];
 
     /// <summary>
@@ -94,6 +98,13 @@ internal static class Program
             "entradaTardia.fasm",
             0x00,
             "31 C0 C3 31 C0 C3"),
+        (
+            "imagen copy con extensión a ceros",
+            "copyExtiende.fasm",
+            0x00,
+            "48 0F B6 C1 66 0F B6 CA 48 0F B7 C2 8B C1 "
+            + "48 0F B6 05 0E 00 00 00 8B 05 09 00 00 00 89 03 8A C1 48 8B CA C3 "
+            + "AB 05 00 00 00"),
     ];
 
     /// <summary>Caso negativo de layout: <c>LOOP</c> no admite forma cercana.</summary>
@@ -105,6 +116,9 @@ internal static class Program
         ("negativo 2: nombre legacy", "nombreLegacy.fasm", "FASM3012", 7, 21),
         ("negativo 3: capacidad ausente", "memoriaSinCapacidad.fasm", "FASM3023", 7, 22),
         ("negativo 4: entrada invalidada", "entradaInvalidada.fasm", "FASM5003", 9, 21),
+        ("negativo 5: copy a registro más angosto", "copyDestinoAngosto.fasm", "FASM3022", 7, 33),
+        ("negativo 6: copy que no cabe en memoria", "copyCapacidadInsuficiente.fasm", "FASM3022", 7, 40),
+        ("negativo 7: copyUnsigned retirado", "copyUnsignedRetirado.fasm", "FASM3012", 7, 26),
     ];
 
     private static int Main(string[] args)

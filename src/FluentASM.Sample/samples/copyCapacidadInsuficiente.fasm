@@ -1,0 +1,13 @@
+copyCapacidadInsuficiente
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    Byte:1 [gpr3].copy(gpr0)
+                    Ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

@@ -1,0 +1,13 @@
+copyUnsignedRetirado
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    gpr0.copyUnsigned(gpr1)
+                    Ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()
