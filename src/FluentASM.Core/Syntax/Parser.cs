@@ -799,7 +799,15 @@ public sealed class Parser
     private IReadOnlyList<ExpressionSyntax> ParseArgumentList()
     {
         var arguments = new List<ExpressionSyntax>();
-        Expect(TokenKind.OpenParen, "'('");
+        if (!Match(TokenKind.OpenParen))
+        {
+            Error(
+                DiagnosticIds.SyntaxUnexpectedToken,
+                $"Se esperaba '(' y se encontró {Describe(Current)}.",
+                Current);
+            return arguments;
+        }
+
         if (Match(TokenKind.CloseParen))
         {
             return arguments;
@@ -811,6 +819,11 @@ public sealed class Parser
             arguments.Add(ParseArgument());
             if (index == before)
             {
+                if (IsClosingToken(Current))
+                {
+                    break;
+                }
+
                 Advance();
             }
 
@@ -1059,11 +1072,6 @@ public sealed class Parser
                 $"Se esperaba una magnitud (Bit, Byte, KiloByte...) y se encontró {Describe(Current)}.",
                 Current);
             var anchor = Current;
-            if (!IsAtEnd)
-            {
-                Advance();
-            }
-
             return new MagnitudeSyntax(
                 Missing(TokenKind.Magnitude, anchor),
                 Missing(TokenKind.Integer, anchor),

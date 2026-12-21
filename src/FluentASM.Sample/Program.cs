@@ -19,13 +19,21 @@ namespace FluentASM.Sample;
 /// offset 0, secciones contiguas y mapa exacto), la ejecución de M4 (en memoria
 /// y arranque real en QEMU) y la publicación de workspace de F2D sobre los tres
 /// ejemplos completos de <c>FLUENT_SYNTAX_X64.md</c> §7,
-/// sobre un ejemplo con error sintáctico intencional, sobre cuatro casos
+/// sobre dos ejemplos con error sintáctico intencional, sobre cuatro casos
 /// negativos de M2, sobre dos casos de layout de M3 y, opcionalmente, sobre un
 /// archivo indicado por ruta.
 /// </summary>
 internal static class Program
 {
-    private const string ErrorSample = "errorSintactico.fasm";
+    /// <summary>
+    /// Ejemplos con error sintáctico intencional: el original y la regresión
+    /// del issue #73 (<c>dt.define&lt;&gt;</c> dentro de <c>.data</c>).
+    /// </summary>
+    private static readonly (string Title, string File)[] ErrorSamples =
+    [
+        ("error sintáctico", "errorSintactico.fasm"),
+        ("regresión #73: dt.define<>", "dataRoto.fasm"),
+    ];
 
     private const string BareMetalSample = "serialBareMetal.fasm";
 
@@ -136,8 +144,15 @@ internal static class Program
             }
         }
 
-        WriteSeparator("error esperado", ErrorSample);
-        var errorFailures = CheckIntentionalError(Path.Combine(directory, ErrorSample));
+        var errorFailures = 0;
+        foreach (var (title, file) in ErrorSamples)
+        {
+            WriteSeparator(title, file);
+            if (CheckIntentionalError(Path.Combine(directory, file)) != 0)
+            {
+                errorFailures++;
+            }
+        }
 
         var negativeFailures = 0;
         foreach (var (title, file, id, line, column) in NegativeSamples)
@@ -176,7 +191,7 @@ internal static class Program
 
             Console.WriteLine(
                 $"RESUMEN: {ValidSamples.Length}/{ValidSamples.Length} ejemplos válidos con 0 diagnósticos; "
-                + "1/1 error sintáctico con posición exacta; "
+                + $"{ErrorSamples.Length}/{ErrorSamples.Length} errores sintácticos con posición exacta y AST parcial; "
                 + $"{NegativeSamples.Length}/{NegativeSamples.Length} casos negativos M2 con diagnóstico y posición exactos; "
                 + $"{ImageSamples.Length}/{ImageSamples.Length} imágenes byte a byte deterministas "
                 + "(entrada en 0 y sin relleno) y 1/1 desbordamiento de LOOP detectado; "
@@ -303,6 +318,18 @@ internal static class Program
             return 1;
         }
 
+        var wholeFile = errors.FirstOrDefault(
+            diagnostic => diagnostic.Span is { } candidate
+                && candidate.Start == 0
+                && candidate.End == text.Length);
+        if (wholeFile is not null)
+        {
+            Console.WriteLine(
+                $"RESULTADO: FALLO — {wholeFile.Id} abarca el archivo completo "
+                + $"(span 0..{text.Length}) en lugar de la línea editada.");
+            return 1;
+        }
+
         var expected = ComputePosition(text, span.Start);
         Console.WriteLine();
         WriteCaret(text, location, span);
@@ -322,6 +349,12 @@ internal static class Program
             || parseResult.Root.Initialize is null)
         {
             Console.WriteLine("RESULTADO: FALLO — el AST parcial perdió el nombre, .execute(...) o .initialize().");
+            return 1;
+        }
+
+        if (parseResult.Root.Execute.Routines.Count == 0)
+        {
+            Console.WriteLine("RESULTADO: FALLO — el AST parcial perdió las rutinas de .execute(...).");
             return 1;
         }
 
