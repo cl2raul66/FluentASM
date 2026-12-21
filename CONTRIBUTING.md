@@ -661,6 +661,19 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   6. **Reversible:** reactivar la tarjeta es cambiar `FlyoutEnabled` a `true`.
 * **Consecuencias:** se pierde la consulta de detalle al pasar el puntero o mover el caret; la información sigue disponible en la paleta y el resumen en el dock. La escritura y el IntelliSense dejan de competir con la tarjeta. La reactivación exige una superficie que no robe el foco, que no reaparezca tras `Esc` y que no se abra en cada cambio de selección. El detalle ejecutable vive en `plan-0014-deshabilitar-tarjeta-diagnostico.md` y en el issue #70, sub-issue de #69.
 
+### Decisión 0035 — Creación de proyectos y workspaces desde el CLI (2026-12-20)
+
+* **Contexto:** `FluentASM.Build` compila `.fproj`/`.fworkspace` y `FluentASM.Projects` lee el texto simple, pero no existía ninguna forma soportada de producirlo: los ejemplos del repositorio están escritos a mano. Un `.fproj` válido exige `name` igual al nombre del archivo en camelCase, una única `kind = application` con `entryPoint`/`output` y partes sin ellos; un `.fworkspace` exige rutas `src/<proyecto>/<proyecto>.fproj`, al menos una parte y arquitectura compartida. `plan-0006` §4A necesita además un serializador de texto canónico del que partir para convertir los formatos a binario.
+* **Decisión:**
+  1. **Generadores en `FluentASM.Projects`:** `ProjectScaffold` y `WorkspaceScaffold` escriben el texto simple y el CLI solo traduce argumentos y presenta el resultado. La creación queda en una única superficie reutilizable por el futuro comando del IDE.
+  2. **Sin sobrescritura:** si el destino existe, se emite `FASM2202` y no se escribe nada. Nombres, entrada, salida y lista de partes se validan antes de crear el primer archivo.
+  3. **Plantilla mínima que compila:** proyecto simple y parte usan solo `.execute(...)` y `.initialize()`, las secciones obligatorias; `.data` es opcional y no se incluye. La aplicación define `main` y cada parte `<nombre>Run`, de modo que la composición no choca símbolos.
+  4. **CLI:** `fluentasm new <nombre> [--arch x64] [--entry <rutina>] [--output <archivo.x64>] [--dir <carpeta>]` y `fluentasm new workspace <nombre> --app <nombre> --part <nombre>...`. La salida es determinista: orden fijo, LF, UTF-8 sin BOM y sin marcas de tiempo.
+  5. **Diagnósticos `FASM2201`–`FASM2206`:** rango propio de la creación, separado de `FASM20xx` (`.fproj`) y `FASM21xx` (`.fworkspace`): nombre inválido, destino existente, nombre duplicado, falta de parte, arquitectura no soportada y fallo de escritura.
+  6. **Validación en `FluentASM.Sample`:** genera proyecto simple y workspace en directorios temporales, los relee, compila o publica en memoria, comprueba determinismo y rechazo de sobrescritura. No se crea proyecto de tests.
+  7. **Límite con Fase 4:** no se crean Partes `.bin`, exports/imports ni `fasm_admin`. El generador de texto es la base canónica de la conversión texto ↔ binario de `plan-0006` §4A; el comando de IDE «Nuevo proyecto…» queda para una decisión propia.
+* **Consecuencias:** `fluentasm new` y `fluentasm new workspace` producen proyectos que se leen, compilan y publican sin edición manual. Los diagnósticos de creación no se confunden con errores de archivo. El detalle ejecutable vive en `plan-0010-creacion-de-proyectos.md`.
+
 ## CI-CD (Integración y Despliegue Continuos)
 
 GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minutos de ejecución por cambios que aún están en revisión. La validación es local y obligatoria antes de abrir el PR:

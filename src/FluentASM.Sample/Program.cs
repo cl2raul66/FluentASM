@@ -164,6 +164,7 @@ internal static class Program
             }
         }
 
+        var scaffoldFailures = CheckScaffolding();
         var imageFailures = CheckImages(directory);
 
         var workspaceFailures = CheckWorkspacePublication();
@@ -177,6 +178,7 @@ internal static class Program
         if (validFailures == 0
             && errorFailures == 0
             && negativeFailures == 0
+            && scaffoldFailures == 0
             && imageFailures == 0
             && workspaceFailures == 0
             && executionFailures == 0
@@ -193,6 +195,7 @@ internal static class Program
                 $"RESUMEN: {ValidSamples.Length}/{ValidSamples.Length} ejemplos válidos con 0 diagnósticos; "
                 + $"{ErrorSamples.Length}/{ErrorSamples.Length} errores sintácticos con posición exacta y AST parcial; "
                 + $"{NegativeSamples.Length}/{NegativeSamples.Length} casos negativos M2 con diagnóstico y posición exactos; "
+                + "1/1 creación de proyecto simple y workspace con plantillas deterministas y sin sobrescritura; "
                 + $"{ImageSamples.Length}/{ImageSamples.Length} imágenes byte a byte deterministas "
                 + "(entrada en 0 y sin relleno) y 1/1 desbordamiento de LOOP detectado; "
                 + "1/1 workspace publicado con mapa coherente y sin artefactos en las partes; "
@@ -206,6 +209,7 @@ internal static class Program
             $"RESUMEN: {validFailures} ejemplo(s) válido(s) con diagnósticos inesperados, "
             + $"{errorFailures} fallo(s) en el error sintáctico, "
             + $"{negativeFailures} fallo(s) en los casos negativos M2, "
+            + $"{scaffoldFailures} fallo(s) en la creación de proyectos, "
             + $"{imageFailures} fallo(s) en la emisión de la imagen .x64, "
             + $"{workspaceFailures} fallo(s) en la publicación del workspace, "
             + $"{executionFailures} fallo(s) en la ejecución en memoria y "
@@ -574,6 +578,198 @@ internal static class Program
     /// que la imagen y su mapa son coherentes y que las partes no generan
     /// artefactos (F2D, issue #54).
     /// </summary>
+    private static int CheckScaffolding()
+    {
+        WriteBanner("Creación de proyectos (fluentasm new)");
+
+        var first = CreateScaffoldTempDirectory();
+        var second = CreateScaffoldTempDirectory();
+        try
+        {
+            var failures = 0;
+            if (!CheckSimpleScaffold(first, second))
+            {
+                failures++;
+            }
+
+            if (!CheckWorkspaceScaffold(first))
+            {
+                failures++;
+            }
+
+            if (!CheckScaffoldRefusal(first))
+            {
+                failures++;
+            }
+
+            return failures;
+        }
+        finally
+        {
+            TryDeleteScaffoldDirectory(first);
+            TryDeleteScaffoldDirectory(second);
+        }
+    }
+
+    private static bool CheckSimpleScaffold(string first, string second)
+    {
+        WriteSeparator("proyecto simple", "fluentasm new demoScaffold");
+        var options = new ScaffoldOptions { Name = "demoScaffold" };
+        var result = ProjectScaffold.Create(first, options);
+        if (!result.Success)
+        {
+            WriteDiagnostics(result.Diagnostics);
+            Console.WriteLine("RESULTADO: FALLO — no se creó el proyecto simple.");
+            return false;
+        }
+
+        var read = FprojReader.Read(
+            Path.Combine(first, "demoScaffold", "demoScaffold.fproj"));
+        var compilation = read.Project is { } project
+            ? ProjectCompiler.Compile(project)
+            : null;
+        var compiles = compilation is { Success: true, Image: not null };
+
+        var repeated = ProjectScaffold.Create(second, options);
+        var deterministic = repeated.Success
+            && SameContent(
+                Path.Combine(first, "demoScaffold", "demoScaffold.fproj"),
+                Path.Combine(second, "demoScaffold", "demoScaffold.fproj"))
+            && SameContent(
+                Path.Combine(first, "demoScaffold", ProjectScaffold.SourceFileName),
+                Path.Combine(second, "demoScaffold", ProjectScaffold.SourceFileName));
+
+        Console.WriteLine(
+            $"  Archivos: {string.Join(", ", result.CreatedFiles)}; lectura: {read.Success}; "
+            + $"compilación: {compiles}; determinismo: {deterministic}.");
+
+        if (!read.Success || !compiles || !deterministic)
+        {
+            WriteDiagnostics(read.Diagnostics);
+            if (compilation is not null)
+            {
+                WriteDiagnostics(compilation.Diagnostics);
+            }
+
+            Console.WriteLine(
+                "RESULTADO: FALLO — el proyecto simple no se lee, no compila o no es determinista.");
+            return false;
+        }
+
+        Console.WriteLine(
+            "RESULTADO: OK — el proyecto simple se lee, compila y se genera de forma determinista.");
+        return true;
+    }
+
+    private static bool CheckWorkspaceScaffold(string root)
+    {
+        WriteSeparator(
+            "workspace multi-proyecto",
+            "fluentasm new workspace multiScaffold --app coreScaffold "
+            + "--part sumaScaffold --part restaScaffold");
+        var result = WorkspaceScaffold.Create(
+            root,
+            "multiScaffold",
+            "coreScaffold",
+            ["sumaScaffold", "restaScaffold"]);
+        if (!result.Success)
+        {
+            WriteDiagnostics(result.Diagnostics);
+            Console.WriteLine("RESULTADO: FALLO — no se creó el workspace.");
+            return false;
+        }
+
+        var read = WorkspaceReader.Read(
+            Path.Combine(root, "multiScaffold", "multiScaffold.fworkspace"));
+        if (!read.Success || read.Workspace is not { } workspace)
+        {
+            WriteDiagnostics(read.Diagnostics);
+            Console.WriteLine("RESULTADO: FALLO — el workspace generado no se pudo leer.");
+            return false;
+        }
+
+        var publication = WorkspacePublisher.Publish(workspace, sourceTexts: null);
+        var image = publication.Image;
+        var publishes = publication.Success && image is not null;
+        var outputAtRoot = string.Equals(
+            Path.GetDirectoryName(workspace.OutputPath),
+            workspace.WorkspaceDirectory,
+            StringComparison.OrdinalIgnoreCase);
+        var partsUntouched = EnumerateArtifacts(workspace.Parts).Count == 0;
+
+        Console.WriteLine($"  Archivos: {string.Join(", ", result.CreatedFiles)}.");
+        Console.WriteLine(
+            $"  Lectura: {read.Success}; publicación: {publishes}"
+            + (image is null ? string.Empty : $" ({image.Image.Length} byte(s))")
+            + $"; salida en la raíz: {outputAtRoot}; partes sin artefactos: {partsUntouched}.");
+
+        if (!publishes || !outputAtRoot || !partsUntouched)
+        {
+            WriteDiagnostics(publication.Diagnostics);
+            Console.WriteLine("RESULTADO: FALLO — el workspace generado no publica correctamente.");
+            return false;
+        }
+
+        Console.WriteLine(
+            "RESULTADO: OK — el workspace se lee, publica en la raíz y no deja artefactos en las partes.");
+        return true;
+    }
+
+    private static bool CheckScaffoldRefusal(string root)
+    {
+        WriteSeparator("destino existente", "fluentasm new demoScaffold");
+        var projectDirectory = Path.Combine(root, "demoScaffold");
+        var before = Directory.GetFiles(projectDirectory, "*", SearchOption.AllDirectories).Length;
+        var result = ProjectScaffold.Create(root, new ScaffoldOptions { Name = "demoScaffold" });
+        var after = Directory.GetFiles(projectDirectory, "*", SearchOption.AllDirectories).Length;
+        var rejects = !result.Success
+            && result.Diagnostics.Any(
+                diagnostic => diagnostic.Id == ScaffoldDiagnosticIds.TargetExists);
+        var untouched = before == after && result.CreatedFiles.Count == 0;
+
+        Console.WriteLine(
+            $"  Rechazo con {ScaffoldDiagnosticIds.TargetExists}: {rejects}; "
+            + $"archivos antes/después: {before}/{after}.");
+
+        if (!rejects || !untouched)
+        {
+            WriteDiagnostics(result.Diagnostics);
+            Console.WriteLine(
+                "RESULTADO: FALLO — un destino existente no se rechazó sin escribir.");
+            return false;
+        }
+
+        Console.WriteLine(
+            $"RESULTADO: OK — el destino existente se rechaza con {ScaffoldDiagnosticIds.TargetExists} "
+            + "y no se escribe nada.");
+        return true;
+    }
+
+    private static string CreateScaffoldTempDirectory() =>
+        Directory.CreateTempSubdirectory("fluentasm-scaffold-").FullName;
+
+    private static void TryDeleteScaffoldDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static bool SameContent(string left, string right) =>
+        File.Exists(left)
+        && File.Exists(right)
+        && File.ReadAllBytes(left).SequenceEqual(File.ReadAllBytes(right));
+
     private static int CheckWorkspacePublication()
     {
         WriteBanner("F2D (publicación de workspace y mapa de imagen)");
