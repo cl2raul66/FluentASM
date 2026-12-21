@@ -28,7 +28,7 @@ public static class FprojReader
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectFilePath);
 
-        var bag = diagnostics ?? new DiagnosticBag();
+        var bag = diagnostics ?? [];
         var fullPath = Path.GetFullPath(projectFilePath);
 
         if (!File.Exists(fullPath))
@@ -95,7 +95,7 @@ public static class FprojReader
         ArgumentNullException.ThrowIfNull(text);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectFilePath);
 
-        var bag = diagnostics ?? new DiagnosticBag();
+        var bag = diagnostics ?? [];
         var fullPath = Path.GetFullPath(projectFilePath);
         var projectDirectory = Path.GetDirectoryName(fullPath);
         if (string.IsNullOrEmpty(projectDirectory))
@@ -370,5 +370,3 @@ public static class FprojReader
 
     private readonly record struct FieldValue(string Value, SourceLocation Location);
 }
-
-
