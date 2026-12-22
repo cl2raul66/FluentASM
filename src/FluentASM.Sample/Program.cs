@@ -119,6 +119,8 @@ internal static class Program
         ("negativo 5: copy a registro más angosto", "copyDestinoAngosto.fasm", "FASM3022", 7, 33),
         ("negativo 6: copy que no cabe en memoria", "copyCapacidadInsuficiente.fasm", "FASM3022", 7, 40),
         ("negativo 7: copyUnsigned retirado", "copyUnsignedRetirado.fasm", "FASM3012", 7, 26),
+        ("negativo 8: OUT exige AL", "portOutRegistroNoAcumulador.fasm", "FASM4001", 7, 40),
+        ("negativo 9: IN exige acumulador", "portInRegistroNoAcumulador.fasm", "FASM4001", 7, 21),
     ];
 
     private static int Main(string[] args)

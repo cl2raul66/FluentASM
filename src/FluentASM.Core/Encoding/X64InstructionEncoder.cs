@@ -1263,35 +1263,38 @@ internal sealed class X64InstructionEncoder
 
         private void EncodePortOut(PortOperandSyntax port, ExpressionSyntax value)
         {
-            if (!TryResolveRegister(value, out _, out var register))
+            if (!TryGetPortAccumulator(value, allowWordAndDword: false, out _))
             {
-                Report(DiagnosticIds.InvalidVerb, "'Port[...].copy' requiere un registro de 8 bits como valor.");
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    "OUT solo admite el acumulador gpr0:8 (AL) como fuente.");
                 return;
             }
 
-            var valueText = register.Size == 1 ? "al" : Describe(value);
             if (port.Address is IntegerLiteralSyntax integer && integer.Value <= byte.MaxValue)
             {
                 var builder = new InstructionBuilder();
                 builder.Add(0xE6);
                 builder.Add((byte)integer.Value);
-                output.Add(builder.Build($"out 0x{integer.Value:X2}, {valueText}"));
+                output.Add(builder.Build($"out 0x{integer.Value:X2}, al"));
                 return;
             }
 
             output.AddRange(EmitPortAddress(port.Address));
-            AddSimple([0xEE], $"out dx, {valueText}");
+            AddSimple([0xEE], "out dx, al");
         }
 
         private void EncodePortIn(PortOperandSyntax port)
         {
-            if (!TryResolveRegister(action.Receiver, out _, out var destination))
+            if (!TryGetPortAccumulator(action.Receiver, allowWordAndDword: true, out var destination))
             {
-                Report(DiagnosticIds.InvalidVerb, "'copy(Port[...])' requiere un registro destino.");
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    "IN solo admite gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX) como destino.");
                 return;
             }
 
-            var size = destination.Size == 8 ? 4 : destination.Size;
+            var size = destination.Size;
             var destinationText = size switch
             {
                 1 => "al",
@@ -1314,6 +1317,25 @@ internal sealed class X64InstructionEncoder
             WriteOperandSize(reader, size);
             reader.Add(size == 1 ? (byte)0xEC : (byte)0xED);
             output.Add(reader.Build($"in {destinationText}, dx"));
+        }
+
+        private bool TryGetPortAccumulator(
+            ExpressionSyntax expression,
+            bool allowWordAndDword,
+            out X64Register register)
+        {
+            if (TryResolveRegister(expression, out var reference, out register)
+                && reference.Unit == RegisterUnit.Gpr
+                && reference.Index == 0
+                && (reference.View == RegisterView.Low8
+                    || (allowWordAndDword
+                        && reference.View is RegisterView.Low16 or RegisterView.Low32)))
+            {
+                return true;
+            }
+
+            register = default;
+            return false;
         }
 
         private IReadOnlyList<EncodedInstruction> EmitPortAddress(ExpressionSyntax address)

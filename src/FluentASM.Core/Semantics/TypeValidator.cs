@@ -65,6 +65,7 @@ internal sealed class TypeValidator
         ValidateIprCopy(action);
         ValidateSameWidthOperands(action);
         ValidateCopyOperands(action);
+        ValidatePortCopy(action);
     }
 
     /// <summary>Comprueba que un identificador no use un nombre legacy prohibido.</summary>
@@ -442,6 +443,52 @@ internal sealed class TypeValidator
 
     private bool IsRegisterBase(ExpressionSyntax expression) =>
         RegisterModel.TryResolve(expression, out var reference) && reference.IsValid;
+
+    private void ValidatePortCopy(ActionStatementSyntax action)
+    {
+        if (action.Verb.Text != "copy")
+        {
+            return;
+        }
+
+        if (action.Receiver is PortOperandSyntax && action.Arguments.Count == 1)
+        {
+            ValidatePortAccumulator(
+                action.Arguments[0],
+                allowedViews: [RegisterView.Low8],
+                message: "OUT solo admite el acumulador gpr0:8 (AL) como fuente.");
+            return;
+        }
+
+        if (action.Arguments.Count == 1 && action.Arguments[0] is PortOperandSyntax)
+        {
+            ValidatePortAccumulator(
+                action.Receiver,
+                allowedViews: [RegisterView.Low8, RegisterView.Low16, RegisterView.Low32],
+                message: "IN solo admite gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX) como destino.");
+        }
+    }
+
+    private void ValidatePortAccumulator(
+        ExpressionSyntax expression,
+        RegisterView[] allowedViews,
+        string message)
+    {
+        if (RegisterModel.TryResolve(expression, out var reference)
+            && reference.Unit == RegisterUnit.Gpr
+            && reference.Index == 0
+            && allowedViews.Contains(reference.View))
+        {
+            return;
+        }
+
+        var anchor = SyntaxTraversal.FirstToken(expression);
+        diagnostics.Error(
+            DiagnosticIds.InvalidVerb,
+            message,
+            anchor?.Location,
+            expression.Span);
+    }
 
     private void ValidatePortOperand(PortOperandSyntax port)
     {

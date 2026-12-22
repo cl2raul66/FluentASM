@@ -251,8 +251,8 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 | `Cpu.noOperation()` | `Cpu.noOperation()` | `NOP` (`90`) | No altera estado |
 | `Cpu.pause()` | `Cpu.pause()` | `PAUSE` (`F3 90`) | Espera eficiente en bucles |
 | `Cpu.halt()` | `Cpu.halt()` | `HLT` (`F4`) | Detiene la CPU hasta interrupción |
-| `Port[...].copy` | `Port[0x03F8].copy(gpr0:8)` | `OUT imm8, AL` / `OUT DX, AL` (`E6`/`EE`) | Puertos `> 0xFF` usan `gpr2:16` (`DX`) |
-| `copy(Port[...])` | `gpr0:8.copy(Port[gpr2:16])` | `IN AL, imm8` / `IN AL, DX` (`E4`/`EC`) | Lee 1, 2 o 4 bytes según la porción (`gpr0:8`, `gpr0:16`, `gpr0:32`) |
+| `Port[...].copy` | `Port[0x03F8].copy(gpr0:8)` | `OUT imm8, AL` / `OUT DX, AL` (`E6`/`EE`) | Solo acepta `gpr0:8` (`AL`); x86 fija el acumulador como operando de salida. Puertos `> 0xFF` usan `gpr2:16` (`DX`). Otros registros se rechazan con `FASM4001`, no se ignoran silenciosamente |
+| `copy(Port[...])` | `gpr0:8.copy(Port[gpr2:16])` | `IN AL, imm8` / `IN AL, DX` (`E4`/`EC`) | Solo acepta `gpr0:8` (`AL`), `gpr0:16` (`AX`) o `gpr0:32` (`EAX`); x86 fija el acumulador como destino. Otros registros y `gpr0` de 64 bits se rechazan con `FASM4001` |
 
 
 ## 6. Reglas de Codificación y Salida `.x64` (Fase 1)

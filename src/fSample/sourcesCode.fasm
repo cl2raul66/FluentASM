@@ -1,96 +1,27 @@
-// FluentASM — ejemplo integral para ejecutar en QEMU (F5 / /run).
-//
-// Muestra lo que hoy permite la Fase 1 + Fase 2B:
-//   - Datos iniciales en .data, incluida una cadena ASCII terminada en NUL.
-//   - Llamada a rutina con contrato visible (Ipr.flowCall).
-//   - Bucle con puntero, direccionamiento indirecto y salto condicional.
-//   - Aritmética, división y conservación del resto con Stack.push/pop.
-//   - Salida de caracteres por COM1 (puerto 0x03F8).
-//   - Cierre limpio con Cpu.halt().
-//
-// Resultado esperado en la consola de QEMU:
-//   FluentASM bare metal en QEMU
-//   10 + 20 = 30
-
 fSample
     .data(dt -> {
-        // 39 caracteres visibles + NUL final = 40 bytes.
-        dt.define<Byte:40>(d -> d.id(anuncio).value("FluentASM bare metal en QEMU\n10 + 20 = \0"))
-        dt.define<Byte:8>(d -> d.id(numA).value(10))
-        dt.define<Byte:8>(d -> d.id(numB).value(10))
-        dt.define<Byte:8>(d -> d.id(diez).value(10))
-        dt.define<Byte:8>(d -> d.id(asciiCero).value(48)) // '0' en ASCII
-        dt.define<Byte:1>(d -> d.id(saltoLinea).value(10))
+        dt.define<Byte:2>(d -> d.id(puertoCom1).value(0xF8, 0x03))
+        dt.define<Byte:8>(d -> d.id(letras).value("hola"))
     })
     .execute(ex -> {
         ex.routines(rt -> {
-
-            // Imprime una cadena ASCII terminada en NUL.
-            // Recibe la dirección inicial en gpr1 y restaura gpr3, que la
-            // convención x64 marca como registro preservado.
-            rt.define(d -> {
-                d.id(imprimirCadena)
-                d.run((cadena<Byte:8>) -> {
-                    Stack.push(gpr3)
-                    gpr3.copy(cadena)
-                @siguiente:
-                    gpr0.copyUnsigned(Byte:1 [gpr3])
-                    gpr0.test(gpr0)
-                    Ipr.flowJump(@fin if Frf.zero)
-                    Port[0x03F8].copy(gpr0:8)
-                    gpr3.increment()
-                    Ipr.flowJump(@siguiente)
-                @fin:
-                    gpr3.pop(Stack)
-                    Ipr.flowStackJump()
-                })
-            })
-
-            // Suma dos enteros y devuelve el resultado en gpr0.
-            rt.define(d -> {
-                d.id(sumar)
-                d.returns(gpr0)
-                d.run((arg1<Byte:8>, arg2<Byte:8>) -> {
-                    gpr0.copy(arg1)
-                    gpr0.add(arg2)
-                    Ipr.flowStackJump()
-                })
-            })
-
             rt.define(d -> {
                 d.id(main)
                 d.run(() -> {
-                    Frf.interrupt(0)
+                    gpr2:16.copy([puertoCom1])
 
-                    gpr1.loadAddress(anuncio)
-                    Ipr.flowCall(c -> c.target(imprimirCadena).inputs(gpr1))
-
-                    // 10 + 20 = 30 en gpr0.
-                    gpr1.copy([numA])
-                    gpr2.copy([numB])
-                    Ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
-
-                    // Dos dígitos decimales: cociente y resto de dividir por 10.
-                    gpr3.copy([diez])
-                    gpr2.copy(defaultValue)
-                    (gpr2;gpr0).divide(gpr3)
-
-                    Stack.push(gpr2)              // guarda el resto ('0')
-                    gpr0.add([asciiCero])
-                    Port[0x03F8].copy(gpr0:8)  // imprime '3'
-                    gpr2.pop(Stack)
-
-                    gpr0.copy(gpr2)
-                    gpr0.add([asciiCero])
-                    Port[0x03F8].copy(gpr0:8)  // imprime '0'
-
-                    gpr0:8.copy([saltoLinea])
-                    Port[0x03F8].copy(gpr0:8)
+                    gpr0.copy(Byte:1 [letras])
+                    Port[gpr2:16].copy(gpr0:8)
+                    gpr0.copy(Byte:1 [letras + 1])
+                    Port[gpr2:16].copy(gpr0:8)
+                    gpr0.copy(Byte:1 [letras + 2])
+                    Port[gpr2:16].copy(gpr0:8)
+                    gpr0.copy(Byte:1 [letras + 3])
+                    Port[gpr2:16].copy(gpr0:8)
 
                     Cpu.halt()
                 })
             })
-
         })
     })
     .initialize()
