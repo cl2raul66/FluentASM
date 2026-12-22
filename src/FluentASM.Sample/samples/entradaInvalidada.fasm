@@ -5,9 +5,9 @@ entradaInvalidada
                 d.id(main)
                 d.run(() -> {
                     gpr1.copy(defaultValue)
-                    Ipr.flowCall(c -> c.target(eco).inputs(gpr1).output(gpr0))
+                    ipr.flowCall(c -> c.target(eco).inputs(gpr1).output(gpr0))
                     gpr1.increment()
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
 
@@ -16,7 +16,7 @@ entradaInvalidada
                 d.returns(gpr0)
                 d.run((arg1<Byte:8>) -> {
                     gpr0.copy(arg1)
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
         })

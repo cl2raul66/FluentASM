@@ -5,7 +5,7 @@ nombreLegacy
                 d.id(main)
                 d.run(() -> {
                     Rax.copy(gpr0)
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
         })

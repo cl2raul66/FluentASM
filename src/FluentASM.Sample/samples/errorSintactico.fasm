@@ -9,7 +9,7 @@ bucleDemoRoto
                 d.run(() -> {
                     gpr0.copy(defaultValue)
                     gpr1.compare([limite -])
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
         })

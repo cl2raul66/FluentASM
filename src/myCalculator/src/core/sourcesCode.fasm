@@ -15,12 +15,12 @@ core
                 d.id(main)
                 d.returns(gpr0)
                 d.run(() -> {
-                    Frf.interrupt(0)
+                    frf.interrupt(0)
 
                     // 5 + 3 = 8: la parte additionOperation define sumar.
                     gpr1.copy([numA])
                     gpr2.copy([numB])
-                    Ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
+                    ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
                     gpr0:8.add([asciiZero])
                     gpr2:16.copy([puertoCom1])
                     Port[gpr2:16].copy(gpr0:8)    
@@ -28,7 +28,7 @@ core
                     // 5 - 3 = 2: la parte subtractionOperation define restar.
                     gpr1.copy([numA])
                     gpr2.copy([numB])
-                    Ipr.flowCall(c -> c.target(restar).inputs(gpr1, gpr2).output(gpr0))
+                    ipr.flowCall(c -> c.target(restar).inputs(gpr1, gpr2).output(gpr0))
                     gpr0:8.add([asciiZero])
                     gpr2:16.copy([puertoCom1])
                     Port[gpr2:16].copy(gpr0:8)

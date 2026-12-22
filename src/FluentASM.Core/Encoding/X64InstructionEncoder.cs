@@ -375,7 +375,7 @@ internal sealed class X64InstructionEncoder
 
             if (argument is MemberAccessSyntax
                 {
-                    Receiver: IdentifierExpressionSyntax { Identifier.Text: "Ipr" },
+                    Receiver: IdentifierExpressionSyntax { Identifier.Text: "ipr" },
                     Member.Text: "current",
                 })
             {
@@ -653,13 +653,13 @@ internal sealed class X64InstructionEncoder
             {
                 Report(
                     DiagnosticIds.InvalidVerb,
-                    "'conditionalCopy' exige 'gpr0.conditionalCopy(fuente if Frf.condicion)'.");
+                    "'conditionalCopy' exige 'gpr0.conditionalCopy(fuente if frf.condicion)'.");
                 return;
             }
 
             if (!TryGetConditionCode(conditional.Condition, out var code))
             {
-                Report(DiagnosticIds.InvalidVerb, "La condición de 'conditionalCopy' no es una bandera válida de Frf.");
+                Report(DiagnosticIds.InvalidVerb, "La condición de 'conditionalCopy' no es una bandera válida de frf.");
                 return;
             }
 
@@ -938,7 +938,7 @@ internal sealed class X64InstructionEncoder
 
             var argument = action.Arguments[0];
 
-            if (argument is IdentifierExpressionSyntax { Identifier.Text: "Frf" })
+            if (argument is IdentifierExpressionSyntax { Identifier.Text: "frf" })
             {
                 AddSimple([0x9C], "pushfq");
                 return;
@@ -967,7 +967,7 @@ internal sealed class X64InstructionEncoder
                 return;
             }
 
-            Report(DiagnosticIds.InvalidVerb, "'Stack.push' solo admite un registro gpr, memoria o Frf.");
+            Report(DiagnosticIds.InvalidVerb, "'Stack.push' solo admite un registro gpr, memoria o frf.");
         }
 
         private void EncodePop()
@@ -978,7 +978,7 @@ internal sealed class X64InstructionEncoder
                 return;
             }
 
-            if (action.Receiver is IdentifierExpressionSyntax { Identifier.Text: "Frf" })
+            if (action.Receiver is IdentifierExpressionSyntax { Identifier.Text: "frf" })
             {
                 AddSimple([0x9D], "popfq");
                 return;
@@ -986,7 +986,7 @@ internal sealed class X64InstructionEncoder
 
             if (!TryResolveRegister(action.Receiver, out _, out var register))
             {
-                Report(DiagnosticIds.InvalidVerb, "'pop(Stack)' exige un registro gpr o Frf como receptor.");
+                Report(DiagnosticIds.InvalidVerb, "'pop(Stack)' exige un registro gpr o frf como receptor.");
                 return;
             }
 
@@ -1045,7 +1045,7 @@ internal sealed class X64InstructionEncoder
         {
             if (action.Arguments.Count != 1)
             {
-                Report(DiagnosticIds.InvalidArgumentCount, $"'Frf.{action.Verb.Text}' espera exactamente un argumento.");
+                Report(DiagnosticIds.InvalidArgumentCount, $"'frf.{action.Verb.Text}' espera exactamente un argumento.");
                 return;
             }
 
@@ -1066,7 +1066,7 @@ internal sealed class X64InstructionEncoder
                 default:
                     Report(
                         DiagnosticIds.InvalidVerb,
-                        $"'Frf.{action.Verb.Text}' solo admite 1, 0 o not, y solo carry/direction/interrupt tienen instrucción directa en Fase 1.");
+                        $"'frf.{action.Verb.Text}' solo admite 1, 0 o not, y solo carry/direction/interrupt tienen instrucción directa en Fase 1.");
                     break;
             }
         }
@@ -1077,7 +1077,7 @@ internal sealed class X64InstructionEncoder
         {
             if (action.Arguments.Count != 1)
             {
-                Report(DiagnosticIds.InvalidArgumentCount, "'Ipr.flowJump' espera exactamente un argumento.");
+                Report(DiagnosticIds.InvalidArgumentCount, "'ipr.flowJump' espera exactamente un argumento.");
                 return;
             }
 
@@ -1087,7 +1087,7 @@ internal sealed class X64InstructionEncoder
             {
                 if (!TryGetConditionCode(conditional.Condition, out var code))
                 {
-                    Report(DiagnosticIds.InvalidVerb, "La condición de 'flowJump' no es una bandera válida de Frf.");
+                    Report(DiagnosticIds.InvalidVerb, "La condición de 'flowJump' no es una bandera válida de frf.");
                     return;
                 }
 
@@ -1175,7 +1175,7 @@ internal sealed class X64InstructionEncoder
         {
             if (action.Arguments.Count != 1)
             {
-                Report(DiagnosticIds.InvalidArgumentCount, "'Ipr.flowCall' espera exactamente un argumento.");
+                Report(DiagnosticIds.InvalidArgumentCount, "'ipr.flowCall' espera exactamente un argumento.");
                 return;
             }
 
@@ -1250,6 +1250,7 @@ internal sealed class X64InstructionEncoder
             }
 
             var builder = new InstructionBuilder();
+            builder.Add(0x48);
             builder.Add(0xE2);
             builder.AddFixup(
                 1,
@@ -1364,7 +1365,7 @@ internal sealed class X64InstructionEncoder
         {
             if (!TryResolveRegister(action.Receiver, out _, out var destination))
             {
-                Report(DiagnosticIds.InvalidVerb, "'copy(Ipr.current)' exige un registro destino.");
+                Report(DiagnosticIds.InvalidVerb, "'copy(ipr.current)' exige un registro destino.");
                 return;
             }
 
@@ -1719,7 +1720,7 @@ internal sealed class X64InstructionEncoder
         {
             if (expression is not MemberAccessSyntax
                 {
-                    Receiver: IdentifierExpressionSyntax { Identifier.Text: "Frf" },
+                    Receiver: IdentifierExpressionSyntax { Identifier.Text: "frf" },
                 } member)
             {
                 return false;

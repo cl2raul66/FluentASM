@@ -23,7 +23,7 @@ internal sealed class RoutineValidator
     }
 
     /// <summary>Valida todas las rutinas registradas en la tabla de símbolos.</summary>
-    /// <returns>Número de contratos de <c>Ipr.flowCall(...)</c> verificados.</returns>
+    /// <returns>Número de contratos de <c>ipr.flowCall(...)</c> verificados.</returns>
     public int Validate(CompilationUnitSyntax root)
     {
         ArgumentNullException.ThrowIfNull(root);

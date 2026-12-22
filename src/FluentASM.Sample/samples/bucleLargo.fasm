@@ -6,6 +6,7 @@ bucleLargo
                 d.id(main)
                 d.returns(gpr0)
                 d.run(() -> {
+                    gpr1.copy(defaultValue)       // contador = 0 (64 bits)
                 @ciclo:
                     Cpu.noOperation()
                     Cpu.noOperation()
@@ -146,9 +147,8 @@ bucleLargo
                     Cpu.noOperation()
                     Cpu.noOperation()
                     Cpu.noOperation()
-                    Cpu.noOperation()
-                    Ipr.flowLoop(@ciclo)
-                    Ipr.flowStackJump()
+                    (ipr; gpr1.decrement).flowLoop(@ciclo)
+                    ipr.flowStackJump()
                 })
             })
 

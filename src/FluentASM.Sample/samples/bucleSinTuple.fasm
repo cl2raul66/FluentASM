@@ -1,0 +1,14 @@
+bucleSinTuple
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    ipr.flowLoop(@fin)
+                @fin:
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

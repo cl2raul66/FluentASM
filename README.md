@@ -27,8 +27,8 @@ miCalculadoraCli
                 d.run(() -> {
                     gpr1.copy([numA])
                     gpr2.copy([numB])
-                    Ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
-                    Ipr.flowStackJump()
+                    ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
+                    ipr.flowStackJump()
                 })
             })
 
@@ -38,7 +38,7 @@ miCalculadoraCli
                 d.run((arg1<Byte:8>, arg2<Byte:8>) -> {
                     gpr0.copy(arg1)
                     gpr0.add(arg2)
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
 

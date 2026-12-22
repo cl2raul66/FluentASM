@@ -9,7 +9,7 @@ namespace FluentASM.Core.Execution;
 /// </summary>
 /// <remarks>
 /// El ejecutor solo admite rutinas de usuario que retornan con
-/// <c>Ipr.flowStackJump()</c> (<c>RET</c>) y dejan su resultado en
+/// <c>ipr.flowStackJump()</c> (<c>RET</c>) y dejan su resultado en
 /// <c>gpr0</c> (<c>RAX</c>). Las imágenes con instrucciones privilegiadas se
 /// rechazan antes de reservar memoria ejecutable.
 /// </remarks>

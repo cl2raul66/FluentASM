@@ -9,7 +9,7 @@ serialBareMetal
             rt.define(d -> {
                 d.id(main)
                 d.run(() -> {
-                    Frf.interrupt(0)                    // desactiva interrupciones al iniciar
+                    frf.interrupt(0)                    // desactiva interrupciones al iniciar
                     gpr2:16.copy([puertoCom1])       // gpr2:16 (DX) = 0x03F8
                     gpr0:8.copy([letra])             // gpr0:8 (AL) = 'A'
                     Port[gpr2:16].copy(gpr0:8)    // OUT DX, AL

@@ -29,7 +29,7 @@ public sealed record StringLiteralSyntax(
 public sealed record DefaultValueSyntax(
     Token Keyword) : ExpressionSyntax(Keyword.Span);
 
-/// <summary>Palabra contextual <c>not</c> usada como argumento (por ejemplo <c>Frf.carry(not)</c>).</summary>
+/// <summary>Palabra contextual <c>not</c> usada como argumento (por ejemplo <c>frf.carry(not)</c>).</summary>
 public sealed record NotValueSyntax(
     Token Keyword) : ExpressionSyntax(Keyword.Span);
 
@@ -50,7 +50,7 @@ public sealed record RegisterSliceSyntax(
     Token? End,
     TextSpan Span) : ExpressionSyntax(Span);
 
-/// <summary>Acceso a miembro semántico, por ejemplo <c>Frf.zero</c> o <c>Ipr.current</c>.</summary>
+/// <summary>Acceso a miembro semántico, por ejemplo <c>frf.zero</c> o <c>ipr.current</c>.</summary>
 public sealed record MemberAccessSyntax(
     ExpressionSyntax Receiver,
     Token Member,

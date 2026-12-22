@@ -51,6 +51,7 @@ internal static class Program
         ("7.1", "miCalculadoraCli.fasm"),
         ("7.2", "bucleDemo.fasm"),
         ("7.3", "serialBareMetal.fasm"),
+        ("flowLoop con tupla de efectos", "bucleLoop.fasm"),
     ];
 
     /// <summary>
@@ -66,6 +67,7 @@ internal static class Program
         ("ejecución copy 16→64 desde memoria", "copyExtiendeWord.fasm", 0xBEEF),
         ("ejecución copy 32→64 desde registro", "copyExtiende32.fasm", 0xFFFF_FFFF),
         ("ejecución copy 8→64 desde parámetro", "copyExtiendeParametro.fasm", 0xCD),
+        ("ejecución flowLoop con gpr1 completo", "bucleLoop.fasm", 4),
     ];
 
     /// <summary>
@@ -105,6 +107,11 @@ internal static class Program
             "48 0F B6 C1 66 0F B6 CA 48 0F B7 C2 8B C1 "
             + "48 0F B6 05 0E 00 00 00 8B 05 09 00 00 00 89 03 8A C1 48 8B CA C3 "
             + "AB 05 00 00 00"),
+        (
+            "imagen flowLoop REX.W (48 E2)",
+            "bucleLoop.fasm",
+            0x00,
+            "31 C0 48 8B 0D 07 00 00 00 48 FF C0 48 E2 FA C3 04 00 00 00 00 00 00 00"),
     ];
 
     /// <summary>Caso negativo de layout: <c>LOOP</c> no admite forma cercana.</summary>
@@ -121,6 +128,12 @@ internal static class Program
         ("negativo 7: copyUnsigned retirado", "copyUnsignedRetirado.fasm", "FASM3012", 7, 26),
         ("negativo 8: OUT exige AL", "portOutRegistroNoAcumulador.fasm", "FASM4001", 7, 40),
         ("negativo 9: IN exige acumulador", "portInRegistroNoAcumulador.fasm", "FASM4001", 7, 21),
+        ("negativo 10: flowLoop sin tupla de efectos", "bucleSinTuple.fasm", "FASM4001", 7, 21),
+        ("negativo 11: flowLoop con efecto inválido", "bucleEfectoInvalido.fasm", "FASM4001", 7, 27),
+        ("negativo 12: flowLoop sin cargar gpr1", "bucleSinCargar.fasm", "FASM5006", 8, 27),
+        ("negativo 13: flowLoop sobre gpr1 invalidado", "bucleSobreInvalidado.fasm", "FASM5003", 10, 27),
+        ("negativo 14: Ipr legacy", "nombreLegacyIpr.fasm", "FASM3012", 7, 31),
+        ("negativo 15: Frf legacy", "nombreLegacyFrf.fasm", "FASM3012", 7, 21),
     ];
 
     private static int Main(string[] args)
@@ -576,16 +589,16 @@ internal static class Program
             return 1;
         }
 
-        if (overflow.Location is not { } location || location.Line != 150 || location.Column != 25)
+        if (overflow.Location is not { } location || location.Line != 150 || location.Column != 43)
         {
             Console.WriteLine(
                 $"RESULTADO: FALLO — FASM4022 en línea {overflow.Location?.Line}, "
-                + $"columna {overflow.Location?.Column}; se esperaba 150, 25.");
+                + $"columna {overflow.Location?.Column}; se esperaba 150, 43.");
             return 1;
         }
 
         Console.WriteLine(
-            $"RESULTADO: OK — {overflow.Id} en línea 150, columna 25; el layout rechaza LOOP fuera de rel8.");
+            $"RESULTADO: OK — {overflow.Id} en línea 150, columna 43; el layout rechaza LOOP fuera de rel8.");
         return 0;
     }
 

@@ -118,7 +118,7 @@ Cada proyecto publicable se versiona por separado: `core` (`FluentASM.Core`), `c
 
 El proyecto sigue convenciones consistentes tanto en el código C# del compilador como en el código `.fasm`:
 
-- **Registros de propósito general:** `gpr` + índice en `camelCase` (`gpr0`–`gpr15`); el resto de unidades y magnitudes en `PascalCase` (`Frf`, `Ipr`, `Stack`, `Cpu`, `Bit`, `Byte`).
+- **Registros de propósito general:** `gpr` + índice en `camelCase` (`gpr0`–`gpr15`); las unidades de estado `ipr` y `frf` en minúsculas; el resto de unidades y magnitudes en `PascalCase` (`Stack`, `Cpu`, `Port`, `Bit`, `Byte`).
 - **Verbos, atributos y porciones:** `camelCase` y operador `:` (`copy`, `add`, `gpr0:32`, `gpr0:8..15`, `flowCall`, `flowStackJump`).
 - **Identificadores de usuario (`.fasm`) y variables locales (C#):** `camelCase` (`miCalculadoraCli`, `numA`, `sumar`, `valorOrigen`).
 - **Etiquetas locales (`.fasm`):** `@` + `camelCase` (`@bucle`, `@fin`).
@@ -135,12 +135,12 @@ El proyecto sigue convenciones consistentes tanto en el código C# del compilado
 | Transferencia y memoria | `copy`, `loadAddress`, `exchange`, `conditionalCopy`, `copyBlock`, `fillBlock` |
 | Aritmética | `add`, `sub`, `addWithCarry`, `subWithBorrow`, `increment`, `decrement`, `negate`, `multiply`, `divide`, `compare` |
 | Lógica y bits | `and`, `or`, `xor`, `not`, `test`, `shiftLeft`, `shiftRightLogical`, `rotateLeft`, `rotateRight`, `testBit`, `setBit`, `clearBit`, `toggleBit` |
-| Banderas (`Frf`) | `carry`, `direction`, `interrupt`, condiciones (`zero`, `carry`, `overflow`, `parity`, y alias legibles `equal`, `notEqual`, `below`, `belowOrEqual`, `above`, `aboveOrEqual`) |
+| Banderas (`frf`) | `carry`, `direction`, `interrupt`, condiciones (`zero`, `carry`, `overflow`, `parity`, y alias legibles `equal`, `notEqual`, `below`, `belowOrEqual`, `above`, `aboveOrEqual`) |
 | Pila (`Stack`) | `Stack.push`, `pop(Stack)`, `Stack.reserve`, `Stack.release` |
-| Control de flujo (`Ipr`) | `flowJump`, `flowCall`, `flowStackJump`, `flowLoop` |
+| Control de flujo (`ipr`) | `flowJump`, `flowCall`, `flowStackJump`, `flowLoop` |
 | Hardware (*bare metal*) | `Cpu.noOperation`, `Cpu.pause`, `Cpu.halt`, `Port[...]` |
 
-**Nombres prohibidos (legacy o descartados):** `Gpr0`–`Gpr15` (usar `gpr0`–`gpr15`), `Rax`, `Eax`, `Rcx`–`R15`, `RIP`, `rFlags`/`RFLAGS`, `.low32`/`.low16`/`.low8`/`.high8` (usar `:32`, `:16`, `:8`, `:8..15`), nombres e instrucciones con signo (`IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD`, `SAR`, `JL`/`JGE`/`JLE`/`JG`, `JS`/`JNS`, condiciones `Frf.sign`/`Frf.less`/`Frf.lessOrEqual`/`Frf.greater`/`Frf.greaterOrEqual`) y verbos descartados (`copyUnsigned`, `multiplyWide`, `divideSigned`, `signExtend`), `Mov`, `Alu`/`.alu`, `subNoWrite`, `andNoWrite`, `Gpr.mult<2,0>`, `Push`, `Pop`, `stackWrite`, `stackRead`, `Jmp`, `Je`–`Jnp`, `Call`, `Ret`, `Nop`, `Hlt`, `Movzx`, `Movsx`, `Lea`.
+**Nombres prohibidos (legacy o descartados):** `Ipr`/`Frf` (usar `ipr`/`frf`), `Gpr0`–`Gpr15` (usar `gpr0`–`gpr15`), `Rax`, `Eax`, `Rcx`–`R15`, `RIP`, `rFlags`/`RFLAGS`, `.low32`/`.low16`/`.low8`/`.high8` (usar `:32`, `:16`, `:8`, `:8..15`), nombres e instrucciones con signo (`IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD`, `SAR`, `JL`/`JGE`/`JLE`/`JG`, `JS`/`JNS`, condiciones `frf.sign`/`frf.less`/`frf.lessOrEqual`/`frf.greater`/`frf.greaterOrEqual`) y verbos descartados (`copyUnsigned`, `multiplyWide`, `divideSigned`, `signExtend`), `Mov`, `Alu`/`.alu`, `subNoWrite`, `andNoWrite`, `Gpr.mult<2,0>`, `Push`, `Pop`, `stackWrite`, `stackRead`, `Jmp`, `Je`–`Jnp`, `Call`, `Ret`, `Nop`, `Hlt`, `Movzx`, `Movsx`, `Lea`.
 
 ## Estructura del código fuente (`src/`)
 
@@ -184,7 +184,7 @@ FluentASM es un lenguaje ensamblador moderno, práctico, seguro, eficiente y có
 ### Principios rectores
 
 1. **Claridad y honestidad física.** Prefiere `gpr0.copy(gpr1)` sobre `mov rax, rcx`. Todo constructo refleja lo que ocurre físicamente en la CPU.
-2. **Estructura *type-state* + bloques legibles.** La cabecera del programa sigue un flujo guiado por el nombre del proyecto (`Proyecto.data(...).execute(...).initialize()`), con un argumento por método fluido (comas solo en listas homogéneas). Adentro, bloques `{}` claros: sin `()` señala estado/porción (`gpr0:32`, `Frf.zero`), con `()` ejecuta una instrucción real (`gpr0.copy(...)`).
+2. **Estructura *type-state* + bloques legibles.** La cabecera del programa sigue un flujo guiado por el nombre del proyecto (`Proyecto.data(...).execute(...).initialize()`), con un argumento por método fluido (comas solo en listas homogéneas). Adentro, bloques `{}` claros: sin `()` señala estado/porción (`gpr0:32`, `frf.zero`), con `()` ejecuta una instrucción real (`gpr0.copy(...)`).
 3. **Un solo modelo físico (`Bit` / `Byte`).** Sin abstracciones como `int`, `float`, `string` o `struct`.
 4. **Principio de Garantía de Completitud y cero datos duros en ejecución.** Las plantillas aportan valores predeterminados explícitos. Dentro de `.execute(...)` no se escriben datos literales mágicos: el estado base limpio se expresa con `defaultValue`, y los valores reales viven en `.data(...)` o recursos externos.
 5. **Seguridad Tipo 1 y eficiencia.** Cero código oculto en tiempo de ejecución. El compilador valida tamaños, porciones, banderas válidas y contratos de llamada antes de emitir bytes.
@@ -228,10 +228,10 @@ FluentASM es un lenguaje ensamblador moderno, práctico, seguro, eficiente y có
 
 ### Contratos de llamada y pila
 
-- Las llamadas se escriben con contrato visible: `Ipr.flowCall(c -> c.target(rutina).inputs(...).output(...))` (o `Ipr.flowCall(rutina)` si no tiene entradas ni salida).
+- Las llamadas se escriben con contrato visible: `ipr.flowCall(c -> c.target(rutina).inputs(...).output(...))` (o `ipr.flowCall(rutina)` si no tiene entradas ni salida).
 - Al salir de `flowCall`, el compilador **invalida lógicamente** los registros usados como entrada para evitar lecturas accidentales (sin emitir instrucciones ocultas).
-- Toda rutina declara su retorno (`d.returns(...)`), recibe alias tipados en `d.run(...)` si tiene entradas, y cierra explícitamente con `Ipr.flowStackJump()` o `Cpu.halt()`.
-- La pila crece hacia abajo y debe estar alineada a 16 bytes al ejecutar `Ipr.flowCall(...)`.
+- Toda rutina declara su retorno (`d.returns(...)`), recibe alias tipados en `d.run(...)` si tiene entradas, y cierra explícitamente con `ipr.flowStackJump()` o `Cpu.halt()`.
+- La pila crece hacia abajo y debe estar alineada a 16 bytes al ejecutar `ipr.flowCall(...)`.
 
 
 ## Pipeline del compilador y Diagnósticos (Fase 1)
@@ -245,7 +245,7 @@ FluentASM es un lenguaje ensamblador moderno, práctico, seguro, eficiente y có
 | Etapa | Invariante al terminar |
 |---|---|
 | Léxico y Sintáctico | Árbol sintáctico válido siguiendo el flujo *type-state* y bloques |
-| Validador Tipo 1 / ATM | Sin datos duros en `.execute`, anchos `Bit`/`Byte` consistentes, contratos `flowCall` y banderas `Frf` verificados |
+| Validador Tipo 1 / ATM | Sin datos duros en `.execute`, anchos `Bit`/`Byte` consistentes, contratos `flowCall` y banderas `frf` verificados |
 | Layout | Cada rutina y símbolo tiene `Offset`; saltos `rel8`/`rel32` convergidos de forma determinista |
 | Codificación y Emisión | Codificación más corta determinista; todas las relocalizaciones resueltas |
 
@@ -328,8 +328,8 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
 **Decisión:**
 1. **Estructura:** Raíz igual al nombre del proyecto (`.fproj`), flujo *type-state* (`Proyecto.data(...).execute(...).initialize()`) con bloques `{}` y un argumento por método fluido (comas solo en listas homogéneas).
 2. **Modelo de datos:** Solo `Bit:N` y `Byte:N` (+ múltiplos). Sin datos duros en `.execute(...)`; se usa `defaultValue` para el estado limpio en código y `.data(...)` (`.value(...)` o recursos) para valores concretos.
-3. **Contratos y llamadas:** Verbo unificado `destino.verbo(fuente)` y llamadas visibles `Ipr.flowCall(c -> c.target(...).inputs(...).output(...))` con invalidación lógica de entradas al retornar.
-4. **Alcance Fase 1:** x64 *bare metal* (incluyendo `Cpu.halt()`, `Frf.interrupt()` y `Port[...]`), `.fproj`/`.fworkspace` en texto simple legible, diferiendo binarios de producto, `fasm_admin`, `fasm.fdoc`, IDE, SIMD/x87 y multi-CPU a fases posteriores.
+3. **Contratos y llamadas:** Verbo unificado `destino.verbo(fuente)` y llamadas visibles `ipr.flowCall(c -> c.target(...).inputs(...).output(...))` con invalidación lógica de entradas al retornar.
+4. **Alcance Fase 1:** x64 *bare metal* (incluyendo `Cpu.halt()`, `frf.interrupt()` y `Port[...]`), `.fproj`/`.fworkspace` en texto simple legible, diferiendo binarios de producto, `fasm_admin`, `fasm.fdoc`, IDE, SIMD/x87 y multi-CPU a fases posteriores.
 
 **Consecuencias:**
 - **Ganancia:** Lenguaje coherente, predecible, seguro en tiempo de compilación (Tipo 1), alineado con el flujo creativo *type-state* y viable para implementar en .NET desde el día uno.

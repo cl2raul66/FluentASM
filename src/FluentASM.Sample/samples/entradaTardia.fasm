@@ -7,7 +7,7 @@ entradaTardia
                 d.returns(gpr0)
                 d.run(() -> {
                     gpr0.copy(defaultValue)
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
 
@@ -16,7 +16,7 @@ entradaTardia
                 d.returns(gpr0)
                 d.run(() -> {
                     gpr0.copy(defaultValue)
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
 

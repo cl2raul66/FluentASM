@@ -3,7 +3,7 @@ using FluentASM.Core.Syntax.Ast;
 namespace FluentASM.Core.Semantics;
 
 /// <summary>
-/// Nombres de bandera de <c>Frf</c> y sus alias legibles, según
+/// Nombres de bandera de <c>frf</c> y sus alias legibles, según
 /// <c>FLUENT_SYNTAX_X64.md</c> §2.3 y §5.5.
 /// </summary>
 public static class FlagCatalog
@@ -37,7 +37,7 @@ public static class FlagCatalog
         (FlagSet.Overflow, "overflow"),
     ];
 
-    /// <summary>Resuelve un miembro de <c>Frf</c> a las banderas físicas que evalúa.</summary>
+    /// <summary>Resuelve un miembro de <c>frf</c> a las banderas físicas que evalúa.</summary>
     public static bool TryGetFlags(string member, out FlagSet flags) =>
         Aliases.TryGetValue(member, out flags);
 
@@ -49,11 +49,11 @@ public static class FlagCatalog
         {
             if ((flags & flag) != 0)
             {
-                names.Add($"Frf.{name}");
+                names.Add($"frf.{name}");
             }
         }
 
-        return names.Count == 0 ? "Frf" : string.Join(", ", names);
+        return names.Count == 0 ? "frf" : string.Join(", ", names);
     }
 }
 

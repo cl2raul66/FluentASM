@@ -8,7 +8,7 @@ subtractionOperation
                 d.run((arg1<Bit:64>, arg2<Bit:64>) -> {
                     gpr0.copy(arg1)
                     gpr0.sub(arg2)
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
 

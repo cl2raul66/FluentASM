@@ -35,17 +35,17 @@ public static class LanguageCatalog
     /// <summary>Registros de proposito general con sus porciones validas.</summary>
     public static IReadOnlyList<GprDescriptor> Gprs { get; } = X64LanguageCatalogProvider.GetGprDescriptors().ToImmutableList();
 
-    /// <summary>Unidades fisicas no-GPR (Frf, Ipr, Stack, Cpu, Port).</summary>
+    /// <summary>Unidades fisicas no-GPR (frf, ipr, Stack, Cpu, Port).</summary>
     public static IReadOnlyList<UnitDescriptor> Units { get; } = X64LanguageCatalogProvider.GetUnitDescriptors().ToImmutableList();
 
     /// <summary>Nombres legacy prohibidos con su sugerencia canonica.</summary>
     public static IReadOnlyDictionary<string, string> LegacyNames { get; } = X64LanguageCatalogProvider.GetLegacyNames();
 
     // ---------------------------------------------------------------------
-    // BANDERAS (Frf)
+    // BANDERAS (frf)
     // ---------------------------------------------------------------------
 
-    /// <summary>Banderas fisicas del registro <c>Frf</c>.</summary>
+    /// <summary>Banderas fisicas del registro <c>frf</c>.</summary>
     public static IReadOnlyList<FlagDescriptor> Flags { get; } = X64LanguageCatalogProvider.GetFlagDescriptors().ToImmutableList();
 
     /// <summary>Alias legibles para condiciones de salto.</summary>

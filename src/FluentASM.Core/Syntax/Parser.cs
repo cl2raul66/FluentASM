@@ -1138,7 +1138,7 @@ public sealed class Parser
         {
             Error(
                 DiagnosticIds.SyntaxInvalidCondition,
-                $"Se esperaba una bandera de Frf y se encontró {Describe(Current)}.",
+                $"Se esperaba una bandera de frf y se encontró {Describe(Current)}.",
                 Current);
             var anchor = Current;
             if (!IsClosingToken(anchor))

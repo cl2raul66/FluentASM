@@ -145,7 +145,7 @@ public static class DiagnosticIds
     /// <summary>Receptor de retorno de rutina inválido.</summary>
     public const string InvalidReturnRegister = "FASM3025";
 
-    /// <summary>Acceso directo inválido a <c>Ipr</c> con <c>.copy</c>.</summary>
+    /// <summary>Acceso directo inválido a <c>ipr</c> con <c>.copy</c>.</summary>
     public const string IprDirectCopy = "FASM3060";
 
     // FASM4xxx — Operandos, direccionamiento, verbos y flujo.
@@ -162,12 +162,12 @@ public static class DiagnosticIds
     /// <summary>Número de argumentos incorrecto para el verbo.</summary>
     public const string InvalidArgumentCount = "FASM4005";
 
-    /// <summary>Lectura de una bandera de <c>Frf</c> dejada indefinida por la instrucción previa.</summary>
+    /// <summary>Lectura de una bandera de <c>frf</c> dejada indefinida por la instrucción previa.</summary>
     public const string UndefinedFlag = "FASM4012";
 
     /// <summary>Referencia relativa (<c>rel8</c>/<c>rel32</c>) cuyo destino no cabe en su hueco.</summary>
     /// <remarks>
-    /// Se emite en el layout de M3 cuando <c>Ipr.flowLoop(@etiqueta)</c> no cabe en
+    /// Se emite en el layout de M3 cuando <c>(ipr; gpr1.decrement).flowLoop(@etiqueta)</c> no cabe en
     /// <c>rel8</c> (la instrucción <c>LOOP</c> no tiene forma cercana) o cuando una
     /// relocalización excede el ancho de su campo.
     /// </remarks>
@@ -178,25 +178,25 @@ public static class DiagnosticIds
 
     // FASM5xxx — Contratos de llamada (flowCall), pila y cierre de rutinas.
 
-    /// <summary>El destino de <c>Ipr.flowCall(...)</c> no existe.</summary>
+    /// <summary>El destino de <c>ipr.flowCall(...)</c> no existe.</summary>
     public const string CallTargetNotFound = "FASM5001";
 
-    /// <summary>Contrato de <c>Ipr.flowCall(...)</c> desajustado con la rutina destino.</summary>
+    /// <summary>Contrato de <c>ipr.flowCall(...)</c> desajustado con la rutina destino.</summary>
     public const string CallContractMismatch = "FASM5002";
 
-    /// <summary>Lectura de un registro invalidado lógicamente tras <c>Ipr.flowCall(...)</c>.</summary>
+    /// <summary>Lectura de un registro invalidado lógicamente tras <c>ipr.flowCall(...)</c>.</summary>
     public const string InvalidatedInputRead = "FASM5003";
 
     /// <summary>Balance de pila incorrecto (<c>push</c>/<c>pop</c>/<c>reserve</c>/<c>release</c>).</summary>
     public const string StackImbalance = "FASM5004";
 
-    /// <summary>La rutina no cierra explícitamente con <c>Ipr.flowStackJump()</c> o <c>Cpu.halt()</c>.</summary>
+    /// <summary>La rutina no cierra explícitamente con <c>ipr.flowStackJump()</c> o <c>Cpu.halt()</c>.</summary>
     public const string RoutineNotClosed = "FASM5005";
 
-    /// <summary>Entrada de <c>Ipr.flowCall(...)</c> usada antes de ser cargada.</summary>
+    /// <summary>Entrada de <c>ipr.flowCall(...)</c> usada antes de ser cargada.</summary>
     public const string CallInputNotLoaded = "FASM5006";
 
-    /// <summary>Pila desalineada a 16 bytes en el momento de <c>Ipr.flowCall(...)</c>.</summary>
+    /// <summary>Pila desalineada a 16 bytes en el momento de <c>ipr.flowCall(...)</c>.</summary>
     public const string StackNotAligned = "FASM5007";
 }
 

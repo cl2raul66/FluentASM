@@ -5,7 +5,7 @@ datoDuro
                 d.id(main)
                 d.run(() -> {
                     gpr0.copy(42)
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
         })

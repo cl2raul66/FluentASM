@@ -37,7 +37,7 @@ public static class X64LanguageCatalogProvider
         { "copy", new VerbMeta { Description = "Transferencia de datos / carga con extension a ceros (MOV/MOVZX)", Syntax = "target.copy(source)", UsageContext = "Registro, memoria o puerto" } },
         { "loadAddress", new VerbMeta { Description = "Calculo de direccion efectiva (LEA)", Syntax = "target.loadAddress(label)", UsageContext = "Registro" } },
         { "exchange", new VerbMeta { Description = "Intercambio de valores (XCHG)", Syntax = "target.exchange(source)", UsageContext = "Registro o memoria" } },
-        { "conditionalCopy", new VerbMeta { Description = "Copia condicional (CMOVcc)", Syntax = "target.conditionalCopy(source if Frf.cond)", UsageContext = "Registro" } },
+        { "conditionalCopy", new VerbMeta { Description = "Copia condicional (CMOVcc)", Syntax = "target.conditionalCopy(source if frf.cond)", UsageContext = "Registro" } },
         { "copyBlock", new VerbMeta { Description = "Copia de bloque de memoria (REP MOVSB)", Syntax = "Byte:N [gpr7].copyBlock(Byte:N [gpr6])", UsageContext = "Memoria" } },
         { "fillBlock", new VerbMeta { Description = "Relleno de bloque de memoria (REP STOSB)", Syntax = "Byte:N [gpr7].fillBlock(gpr0:8)", UsageContext = "Memoria" } },
         { "add", new VerbMeta { Description = "Suma aritmetica (ADD)", Syntax = "target.add(source)", UsageContext = "Registro o memoria" } },
@@ -64,19 +64,19 @@ public static class X64LanguageCatalogProvider
         { "clearBit", new VerbMeta { Description = "Limpieza de bit (BTR)", Syntax = "target.clearBit(Bit:N)", UsageContext = "Registro o memoria" } },
         { "toggleBit", new VerbMeta { Description = "Inversion de bit (BTC)", Syntax = "target.toggleBit(Bit:N)", UsageContext = "Registro o memoria" } },
         { "push", new VerbMeta { Description = "Push a pila (PUSH)", Syntax = "Stack.push(operand)", UsageContext = "Pila" } },
-        { "pop", new VerbMeta { Description = "Pop de pila (POP)", Syntax = "target.pop(Stack) / Frf.pop(Stack)", UsageContext = "Registro o Frf" } },
+        { "pop", new VerbMeta { Description = "Pop de pila (POP)", Syntax = "target.pop(Stack) / frf.pop(Stack)", UsageContext = "Registro o frf" } },
         { "reserve", new VerbMeta { Description = "Reserva espacio en pila (SUB RSP)", Syntax = "Stack.reserve(Byte:N)", UsageContext = "Pila" } },
         { "release", new VerbMeta { Description = "Libera espacio en pila (ADD RSP)", Syntax = "Stack.release(Byte:N)", UsageContext = "Pila" } },
-        { "flowJump", new VerbMeta { Description = "Salto de flujo (JMP/Jcc)", Syntax = "Ipr.flowJump(@label [if Frf.cond])", UsageContext = "Ipr" } },
-        { "flowCall", new VerbMeta { Description = "Llamada a rutina (CALL)", Syntax = "Ipr.flowCall(c -> c.target(...).inputs(...).output(...)) / Ipr.flowCall(routine)", UsageContext = "Ipr" } },
-        { "flowStackJump", new VerbMeta { Description = "Retorno de rutina (RET)", Syntax = "Ipr.flowStackJump()", UsageContext = "Ipr" } },
-        { "flowLoop", new VerbMeta { Description = "Bucle con contador (LOOP)", Syntax = "Ipr.flowLoop(@label)", UsageContext = "Ipr" } },
+        { "flowJump", new VerbMeta { Description = "Salto de flujo (JMP/Jcc)", Syntax = "ipr.flowJump(@label [if frf.cond])", UsageContext = "ipr" } },
+        { "flowCall", new VerbMeta { Description = "Llamada a rutina (CALL)", Syntax = "ipr.flowCall(c -> c.target(...).inputs(...).output(...)) / ipr.flowCall(routine)", UsageContext = "ipr" } },
+        { "flowStackJump", new VerbMeta { Description = "Retorno de rutina (RET)", Syntax = "ipr.flowStackJump()", UsageContext = "ipr" } },
+        { "flowLoop", new VerbMeta { Description = "Bucle con contador completo gpr1 (LOOP)", Syntax = "(ipr; gpr1.decrement).flowLoop(@label)", UsageContext = "Tupla de efectos (ipr; gpr1.decrement)" } },
         { "noOperation", new VerbMeta { Description = "Operacion nula (NOP)", Syntax = "Cpu.noOperation()", UsageContext = "Cpu" } },
         { "pause", new VerbMeta { Description = "Pausa eficiente (PAUSE/F3 90)", Syntax = "Cpu.pause()", UsageContext = "Cpu" } },
         { "halt", new VerbMeta { Description = "Detencion de CPU (HLT)", Syntax = "Cpu.halt()", UsageContext = "Cpu" } },
-        { "carry", new VerbMeta { Description = "Manipulacion de Frf.carry (STC/CLC/CMC)", Syntax = "Frf.carry(1 | 0 | not)", UsageContext = "Frf" } },
-        { "interrupt", new VerbMeta { Description = "Manipulacion de Frf.interrupt (CLI/STI)", Syntax = "Frf.interrupt(1 | 0)", UsageContext = "Frf" } },
-        { "direction", new VerbMeta { Description = "Manipulacion de Frf.direction (CLD/STD)", Syntax = "Frf.direction(1 | 0)", UsageContext = "Frf" } },
+        { "carry", new VerbMeta { Description = "Manipulacion de frf.carry (STC/CLC/CMC)", Syntax = "frf.carry(1 | 0 | not)", UsageContext = "frf" } },
+        { "interrupt", new VerbMeta { Description = "Manipulacion de frf.interrupt (CLI/STI)", Syntax = "frf.interrupt(1 | 0)", UsageContext = "frf" } },
+        { "direction", new VerbMeta { Description = "Manipulacion de frf.direction (CLD/STD)", Syntax = "frf.direction(1 | 0)", UsageContext = "frf" } },
     }.ToImmutableDictionary(StringComparer.Ordinal);
 
     private static readonly ImmutableDictionary<string, MagnitudeMeta> MagnitudeMetadata = new Dictionary<string, MagnitudeMeta>
@@ -96,12 +96,12 @@ public static class X64LanguageCatalogProvider
     private static readonly ImmutableDictionary<string, ContextualKeywordMeta> ContextualKeywordMetadata = new Dictionary<string, ContextualKeywordMeta>
     {
         { "defaultValue", new ContextualKeywordMeta { Description = "Estado base limpio (todos los bits en cero)", Syntax = "gpr0.copy(defaultValue)", UsageContext = "Emite la forma fisica mas corta para poner el contenedor en cero sin literal duro." } },
-        { "if", new ContextualKeywordMeta { Description = "Condiciona un salto al estado de una bandera", Syntax = "Ipr.flowJump(@etiqueta if Frf.condicion)", UsageContext = "Usado dentro de flowJump para saltos condicionales." } },
-        { "not", new ContextualKeywordMeta { Description = "Invierte una condicion de bandera o ejecuta NOT bit a bit", Syntax = "Ipr.flowJump(@etiqueta if not Frf.carry) / receptor.not()", UsageContext = "Prefijo en condiciones; verbo sin receptor para NOT bit a bit." } },
-        { "and", new ContextualKeywordMeta { Description = "AND entre banderas (condicion) o bit a bit (verbo)", Syntax = "Frf.cond1 and Frf.cond2 / receptor.and(fuente)", UsageContext = "Operador binario en condiciones; verbo logico en instrucciones." } },
-        { "or", new ContextualKeywordMeta { Description = "OR entre banderas (condicion) o bit a bit (verbo)", Syntax = "Frf.cond1 or Frf.cond2 / receptor.or(fuente)", UsageContext = "Operador binario en condiciones; verbo logico en instrucciones." } },
-        { "equal", new ContextualKeywordMeta { Description = "Alias legible para Frf.zero (ZF = 1)", Syntax = "Ipr.flowJump(@etiqueta if Frf.equal)", UsageContext = "Equivalente a Frf.zero." } },
-        { "unequal", new ContextualKeywordMeta { Description = "Alias legible para not Frf.zero (ZF = 0)", Syntax = "Ipr.flowJump(@etiqueta if Frf.unequal)", UsageContext = "Equivalente a not Frf.zero." } },
+        { "if", new ContextualKeywordMeta { Description = "Condiciona un salto al estado de una bandera", Syntax = "ipr.flowJump(@etiqueta if frf.condicion)", UsageContext = "Usado dentro de flowJump para saltos condicionales." } },
+        { "not", new ContextualKeywordMeta { Description = "Invierte una condicion de bandera o ejecuta NOT bit a bit", Syntax = "ipr.flowJump(@etiqueta if not frf.carry) / receptor.not()", UsageContext = "Prefijo en condiciones; verbo sin receptor para NOT bit a bit." } },
+        { "and", new ContextualKeywordMeta { Description = "AND entre banderas (condicion) o bit a bit (verbo)", Syntax = "frf.cond1 and frf.cond2 / receptor.and(fuente)", UsageContext = "Operador binario en condiciones; verbo logico en instrucciones." } },
+        { "or", new ContextualKeywordMeta { Description = "OR entre banderas (condicion) o bit a bit (verbo)", Syntax = "frf.cond1 or frf.cond2 / receptor.or(fuente)", UsageContext = "Operador binario en condiciones; verbo logico en instrucciones." } },
+        { "equal", new ContextualKeywordMeta { Description = "Alias legible para frf.zero (ZF = 1)", Syntax = "ipr.flowJump(@etiqueta if frf.equal)", UsageContext = "Equivalente a frf.zero." } },
+        { "unequal", new ContextualKeywordMeta { Description = "Alias legible para not frf.zero (ZF = 0)", Syntax = "ipr.flowJump(@etiqueta if frf.unequal)", UsageContext = "Equivalente a not frf.zero." } },
         { "Port", new ContextualKeywordMeta { Description = "Unidad de E/S hardware de 16 bits", Syntax = "Port[0x03F8] / Port[gpr2:16]", UsageContext = "Acceso a puertos de hardware; puertos > 0xFF usan gpr2:16 (DX)." } },
         { "Bit", new ContextualKeywordMeta { Description = "Calificador de magnitud en bits", Syntax = "Bit:3 / Bit:64", UsageContext = "Ancho de bits para inmediatos, desplazamientos, indices de bit." } },
         { "Byte", new ContextualKeywordMeta { Description = "Calificador de magnitud en bytes", Syntax = "Byte:8 / Byte:16", UsageContext = "Extension en bytes para memoria, pila, alineaciones." } },
@@ -126,9 +126,9 @@ public static class X64LanguageCatalogProvider
     }
 
     public static ImmutableArray<UnitDescriptor> GetUnitDescriptors() => ImmutableArray.Create<UnitDescriptor>(
-        new("Frf", "Registro de banderas (RFLAGS)", CoreSemantics.RegisterUnit.Frf, ImmutableArray<RegisterViewDescriptor>.Empty,
+        new("frf", "Registro de banderas (RFLAGS)", CoreSemantics.RegisterUnit.Frf, ImmutableArray<RegisterViewDescriptor>.Empty,
             ImmutableArray.Create<string>("carry", "parity", "adjust", "zero", "interrupt", "direction", "overflow")),
-        new("Ipr", "Puntero de instruccion (RIP)", CoreSemantics.RegisterUnit.Ipr, ImmutableArray<RegisterViewDescriptor>.Empty,
+        new("ipr", "Puntero de instruccion (RIP)", CoreSemantics.RegisterUnit.Ipr, ImmutableArray<RegisterViewDescriptor>.Empty,
             ImmutableArray.Create<string>("current")),
         new("Stack", "Pila sobre gpr4 (RSP)", CoreSemantics.RegisterUnit.Stack, ImmutableArray<RegisterViewDescriptor>.Empty,
             ImmutableArray.Create<string>("push", "pop", "reserve", "release")),
@@ -193,12 +193,12 @@ public static class X64LanguageCatalogProvider
             new DirectiveDescriptor("target", "target", ".execute -> flowCall", "c.target(nombreRutina)", "Identifica la rutina destino de la llamada."),
             new DirectiveDescriptor("inputs", "inputs", ".execute -> flowCall", "c.inputs(gpr1, gpr2, ...)", "Lista homogenea de registros de entrada para la llamada."),
             new DirectiveDescriptor("output", "output", ".execute -> flowCall", "c.output(gpr2)", "Registro de salida que debe coincidir con d.returns de la rutina destino."),
-            new DirectiveDescriptor("if", "if", "flowJump", "Ipr.flowJump(@etiqueta if Frf.condicion)", "Condiciona el salto al estado de una bandera de Frf (con prefijo opcional 'not')."),
-            new DirectiveDescriptor("not", "not", "Condicion / verbo not", "not Frf.bandera / not operando", "Invierte la condicion de bandera o ejecuta el verbo NOT bit a bit."),
-            new DirectiveDescriptor("and", "and", "Condicion / verbo and", "Frf.cond1 and Frf.cond2 / receptor.and(fuente)", "Operacion AND entre banderas (condicion) o bit a bit (verbo)."),
-            new DirectiveDescriptor("or", "or", "Condicion / verbo or", "Frf.cond1 or Frf.cond2 / receptor.or(fuente)", "Operacion OR entre banderas (condicion) o bit a bit (verbo)."),
-            new DirectiveDescriptor("equal", "equal", "Condicion", "Frf.equal (alias de Frf.zero)", "Alias legible para Frf.zero (ZF = 1)."),
-            new DirectiveDescriptor("unequal", "unequal", "Condicion", "Frf.unequal (alias de not Frf.zero)", "Alias legible para not Frf.zero (ZF = 0)."),
+            new DirectiveDescriptor("if", "if", "flowJump", "ipr.flowJump(@etiqueta if frf.condicion)", "Condiciona el salto al estado de una bandera de frf (con prefijo opcional 'not')."),
+            new DirectiveDescriptor("not", "not", "Condicion / verbo not", "not frf.bandera / not operando", "Invierte la condicion de bandera o ejecuta el verbo NOT bit a bit."),
+            new DirectiveDescriptor("and", "and", "Condicion / verbo and", "frf.cond1 and frf.cond2 / receptor.and(fuente)", "Operacion AND entre banderas (condicion) o bit a bit (verbo)."),
+            new DirectiveDescriptor("or", "or", "Condicion / verbo or", "frf.cond1 or frf.cond2 / receptor.or(fuente)", "Operacion OR entre banderas (condicion) o bit a bit (verbo)."),
+            new DirectiveDescriptor("equal", "equal", "Condicion", "frf.equal (alias de frf.zero)", "Alias legible para frf.zero (ZF = 1)."),
+            new DirectiveDescriptor("unequal", "unequal", "Condicion", "frf.unequal (alias de not frf.zero)", "Alias legible para not frf.zero (ZF = 0)."),
         }.ToImmutableArray();
     }
 
@@ -207,12 +207,12 @@ public static class X64LanguageCatalogProvider
         return new Dictionary<string, ContextualKeywordMeta>
         {
             { "defaultValue", new ContextualKeywordMeta { Description = "Estado base limpio (todos los bits en cero)", Syntax = "gpr0.copy(defaultValue)", UsageContext = "Emite la forma fisica mas corta para poner el contenedor en cero sin literal duro." } },
-            { "if", new ContextualKeywordMeta { Description = "Condiciona un salto al estado de una bandera", Syntax = "Ipr.flowJump(@etiqueta if Frf.condicion)", UsageContext = "Usado dentro de flowJump para saltos condicionales." } },
-            { "not", new ContextualKeywordMeta { Description = "Invierte una condicion de bandera o ejecuta NOT bit a bit", Syntax = "Ipr.flowJump(@etiqueta if not Frf.carry) / receptor.not()", UsageContext = "Prefijo en condiciones; verbo sin receptor para NOT bit a bit." } },
-            { "and", new ContextualKeywordMeta { Description = "AND entre banderas (condicion) o bit a bit (verbo)", Syntax = "Frf.cond1 and Frf.cond2 / receptor.and(fuente)", UsageContext = "Operador binario en condiciones; verbo logico en instrucciones." } },
-            { "or", new ContextualKeywordMeta { Description = "OR entre banderas (condicion) o bit a bit (verbo)", Syntax = "Frf.cond1 or Frf.cond2 / receptor.or(fuente)", UsageContext = "Operador binario en condiciones; verbo logico en instrucciones." } },
-            { "equal", new ContextualKeywordMeta { Description = "Alias legible para Frf.zero (ZF = 1)", Syntax = "Ipr.flowJump(@etiqueta if Frf.equal)", UsageContext = "Equivalente a Frf.zero." } },
-            { "unequal", new ContextualKeywordMeta { Description = "Alias legible para not Frf.zero (ZF = 0)", Syntax = "Ipr.flowJump(@etiqueta if Frf.unequal)", UsageContext = "Equivalente a not Frf.zero." } },
+            { "if", new ContextualKeywordMeta { Description = "Condiciona un salto al estado de una bandera", Syntax = "ipr.flowJump(@etiqueta if frf.condicion)", UsageContext = "Usado dentro de flowJump para saltos condicionales." } },
+            { "not", new ContextualKeywordMeta { Description = "Invierte una condicion de bandera o ejecuta NOT bit a bit", Syntax = "ipr.flowJump(@etiqueta if not frf.carry) / receptor.not()", UsageContext = "Prefijo en condiciones; verbo sin receptor para NOT bit a bit." } },
+            { "and", new ContextualKeywordMeta { Description = "AND entre banderas (condicion) o bit a bit (verbo)", Syntax = "frf.cond1 and frf.cond2 / receptor.and(fuente)", UsageContext = "Operador binario en condiciones; verbo logico en instrucciones." } },
+            { "or", new ContextualKeywordMeta { Description = "OR entre banderas (condicion) o bit a bit (verbo)", Syntax = "frf.cond1 or frf.cond2 / receptor.or(fuente)", UsageContext = "Operador binario en condiciones; verbo logico en instrucciones." } },
+            { "equal", new ContextualKeywordMeta { Description = "Alias legible para frf.zero (ZF = 1)", Syntax = "ipr.flowJump(@etiqueta if frf.equal)", UsageContext = "Equivalente a frf.zero." } },
+            { "unequal", new ContextualKeywordMeta { Description = "Alias legible para not frf.zero (ZF = 0)", Syntax = "ipr.flowJump(@etiqueta if frf.unequal)", UsageContext = "Equivalente a not frf.zero." } },
             { "Port", new ContextualKeywordMeta { Description = "Unidad de E/S hardware de 16 bits", Syntax = "Port[0x03F8] / Port[gpr2:16]", UsageContext = "Acceso a puertos de hardware; puertos > 0xFF usan gpr2:16 (DX)." } },
             { "Bit", new ContextualKeywordMeta { Description = "Calificador de magnitud en bits", Syntax = "Bit:3 / Bit:64", UsageContext = "Ancho de bits para inmediatos, desplazamientos, indices de bit." } },
             { "Byte", new ContextualKeywordMeta { Description = "Calificador de magnitud en bytes", Syntax = "Byte:8 / Byte:16", UsageContext = "Extension en bytes para memoria, pila, alineaciones." } },
@@ -237,8 +237,8 @@ public static class X64LanguageCatalogProvider
         if ((shape & CoreSemantics.ReceiverShape.Memory) != 0) { names.Add("Memory"); }
         if ((shape & CoreSemantics.ReceiverShape.Port) != 0) { names.Add("Port"); }
         if ((shape & CoreSemantics.ReceiverShape.Stack) != 0) { names.Add("Stack"); }
-        if ((shape & CoreSemantics.ReceiverShape.Frf) != 0) { names.Add("Frf"); }
-        if ((shape & CoreSemantics.ReceiverShape.Ipr) != 0) { names.Add("Ipr"); }
+        if ((shape & CoreSemantics.ReceiverShape.Frf) != 0) { names.Add("frf"); }
+        if ((shape & CoreSemantics.ReceiverShape.Ipr) != 0) { names.Add("ipr"); }
         if ((shape & CoreSemantics.ReceiverShape.Cpu) != 0) { names.Add("Cpu"); }
         if ((shape & CoreSemantics.ReceiverShape.Pair) != 0) { names.Add("Pair"); }
         return names.Count == 0 ? ImmutableArray<string>.Empty : names.ToImmutableArray();
@@ -250,8 +250,8 @@ public static class X64LanguageCatalogProvider
         var parts = new List<string>();
         foreach (var (flag, name) in CoreSemantics.FlagCatalog.Names)
         {
-            if ((effect.Defined & flag) != 0) { parts.Add($"Frf.{name} (definida)"); }
-            if ((effect.Undefined & flag) != 0) { parts.Add($"Frf.{name} (indefinida)"); }
+            if ((effect.Defined & flag) != 0) { parts.Add($"frf.{name} (definida)"); }
+            if ((effect.Undefined & flag) != 0) { parts.Add($"frf.{name} (indefinida)"); }
         }
         return parts.Count == 0 ? "Ninguna" : string.Join(", ", parts);
     }
@@ -259,7 +259,7 @@ public static class X64LanguageCatalogProvider
     private static string GetGprRole(int index) => index switch
     {
         0 => "Retorno principal; acumulador en multiply/divide; volatil",
-        1 => "Entrada 1; contador en flowLoop/copyBlock/shift variable (gpr1:8); volatil",
+        1 => "Entrada 1; contador de flowLoop (gpr1 completo, 64 bits), contador de copyBlock y conteo variable con gpr1:8; volatil",
         2 => "Entrada 2; parte alta en multiply/divide; puerto en Port[gpr2:16]; volatil",
         3 => "Preservado por el llamado (callee-saved)",
         4 => "Puntero de pila (Stack); no usable como indice SIB",
@@ -298,16 +298,16 @@ public static class X64LanguageCatalogProvider
 
     private static string GetWhoUpdates(string name) => name switch
     {
-        "carry" => "add, sub, compare, shift*, rotate*, *Bit, Frf.carry(...)",
+        "carry" => "add, sub, compare, shift*, rotate*, *Bit, frf.carry(...)",
         "parity" => "Operaciones ALU estandar", "adjust" => "add, sub, compare",
         "zero" => "Casi toda la ALU, compare, test", "sign" => "Casi toda la ALU, compare, test",
-        "interrupt" => "Frf.interrupt(1 | 0)", "direction" => "Frf.direction(1 | 0)",
+        "interrupt" => "frf.interrupt(1 | 0)", "direction" => "frf.direction(1 | 0)",
         "overflow" => "add, sub, compare, multiply*", _ => "",
     };
 
     private static string GetCanonicalForm(string alias, CoreSemantics.FlagSet flags)
     {
-        var names = CoreSemantics.FlagCatalog.Names.Where(f => (flags & f.Flag) != 0).Select(f => $"Frf.{f.Name}");
+        var names = CoreSemantics.FlagCatalog.Names.Where(f => (flags & f.Flag) != 0).Select(f => $"frf.{f.Name}");
         return string.Join(" / ", names);
     }
 

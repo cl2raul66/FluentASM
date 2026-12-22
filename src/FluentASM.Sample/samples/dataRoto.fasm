@@ -8,7 +8,7 @@ demoRoto
                 d.id(main)
                 d.returns(gpr0)
                 d.run(() -> {
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
         })

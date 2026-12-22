@@ -1,0 +1,25 @@
+bucleSobreInvalidado
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    gpr1.copy(defaultValue)
+                    ipr.flowCall(c -> c.target(eco).inputs(gpr1).output(gpr0))
+                @ciclo:
+                    (ipr; gpr1.decrement).flowLoop(@ciclo)
+                    ipr.flowStackJump()
+                })
+            })
+
+            rt.define(d -> {
+                d.id(eco)
+                d.returns(gpr0)
+                d.run((arg1<Byte:8>) -> {
+                    gpr0.copy(arg1)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

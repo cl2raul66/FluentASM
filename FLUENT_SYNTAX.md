@@ -62,8 +62,8 @@ miCalculadoraCli
                 d.run(() -> {
                     gpr1.copy([numA])
                     gpr2.copy([numB])
-                    Ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
-                    Ipr.flowStackJump()
+                    ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
+                    ipr.flowStackJump()
                 })
             })
 
@@ -73,7 +73,7 @@ miCalculadoraCli
                 d.run((arg1<Byte:8>, arg2<Byte:8>) -> {
                     gpr0.copy(arg1)
                     gpr0.add(arg2)
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
 
@@ -91,13 +91,14 @@ El lenguaje es **estrictamente sensible a mayúsculas y minúsculas**.
 | Elemento | Convención | Ejemplos |
 |---|---|---|
 | Registros de propósito general | `gpr` + índice, camelCase | `gpr0`–`gpr15` (nunca `GprN`) |
-| Otras unidades, magnitudes y palabras clave físicas | `PascalCase` | `Frf`, `Ipr`, `Stack`, `Cpu`, `Port`, `Bit`, `Byte` |
+| Unidades de estado (`ipr`, `frf`) | minúsculas | `ipr`, `frf` (nunca `Ipr`, `Frf`) |
+| Otras unidades, magnitudes y palabras clave físicas | `PascalCase` | `Stack`, `Cpu`, `Port`, `Bit`, `Byte` |
 | Verbos, miembros y porciones | `camelCase` y operador `:` | `copy`, `add`, `flowCall`, `gpr0:32`, `gpr0:8..15` |
 | Identificadores de usuario | `camelCase` | `miCalculadoraCli`, `numA`, `sumar` |
 | Etiquetas locales | `@` + `camelCase` | `@bucle`, `@fin` |
 | Comentarios | `//` o `/* ... */` | `// nota de línea`, `/* bloque */` |
 
-> `GprN` y los nombres históricos (`Rax`, `Eax`, etc.) no son canónicos: el compilador los diagnostica (`FASM3012`) y sugiere `gprN` y la porción `:` equivalente. Las porciones de `gprN` se escriben siempre con `:` (`gpr0:32`), no con `.low32`.
+> `GprN`, `Ipr`, `Frf` y los nombres históricos (`Rax`, `Eax`, etc.) no son canónicos: el compilador los diagnostica (`FASM3012`) y sugiere `ipr`, `frf`, `gprN` y la porción `:` equivalente. Las porciones de `gprN` se escriben siempre con `:` (`gpr0:32`), no con `.low32`.
 
 ### 3.2 Literales numéricos estructurales y de datos
 
@@ -116,11 +117,11 @@ No existen literales de coma flotante ni de carácter aislado en instrucciones.
 
 | Símbolo / Forma | Regla | Ejemplo |
 |---|---|---|
-| **`()`** | Realmente vacío (sin parámetros ni argumentos) | `d.run(() -> { ... })`, `Ipr.flowStackJump()` |
+| **`()`** | Realmente vacío (sin parámetros ni argumentos) | `d.run(() -> { ... })`, `ipr.flowStackJump()` |
 | **`(_)` o `_`** | Implícito por plantilla (elemento único o configuración por defecto) | `.routines(_ -> { ... })` |
 | **`(x, y)`** | Lista homogénea del mismo tipo y en orden | `.inputs(gpr1, gpr2)`, `(arg1<Byte:8>, arg2<Byte:8>)` |
-| **`(x;y)`** | Par ordenado de registros `(alto;bajo)` para `multiply`/`divide` | `(gpr2;gpr0).multiply(gpr3)`, `(gpr2;gpr0).divide(gpr3)` |
-| **`.`** | Navegación *type-state*, acceso a miembro/bandera o invocación de acción | `Frf.zero`, `Ipr.current`, `gpr0.copy(...)` |
+| **`(x;y)`** | Par ordenado `(alto;bajo)` para `multiply`/`divide`, o tupla de efectos para `flowLoop` | `(gpr2;gpr0).multiply(gpr3)`, `(ipr; gpr1.decrement).flowLoop(@lbl)` |
+| **`.`** | Navegación *type-state*, acceso a miembro/bandera o invocación de acción | `frf.zero`, `ipr.current`, `gpr0.copy(...)` |
 | **`:`** | Porción de `gprN` y calificación de magnitud/medida física | `gpr0:32`, `gpr0:8..15`, `Bit:64`, `Byte:8` |
 | **`<...>`** | Especificación de capacidad/ancho en definiciones o entradas | `dt.define<Byte:8>(...)`, `arg1<Byte:8>` |
 | **`{ ... }`** | Bloque legible de declaraciones o instrucciones | `d.run(() -> { ... })` |
@@ -130,8 +131,8 @@ No existen literales de coma flotante ni de carácter aislado en instrucciones.
 
 1. **Un solo argumento por verbo de acción:** Las acciones fluidas dentro del cuerpo (`destino.verbo(fuente)`) reciben un único argumento; la coma `,` queda reservada exclusivamente para listas homogéneas (`.inputs(...)`, lista de entradas de `d.run(...)` o lista de bytes en `.value(...)`).
 2. **Estado vs. Acción ejecutada:**
-   - **Sin paréntesis `()`:** señala una parte física o estado (`gpr0:32`, `Frf.zero`, `Ipr.current`). No genera instrucción por sí solo.
-   - **Con paréntesis `()`:** representa una instrucción real que el procesador ejecuta (`gpr0.copy(...)`, `Cpu.halt()`, `Ipr.flowStackJump()`).
+   - **Sin paréntesis `()`:** señala una parte física o estado (`gpr0:32`, `frf.zero`, `ipr.current`). No genera instrucción por sí solo.
+   - **Con paréntesis `()`:** representa una instrucción real que el procesador ejecuta (`gpr0.copy(...)`, `Cpu.halt()`, `ipr.flowStackJump()`).
 3. **Prohibido inventar propiedades sobre constructores o registros:** Después de un `.`, el editor y el compilador solo aceptan miembros pertenecientes al tipo del receptor (nunca nombres de usuario como `rt.sumar` o `gpr0.sumar`). Los nombres definidos por el usuario se pasan como identificador dentro de métodos dedicados (`d.id(sumar)`, `c.target(sumar)`).
 4. **Una acción por línea en bloques:** En el cuerpo de `d.run(...)` se escribe una instrucción por línea para favorecer la lectura y depuración. En las configuraciones declarativas (`d -> d.id(...).value(...)`) sí se encadenan propiedades del mismo descriptor.
 
@@ -169,7 +170,7 @@ Un literal numérico dentro de `.execute(...)` solo es válido cuando describe *
 - Índice de registro (`gpr0`–`gpr15`) y porciones asociadas (`gpr0:32`, `gpr0:8..15`)
 - Ancho o capacidad (`Bit:3`, `Byte:8`)
 - Desplazamiento de dirección (`[gpr5 - 16]`)
-- Estado de bandera (`Frf.carry(1)`, `Frf.carry(0)`)
+- Estado de bandera (`frf.carry(1)`, `frf.carry(0)`)
 - Dirección de puerto hardware (`Port[0x03F8]`)
 
 ### 5.2 Estado base limpio: `defaultValue`
@@ -211,7 +212,7 @@ rt.define(d -> {
     d.run((arg1<Byte:8>, arg2<Byte:8>) -> {
         gpr0.copy(arg1)
         gpr0.add(arg2)
-        Ipr.flowStackJump()
+        ipr.flowStackJump()
     })
 })
 ```
@@ -224,44 +225,48 @@ rt.define(d -> {
 ### 6.2 Cierre explícito de rutinas
 
 Toda rutina debe cerrar cada camino de ejecución de forma explícita:
-- `Ipr.flowStackJump()` — retorna a quien llamó extrayendo la dirección de la pila (`Stack`).
+- `ipr.flowStackJump()` — retorna a quien llamó extrayendo la dirección de la pila (`Stack`).
 - `Cpu.halt()` — detiene el procesador (válido en rutinas *bare metal* que no retornan a ningún arrancador superior).
 
-### 6.3 Llamadas con contrato visible (`Ipr.flowCall`)
+### 6.3 Llamadas con contrato visible (`ipr.flowCall`)
 
 Para invocar una rutina que recibe entradas y produce salida:
 
 ```fasm
-Ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
+ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
 ```
 
 Si la rutina no recibe entradas ni devuelve valor, puede abreviarse:
 
 ```fasm
-Ipr.flowCall(miRutina)
+ipr.flowCall(miRutina)
 ```
 
 **Reglas de Seguridad Tipo 1 en `flowCall`:**
 1. El compilador verifica que cada registro listado en `.inputs(...)` haya sido cargado previamente con un tamaño compatible con la rutina destino.
 2. El compilador verifica que `.output(...)` coincida con `d.returns(...)` de la rutina destino.
-3. **Invalidación lógica post-llamada:** al regresar de `Ipr.flowCall(...)`, el compilador marca lógicamente los registros usados en `.inputs(...)` como consumidos/no confiables (sin insertar instrucciones ocultas). Si se intenta volver a leerlos sin recargarlos antes, se emite error de compilación.
+3. **Invalidación lógica post-llamada:** al regresar de `ipr.flowCall(...)`, el compilador marca lógicamente los registros usados en `.inputs(...)` como consumidos/no confiables (sin insertar instrucciones ocultas). Si se intenta volver a leerlos sin recargarlos antes, se emite error de compilación.
 
-### 6.4 Saltos, etiquetas locales y condiciones (`Ipr` y `Frf`)
+### 6.4 Saltos, etiquetas locales y condiciones (`ipr` y `frf`)
 
 Las etiquetas locales llevan prefijo `@` y solo son visibles dentro de su rutina:
 
 ```fasm
 @bucle:
     // instrucciones
-    Ipr.flowJump(@bucle if Frf.notEqual)
+    ipr.flowJump(@bucle if frf.notEqual)
 ```
 
-Las condiciones consultan el registro de banderas `Frf`:
-- **Banderas físicas directas:** `Frf.zero`, `Frf.carry`, `Frf.overflow`, `Frf.parity` (precedibles por `not`, p. ej. `not Frf.zero`).
-- **Alias legibles equivalentes (sin signo):** `Frf.equal`, `Frf.notEqual`, `Frf.below`, `Frf.belowOrEqual`, `Frf.above`, `Frf.aboveOrEqual`.
-- No se ofrecen comparaciones con signo (`Frf.less`, `Frf.lessOrEqual`, `Frf.greater`, `Frf.greaterOrEqual`) ni `Frf.sign`.
+Las condiciones consultan el registro de banderas `frf`:
+- **Banderas físicas directas:** `frf.zero`, `frf.carry`, `frf.overflow`, `frf.parity` (precedibles por `not`, p. ej. `not frf.zero`).
+- **Alias legibles equivalentes (sin signo):** `frf.equal`, `frf.notEqual`, `frf.below`, `frf.belowOrEqual`, `frf.above`, `frf.aboveOrEqual`.
+- No se ofrecen comparaciones con signo (`frf.less`, `frf.lessOrEqual`, `frf.greater`, `frf.greaterOrEqual`) ni `frf.sign`.
 
 El compilador rastrea qué instrucciones definen o dejan indefinida cada bandera; leer una bandera indefinida en un salto condicional produce error (`FASM4xxx`).
+
+### 6.5 Bucles con contador completo (`flowLoop`)
+
+`flowLoop` declara en su receptor la tupla explícita de efectos que realiza: `(ipr; gpr1.decrement).flowLoop(@etiqueta)`. El contador es `gpr1` completo (64 bits, con `REX.W`), debe estar cargado antes del bucle (`FASM5006`) y queda modificado tras él. La forma antigua `ipr.flowLoop(@etiqueta)` y las anotaciones de efectos que el verbo no realiza se rechazan con `FASM4001`; la etiqueta es local y debe caber en `rel8` (`FASM4022`).
 
 ## 7. Verbos Comunes
 
@@ -272,12 +277,12 @@ Los siguientes verbos forman la base común del lenguaje (el soporte exacto, reg
 | **Transferencia y memoria** | `copy`, `loadAddress`, `exchange`, `conditionalCopy`, `copyBlock`, `fillBlock` |
 | **Aritmética entera** | `add`, `sub`, `addWithCarry`, `subWithBorrow`, `increment`, `decrement`, `negate`, `multiply`, `divide`, `compare` |
 | **Lógica y bits** | `and`, `or`, `xor`, `not`, `test`, `shiftLeft`, `shiftRightLogical`, `rotateLeft`, `rotateRight`, `testBit`, `setBit`, `clearBit`, `toggleBit` |
-| **Banderas (`Frf`)** | `carry(1 \| 0 \| not)`, `direction(1 \| 0)`, `interrupt(1 \| 0)` |
-| **Flujo (`Ipr`)** | `flowJump`, `flowCall`, `flowStackJump`, `flowLoop` |
+| **Banderas (`frf`)** | `carry(1 \| 0 \| not)`, `direction(1 \| 0)`, `interrupt(1 \| 0)` |
+| **Flujo (`ipr`)** | `flowJump`, `flowCall`, `flowStackJump`, `flowLoop` |
 | **Pila (`Stack`)** | `Stack.push`, `pop(Stack)`, `Stack.reserve`, `Stack.release` |
 | **Hardware (*bare metal*)** | `Cpu.noOperation`, `Cpu.pause`, `Cpu.halt`, `Port[...]` |
 
-> `multiply` y `divide` son verbos comunes con receptor de **par de registros** en la forma canónica `(gpr2;gpr0)` (alto;bajo) y un único argumento fuente; en x64 emiten `MUL`/`DIV` sin signo. No existen `multiplyWide`, `divideSigned` ni `signExtend`, y no se exponen instrucciones con signo (`IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD`, `SAR`) ni comparaciones con signo (`JL`/`JGE`/`JLE`/`JG`). `copy` es el único verbo de transferencia con cambio de ancho: extiende con ceros cuando la fuente es más angosta que un registro destino y rechaza con `FASM3022` una fuente más ancha que el destino o que la capacidad de memoria; no existe `copyUnsigned`.
+> `multiply` y `divide` son verbos comunes con receptor de **par de registros** en la forma canónica `(gpr2;gpr0)` (alto;bajo) y un único argumento fuente; en x64 emiten `MUL`/`DIV` sin signo. `flowLoop` usa la tupla de efectos `(ipr; gpr1.decrement)` y su contador es `gpr1` completo. No existen `multiplyWide`, `divideSigned` ni `signExtend`, y no se exponen instrucciones con signo (`IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD`, `SAR`) ni comparaciones con signo (`JL`/`JGE`/`JLE`/`JG`). `copy` es el único verbo de transferencia con cambio de ancho: extiende con ceros cuando la fuente es más angosta que un registro destino y rechaza con `FASM3022` una fuente más ancha que el destino o que la capacidad de memoria; no existe `copyUnsigned`.
 
 ## 8. Gramática Formal Común (EBNF resumida)
 
@@ -336,7 +341,7 @@ unidad           = "Bit" | "Byte"
 
 Para mantener el diseño honesto y evitar abstracciones inventadas sin respaldo en hardware real:
 
-1. **Ya unificado desde la Fase 1:** la estructura de proyecto `.fproj` + `sourcesCode.fasm`, el modelo `Bit`/`Byte`, la prohibición de datos duros en `.execute`, `defaultValue`, el patrón `destino.verbo(fuente)`, los contratos `Ipr.flowCall(c -> ...)` y los verbos comunes (§7).
+1. **Ya unificado desde la Fase 1:** la estructura de proyecto `.fproj` + `sourcesCode.fasm`, el modelo `Bit`/`Byte`, la prohibición de datos duros en `.execute`, `defaultValue`, el patrón `destino.verbo(fuente)`, los contratos `ipr.flowCall(c -> ...)` y los verbos comunes (§7).
 2. **Específico por arquitectura:** el archivo físico de registros (`gpr0`–`gpr15` en x64) y sus porciones se toman de la guía de la arquitectura destino ([FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md)). Lo mismo vale para direccionamiento, banderas, endianness, alineación, convención de llamada y codificación.
 3. **Un lenguaje, no varios:** no se crea una sintaxis distinta por CPU. El compilador selecciona un **descriptor de target** a partir de `architecture` y el mismo fuente común se traduce al backend correspondiente.
 4. **Mismo resultado observable, no mismos bytes:** un programa escrito solo con el núcleo común debe producir el mismo efecto en todas las arquitecturas soportadas. Los bytes, registros físicos y codificaciones pueden diferir; la verificación se hace ejecutando cada imagen en su entorno real o emulado.
@@ -352,5 +357,5 @@ Para mantener el diseño honesto y evitar abstracciones inventadas sin respaldo 
 | `FASM2xxx` | Nombre de proyecto vs `.fproj`, duplicados, datos duros prohibidos dentro de `.execute(...)` |
 | `FASM3xxx` | Mezcla inválida entre `Bit` y `Byte`, anchos o porciones incompatibles, nombres legacy prohibidos |
 | `FASM4xxx` | Verbo no válido para el receptor, direccionamiento inválido, lectura de bandera indefinida en salto |
-| `FASM5xxx` | Desajuste en contrato de `Ipr.flowCall`, lectura de registro invalidado tras llamada, pila desalineada |
+| `FASM5xxx` | Desajuste en contrato de `ipr.flowCall`, lectura de registro invalidado tras llamada, pila desalineada |
 | `FASM9xxx` | Error interno del compilador |

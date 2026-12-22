@@ -5,7 +5,7 @@ memoriaSinCapacidad
                 d.id(main)
                 d.run(() -> {
                     [gpr3].copy(gpr0)
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
         })

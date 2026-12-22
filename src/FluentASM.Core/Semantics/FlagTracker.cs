@@ -4,7 +4,7 @@ using FluentASM.Core.Syntax.Ast;
 namespace FluentASM.Core.Semantics;
 
 /// <summary>
-/// Rastrea de forma lineal, dentro de una rutina, qué banderas de <c>Frf</c>
+/// Rastrea de forma lineal, dentro de una rutina, qué banderas de <c>frf</c>
 /// están definidas y emite <c>FASM4012</c> cuando una condición lee una bandera
 /// que la instrucción previa dejó indefinida.
 /// </summary>
@@ -38,7 +38,7 @@ internal sealed class FlagTracker
         {
             if (expression is not MemberAccessSyntax
                 {
-                    Receiver: IdentifierExpressionSyntax { Identifier.Text: "Frf" },
+                    Receiver: IdentifierExpressionSyntax { Identifier.Text: "frf" },
                 } member)
             {
                 continue;

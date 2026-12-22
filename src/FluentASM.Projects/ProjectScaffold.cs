@@ -201,7 +201,7 @@ public static class ProjectScaffold
             "            rt.define(d -> {",
             $"                d.id({RoutineId(options)})",
             "                d.run(() -> {",
-            "                    Ipr.flowStackJump()",
+            "                    ipr.flowStackJump()",
             "                })",
             "            })",
             "        })",

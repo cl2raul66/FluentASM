@@ -12,10 +12,10 @@ public enum RegisterUnit
     /// <summary>Registro de propósito general <c>gprN</c>.</summary>
     Gpr,
 
-    /// <summary>Registro de banderas <c>Frf</c>.</summary>
+    /// <summary>Registro de banderas <c>frf</c>.</summary>
     Frf,
 
-    /// <summary>Puntero de instrucción <c>Ipr</c>.</summary>
+    /// <summary>Puntero de instrucción <c>ipr</c>.</summary>
     Ipr,
 
     /// <summary>Pila <c>Stack</c> (sobre <c>gpr4</c>).</summary>
@@ -43,7 +43,7 @@ public enum RegisterView
     /// <summary>Porción de bits 8–15 (<c>gprN:8..15</c>; solo <c>gpr0</c>–<c>gpr3</c>).</summary>
     High8,
 
-    /// <summary>Miembro semántico de <c>Frf</c> o <c>Ipr</c> (por ejemplo <c>Frf.zero</c>).</summary>
+    /// <summary>Miembro semántico de <c>frf</c> o <c>ipr</c> (por ejemplo <c>frf.zero</c>).</summary>
     Member,
 
     /// <summary>Porción desconocida; el validador la reporta como <c>FASM3014</c>.</summary>
@@ -90,8 +90,8 @@ public readonly record struct RegisterReference(
             RegisterView.High8 => $"gpr{Index}:8..15",
             _ => $"gpr{Index}:<inválida>",
         },
-        RegisterUnit.Frf => Member is null ? "Frf" : $"Frf.{Member}",
-        RegisterUnit.Ipr => Member is null ? "Ipr" : $"Ipr.{Member}",
+        RegisterUnit.Frf => Member is null ? "frf" : $"frf.{Member}",
+        RegisterUnit.Ipr => Member is null ? "ipr" : $"ipr.{Member}",
         RegisterUnit.Stack => "Stack",
         RegisterUnit.Cpu => "Cpu",
         _ => "<desconocido>",
@@ -200,8 +200,8 @@ public static class RegisterModel
 
         var unit = text switch
         {
-            "Frf" => RegisterUnit.Frf,
-            "Ipr" => RegisterUnit.Ipr,
+            "frf" => RegisterUnit.Frf,
+            "ipr" => RegisterUnit.Ipr,
             "Stack" => RegisterUnit.Stack,
             "Cpu" => RegisterUnit.Cpu,
             _ => RegisterUnit.None,
@@ -341,13 +341,15 @@ public static class RegisterModel
             ["Esp"] = "gpr4:32",
             ["Sp"] = "gpr4:16",
             ["Spl"] = "gpr4:8",
-            ["RIP"] = "Ipr.current",
-            ["Rip"] = "Ipr.current",
-            ["RFLAGS"] = "Frf",
-            ["rFlags"] = "Frf",
-            ["rflags"] = "Frf",
-            ["EFLAGS"] = "Frf",
-            ["Eflags"] = "Frf",
+            ["RIP"] = "ipr.current",
+            ["Rip"] = "ipr.current",
+            ["Ipr"] = "ipr",
+            ["RFLAGS"] = "frf",
+            ["Frf"] = "frf",
+            ["rFlags"] = "frf",
+            ["rflags"] = "frf",
+            ["EFLAGS"] = "frf",
+            ["Eflags"] = "frf",
             ["Mov"] = "copy",
             ["Movzx"] = "copy",
             ["copyUnsigned"] = "copy",

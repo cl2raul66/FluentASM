@@ -5,7 +5,7 @@ copyUnsignedRetirado
                 d.id(main)
                 d.run(() -> {
                     gpr0.copyUnsigned(gpr1)
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
         })

@@ -7,7 +7,7 @@ namespace FluentASM.Core.Semantics;
 /// <summary>
 /// Valida verbos, número de argumentos, tuplas de receptor, direccionamiento
 /// SIB y copias memoria → memoria, y calcula el efecto de cada instrucción
-/// sobre <c>Frf</c>.
+/// sobre <c>frf</c>.
 /// </summary>
 internal sealed class VerbValidator
 {
@@ -49,7 +49,14 @@ internal sealed class VerbValidator
         }
 
         var receiverShape = VerbCatalog.ShapeOf(action.Receiver, symbols, routine);
-        if ((definition.Receivers & receiverShape) == 0)
+        if (action.Verb.Text == "flowLoop")
+        {
+            if (!ValidateFlowLoopReceiver(action))
+            {
+                return;
+            }
+        }
+        else if ((definition.Receivers & receiverShape) == 0)
         {
             diagnostics.Error(
                 DiagnosticIds.InvalidVerb,
@@ -95,7 +102,7 @@ internal sealed class VerbValidator
         }
     }
 
-    /// <summary>Obtiene el efecto de una instrucción sobre <c>Frf</c>.</summary>
+    /// <summary>Obtiene el efecto de una instrucción sobre <c>frf</c>.</summary>
     public static FlagEffect EffectOf(ActionStatementSyntax action)
     {
         ArgumentNullException.ThrowIfNull(action);
@@ -115,7 +122,7 @@ internal sealed class VerbValidator
         }
 
         if (action.Verb.Text == "pop"
-            && action.Receiver is IdentifierExpressionSyntax { Identifier.Text: "Frf" })
+            && action.Receiver is IdentifierExpressionSyntax { Identifier.Text: "frf" })
         {
             return new FlagEffect(FlagSet.All, FlagSet.None);
         }
@@ -146,7 +153,7 @@ internal sealed class VerbValidator
                 {
                     Error(
                         DiagnosticIds.InvalidVerb,
-                        "Stack.push solo admite un registro gpr o Frf.",
+                        "Stack.push solo admite un registro gpr o frf.",
                         action.Arguments[0]);
                 }
 
@@ -181,7 +188,7 @@ internal sealed class VerbValidator
                 {
                     Error(
                         DiagnosticIds.InvalidVerb,
-                        "conditionalCopy requiere una fuente condicionada: 'gpr0.conditionalCopy(gpr1 if Frf.equal)'.",
+                        "conditionalCopy requiere una fuente condicionada: 'gpr0.conditionalCopy(gpr1 if frf.equal)'.",
                         action.Arguments[0]);
                 }
 
@@ -199,11 +206,11 @@ internal sealed class VerbValidator
                 break;
 
             case "flowLoop":
-                if (!IsValidFlowTarget(action.Arguments[0]))
+                if (action.Arguments[0] is not LabelReferenceSyntax)
                 {
                     Error(
                         DiagnosticIds.InvalidVerb,
-                        "flowLoop solo admite una etiqueta local o un registro de dirección.",
+                        "flowLoop solo admite una etiqueta local: '(ipr; gpr1.decrement).flowLoop(@etiqueta)'.",
                         action.Arguments[0]);
                 }
 
@@ -228,7 +235,7 @@ internal sealed class VerbValidator
                 {
                     Error(
                         DiagnosticIds.InvalidVerb,
-                        $"Frf.{verb} solo admite el estado 0, 1 o not.",
+                        $"frf.{verb} solo admite el estado 0, 1 o not.",
                         action.Arguments[0]);
                 }
 
@@ -311,11 +318,11 @@ internal sealed class VerbValidator
     {
         switch (condition)
         {
-            case FlagConditionSyntax { Flag: MemberAccessSyntax { Receiver: IdentifierExpressionSyntax { Identifier.Text: "Frf" } } member }
+            case FlagConditionSyntax { Flag: MemberAccessSyntax { Receiver: IdentifierExpressionSyntax { Identifier.Text: "frf" } } member }
                 when !FlagCatalog.TryGetFlags(member.Member.Text, out _):
                 diagnostics.Error(
                     DiagnosticIds.InvalidVerb,
-                    $"'{member.Member.Text}' no es una bandera o alias válido de Frf.",
+                    $"'{member.Member.Text}' no es una bandera o alias válido de frf.",
                     member.Member.Location,
                     member.Member.Span);
                 break;
@@ -340,6 +347,46 @@ internal sealed class VerbValidator
         || (expression is IdentifierExpressionSyntax identifier
             && RegisterModel.TryResolveName(identifier.Identifier, out var register)
             && register.IsGpr);
+
+    /// <summary>
+    /// Valida el receptor de <c>flowLoop</c>: la tupla explícita de efectos
+    /// <c>(ipr; gpr1.decrement)</c>, con contador <c>gpr1</c> completo.
+    /// </summary>
+    private bool ValidateFlowLoopReceiver(ActionStatementSyntax action)
+    {
+        if (action.Receiver is not RegisterPairSyntax pair)
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "flowLoop exige la tupla de efectos '(ipr; gpr1.decrement).flowLoop(@etiqueta)'; "
+                + "la forma antigua 'ipr.flowLoop(@etiqueta)' ya no es válida.",
+                action.Receiver);
+            return false;
+        }
+
+        if (pair.High is not IdentifierExpressionSyntax { Identifier.Text: "ipr" })
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "El primer elemento de la tupla de flowLoop debe ser 'ipr': "
+                + "'(ipr; gpr1.decrement).flowLoop(@etiqueta)'.",
+                pair.High);
+            return false;
+        }
+
+        if (pair.Low is not MemberAccessSyntax { Receiver: var counter, Member.Text: "decrement" }
+            || !IsFullGpr(counter, 1))
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "El segundo elemento de la tupla de flowLoop debe ser 'gpr1.decrement': "
+                + "flowLoop solo realiza ese efecto sobre el contador completo gpr1 (64 bits).",
+                pair.Low);
+            return false;
+        }
+
+        return true;
+    }
 
     private static bool IsPair(ExpressionSyntax expression, int high, int low) =>
         expression is RegisterPairSyntax pair

@@ -5,7 +5,7 @@ copyCapacidadInsuficiente
                 d.id(main)
                 d.run(() -> {
                     Byte:1 [gpr3].copy(gpr0)
-                    Ipr.flowStackJump()
+                    ipr.flowStackJump()
                 })
             })
         })

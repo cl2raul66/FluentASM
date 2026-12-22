@@ -53,7 +53,15 @@ internal sealed class TypeValidator
 
         ValidateLiteralPolicy(action);
         ValidateVerbName(action.Verb);
-        ValidateReceiver(action.Receiver);
+        if (action.Verb.Text == "flowLoop" && action.Receiver is RegisterPairSyntax flowLoopPair)
+        {
+            ValidateReceiver(flowLoopPair.High);
+            ValidateFlowLoopEffect(flowLoopPair.Low);
+        }
+        else
+        {
+            ValidateReceiver(action.Receiver);
+        }
         ValidateMagnitudeContexts(action);
 
         foreach (var argument in action.Arguments)
@@ -143,6 +151,24 @@ internal sealed class TypeValidator
         }
     }
 
+    /// <summary>
+    /// Valida el segundo elemento de la tupla de <c>flowLoop</c>: el miembro
+    /// <c>.decrement</c> sobre un <c>gpr</c> es una anotación de efecto, no una
+    /// porción de registro; el validador de verbos comprueba que sea exactamente
+    /// <c>gpr1.decrement</c>.
+    /// </summary>
+    private void ValidateFlowLoopEffect(ExpressionSyntax expression)
+    {
+        if (expression is MemberAccessSyntax { Receiver: IdentifierExpressionSyntax baseIdentifier }
+            && TryGetGprIndexIncludingLegacy(baseIdentifier.Identifier.Text, out _))
+        {
+            ValidateIdentifierName(baseIdentifier.Identifier);
+            return;
+        }
+
+        ValidateReceiver(expression);
+    }
+
     private void ValidateValue(ExpressionSyntax value)
     {
         switch (value)
@@ -210,7 +236,7 @@ internal sealed class TypeValidator
         }
 
         var unit = baseIdentifier.Identifier.Text;
-        if (unit is "Frf" or "Ipr")
+        if (unit is "frf" or "ipr")
         {
             return;
         }
@@ -242,7 +268,7 @@ internal sealed class TypeValidator
         }
 
         var unit = baseIdentifier.Identifier.Text;
-        if (unit is not ("Frf" or "Ipr" or "Stack" or "Cpu"))
+        if (unit is not ("frf" or "ipr" or "Stack" or "Cpu"))
         {
             ValidateValueIdentifier(baseIdentifier);
         }
@@ -350,6 +376,13 @@ internal sealed class TypeValidator
         }
 
         if (RegisterModel.TryResolveName(identifier.Identifier, out _))
+        {
+            return;
+        }
+
+        // ValidateIdentifierName ya emitió FASM3012 con la sugerencia al nombre
+        // canónico; no se duplica como símbolo desconocido.
+        if (RegisterModel.TryGetLegacySuggestion(name, out _))
         {
             return;
         }
@@ -670,7 +703,7 @@ internal sealed class TypeValidator
         }
 
         if (action.Receiver is IdentifierExpressionSyntax receiver
-            && receiver.Identifier.Text == "Ipr")
+            && receiver.Identifier.Text == "ipr")
         {
             ReportIprCopy(receiver.Identifier);
             return;
@@ -679,7 +712,7 @@ internal sealed class TypeValidator
         foreach (var argument in action.Arguments)
         {
             if (argument is IdentifierExpressionSyntax identifier
-                && identifier.Identifier.Text == "Ipr")
+                && identifier.Identifier.Text == "ipr")
             {
                 ReportIprCopy(identifier.Identifier);
             }
@@ -690,7 +723,7 @@ internal sealed class TypeValidator
     {
         diagnostics.Error(
             DiagnosticIds.IprDirectCopy,
-            "Ipr no se lee ni se escribe con '.copy'; usa 'gpr0.copy(Ipr.current)' o los verbos Ipr.flow*.",
+            "ipr no se lee ni se escribe con '.copy'; usa 'gpr0.copy(ipr.current)' o los verbos ipr.flow*.",
             token.Location,
             token.Span);
     }
@@ -839,7 +872,7 @@ internal sealed class TypeValidator
     }
 
     private bool IsStructuralFlagState(ActionStatementSyntax action) =>
-        action.Receiver is IdentifierExpressionSyntax { Identifier.Text: "Frf" }
+        action.Receiver is IdentifierExpressionSyntax { Identifier.Text: "frf" }
         && FlagVerbs.Contains(action.Verb.Text, StringComparer.Ordinal)
         && action.Arguments.Count == 1
         && action.Arguments[0] is IntegerLiteralSyntax { Value: 0 or 1 } or NotValueSyntax;

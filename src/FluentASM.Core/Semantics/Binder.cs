@@ -16,7 +16,7 @@ internal sealed class Binder
     [
         "Bit", "Byte", "KiloBit", "MegaBit", "GigaBit", "TeraBit",
         "KiloByte", "MegaByte", "GigaByte", "TeraByte",
-        "defaultValue", "Port", "Frf", "Ipr", "Stack", "Cpu",
+        "defaultValue", "Port", "frf", "ipr", "Stack", "Cpu",
     ];
 
     private readonly DiagnosticBag diagnostics;
