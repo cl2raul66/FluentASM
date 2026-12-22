@@ -383,6 +383,12 @@ internal sealed class X64InstructionEncoder
                 return;
             }
 
+            if (TryGetDataLength(argument, out var dataLength))
+            {
+                EncodeCopyDataLength(dataLength);
+                return;
+            }
+
             if (TryResolveRegister(action.Receiver, out _, out var destination))
             {
                 if (!TryMakeRmOperand(argument, out var source) || source.Memory is null && source.Register is null)
@@ -473,6 +479,220 @@ internal sealed class X64InstructionEncoder
             output.Add(EmitRm([0x31], 4, w: false, zero, new X64RmOperand(zero, null), text));
         }
 
+        private bool TryGetDataLength(ExpressionSyntax expression, out DataSymbol data)
+        {
+            if (expression is MemberAccessSyntax
+                {
+                    Receiver: IdentifierExpressionSyntax baseIdentifier,
+                    Member.Text: "length",
+                }
+                && host.TryGetDataSymbol(baseIdentifier.Identifier.Text, out data))
+            {
+                return true;
+            }
+
+            data = null!;
+            return false;
+        }
+
+        private void EncodeCopyDataLength(DataSymbol data)
+        {
+            var value = data.ByteSize;
+
+            if (TryResolveRegister(action.Receiver, out _, out var destination))
+            {
+                if (!FitsImmediate(value, destination.Size))
+                {
+                    ReportWidthMismatch(
+                        destination.Size * 8L,
+                        RequiredBits(value),
+                        memoryDestination: false,
+                        constantLengthOf: data.Name);
+                    return;
+                }
+
+                EmitMoveImmediate(destination, value, $"mov {Describe(action.Receiver)}, 0x{value:X}");
+                return;
+            }
+
+            if (action.Receiver is MemoryOperandSyntax memory)
+            {
+                var address = ResolveAddress(memory);
+                if (address is null)
+                {
+                    return;
+                }
+
+                var widthBits = MemoryWidthBits(memory);
+                if (widthBits is null || widthBits <= 0 || widthBits % 8 != 0)
+                {
+                    Report(
+                        DiagnosticIds.InvalidVerb,
+                        "'copy' de '.length' exige un destino de memoria con capacidad escalar Byte:1, Byte:2, Byte:4 o Byte:8.");
+                    return;
+                }
+
+                var size = (int)(widthBits.Value / 8);
+                if (size is not (1 or 2 or 4 or 8))
+                {
+                    Report(
+                        DiagnosticIds.InvalidVerb,
+                        "'copy' de '.length' exige un destino de memoria con capacidad escalar Byte:1, Byte:2, Byte:4 o Byte:8.");
+                    return;
+                }
+
+                if (!FitsImmediate(value, size))
+                {
+                    ReportWidthMismatch(
+                        widthBits.Value,
+                        RequiredBits(value),
+                        memoryDestination: true,
+                        constantLengthOf: data.Name);
+                    return;
+                }
+
+                if (size == 8 && value > int.MaxValue)
+                {
+                    Report(
+                        DiagnosticIds.InvalidVerb,
+                        $"La constante '{data.Name}.length' ({value}) no cabe en la forma inmediata x64 de 32 bits con extensión de signo para memoria; usa un registro intermedio.");
+                    return;
+                }
+
+                EmitMoveImmediateToMemory(address.Value, size, value, $"mov {Describe(action.Receiver)}, 0x{value:X}");
+                return;
+            }
+
+            Report(
+                DiagnosticIds.InvalidVerb,
+                "'copy' de '.length' exige un registro o una memoria escalar como destino.");
+        }
+
+        private void EmitMoveImmediate(X64Register destination, long value, string text)
+        {
+            var builder = new InstructionBuilder();
+            var rexBase = (byte)(0x40 | (destination.Extension & 1));
+
+            switch (destination.Size)
+            {
+                case 8:
+                    if (value is >= 0 and <= int.MaxValue)
+                    {
+                        builder.Add((byte)(rexBase | 0x08));
+                        builder.Add(0xC7);
+                        builder.Add((byte)(0xC0 | destination.Code));
+                        builder.AddImmediate(value, 4);
+                    }
+                    else
+                    {
+                        builder.Add((byte)(rexBase | 0x08));
+                        builder.Add((byte)(0xB8 + destination.Code));
+                        builder.AddImmediate(value, 8);
+                    }
+
+                    break;
+
+                case 4:
+                    if (destination.Extension != 0)
+                    {
+                        builder.Add(rexBase);
+                    }
+
+                    builder.Add((byte)(0xB8 + destination.Code));
+                    builder.AddImmediate(value, 4);
+                    break;
+
+                case 2:
+                    builder.Add(0x66);
+                    if (destination.Extension != 0)
+                    {
+                        builder.Add(rexBase);
+                    }
+
+                    builder.Add((byte)(0xB8 + destination.Code));
+                    builder.AddImmediate(value, 2);
+                    break;
+
+                case 1:
+                    if (!destination.High8 && (destination.RequiresRex || destination.Extension != 0))
+                    {
+                        builder.Add(rexBase);
+                    }
+
+                    builder.Add((byte)(0xB0 + destination.Code));
+                    builder.AddImmediate(value, 1);
+                    break;
+
+                default:
+                    Report(DiagnosticIds.InvalidVerb, "El registro destino no admite carga inmediata en Fase 1.");
+                    return;
+            }
+
+            output.Add(builder.Build(text));
+        }
+
+        private void EmitMoveImmediateToMemory(X64Address address, int size, long value, string text)
+        {
+            var builder = new InstructionBuilder();
+            WriteOperandSize(builder, size);
+            WriteRex(builder, w: size == 8, null, 0, address, null);
+            builder.Add(size == 1 ? (byte)0xC6 : (byte)0xC7);
+            WriteModRm(builder, 0, new X64RmOperand(null, address));
+            builder.AddImmediate(value, size == 8 ? 4 : size);
+            output.Add(builder.Build(text));
+        }
+
+        private void ReportWidthMismatch(
+            long destinationBits,
+            long sourceBits,
+            bool memoryDestination,
+            string? constantLengthOf = null)
+        {
+            var message = constantLengthOf is not null
+                ? $"El destino ocupa {destinationBits} bits y la constante '{constantLengthOf}.length' requiere {sourceBits} bits; "
+                    + "'copy' no trunca y exige que la constante quepa."
+                : memoryDestination
+                    ? $"La capacidad de memoria ocupa {destinationBits} bits y la fuente {sourceBits} bits; "
+                        + "'copy' no trunca y exige que la fuente quepa."
+                    : $"El destino ocupa {destinationBits} bits y la fuente {sourceBits} bits; "
+                        + $"'copy' no trunca: usa un destino de al menos {sourceBits} bits.";
+            Report(DiagnosticIds.WidthMismatch, message);
+        }
+
+        private static bool FitsImmediate(long value, int size)
+        {
+            if (value < 0)
+            {
+                return false;
+            }
+
+            return size switch
+            {
+                1 => value <= byte.MaxValue,
+                2 => value <= ushort.MaxValue,
+                4 => value <= uint.MaxValue,
+                _ => true,
+            };
+        }
+
+        private static long RequiredBits(long value)
+        {
+            var unsigned = (ulong)value;
+            if (unsigned == 0)
+            {
+                return 1;
+            }
+
+            var bits = 0;
+            while (unsigned != 0)
+            {
+                bits++;
+                unsigned >>= 1;
+            }
+
+            return bits;
+        }
+
         private void EncodeCopyExtension(
             ExpressionSyntax argument,
             X64Register destination,
@@ -516,15 +736,8 @@ internal sealed class X64InstructionEncoder
                 $"movzx {Describe(action.Receiver)}, {Describe(argument)}"));
         }
 
-        private void ReportWidthMismatch(long destinationBits, long sourceBits, bool memoryDestination)
-        {
-            var message = memoryDestination
-                ? $"La capacidad de memoria ocupa {destinationBits} bits y la fuente {sourceBits} bits; "
-                    + "'copy' no trunca y exige que la fuente quepa."
-                : $"El destino ocupa {destinationBits} bits y la fuente {sourceBits} bits; "
-                    + $"'copy' no trunca: usa un destino de al menos {sourceBits} bits.";
-            Report(DiagnosticIds.WidthMismatch, message);
-        }
+        private void ReportWidthMismatch(long destinationBits, long sourceBits, bool memoryDestination) =>
+            ReportWidthMismatch(destinationBits, sourceBits, memoryDestination, constantLengthOf: null);
 
         private long? MemoryWidthBits(MemoryOperandSyntax memory)
         {

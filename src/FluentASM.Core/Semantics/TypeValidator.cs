@@ -64,9 +64,10 @@ internal sealed class TypeValidator
         }
         ValidateMagnitudeContexts(action);
 
+        var allowDataLength = action.Verb.Text == "copy" && action.Arguments.Count == 1;
         foreach (var argument in action.Arguments)
         {
-            ValidateValue(argument);
+            ValidateValue(argument, allowDataLength);
         }
 
         ValidateHigh8Low8Conflict(action);
@@ -169,7 +170,7 @@ internal sealed class TypeValidator
         ValidateReceiver(expression);
     }
 
-    private void ValidateValue(ExpressionSyntax value)
+    private void ValidateValue(ExpressionSyntax value, bool allowDataLength = false)
     {
         switch (value)
         {
@@ -179,7 +180,7 @@ internal sealed class TypeValidator
                 break;
 
             case MemberAccessSyntax member:
-                ValidateMemberReference(member);
+                ValidateMemberReference(member, allowDataLength);
                 break;
 
             case RegisterSliceSyntax slice:
@@ -248,10 +249,16 @@ internal sealed class TypeValidator
                 $"La unidad '{unit}' no admite la porción '.{member.Member.Text}'.",
                 member.Member.Location,
                 member.Member.Span);
+            return;
+        }
+
+        if (symbols.TryGetData(baseIdentifier.Identifier.Text, out var data))
+        {
+            ValidateDataSymbolMember(member, data, allowLength: false);
         }
     }
 
-    private void ValidateMemberReference(MemberAccessSyntax member)
+    private void ValidateMemberReference(MemberAccessSyntax member, bool allowDataLength)
     {
         if (member.Receiver is not IdentifierExpressionSyntax baseIdentifier)
         {
@@ -268,10 +275,73 @@ internal sealed class TypeValidator
         }
 
         var unit = baseIdentifier.Identifier.Text;
-        if (unit is not ("frf" or "ipr" or "Stack" or "Cpu"))
+        if (unit is "frf" or "ipr" or "Stack" or "Cpu")
         {
-            ValidateValueIdentifier(baseIdentifier);
+            return;
         }
+
+        if (symbols.TryGetData(baseIdentifier.Identifier.Text, out var data))
+        {
+            ValidateDataSymbolMember(member, data, allowDataLength);
+            return;
+        }
+
+        ValidateValueIdentifier(baseIdentifier);
+    }
+
+    private void ValidateDataSymbolMember(MemberAccessSyntax member, DataSymbol data, bool allowLength)
+    {
+        if (member.Member.Text == "length")
+        {
+            if (allowLength)
+            {
+                return;
+            }
+
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                $"El miembro '.length' de '{data.Name}' solo puede usarse como fuente directa de 'copy'.",
+                member.Member.Location,
+                member.Member.Span);
+            return;
+        }
+
+        diagnostics.Error(
+            DiagnosticIds.InvalidDataMember,
+            $"El símbolo de datos '{data.Name}' no admite el miembro '.{member.Member.Text}'; solo se admite '.length' como fuente directa de 'copy'.",
+            member.Member.Location,
+            member.Member.Span);
+    }
+
+    private bool TryGetDataLength(ExpressionSyntax expression, out DataSymbol data)
+    {
+        if (expression is MemberAccessSyntax
+            {
+                Receiver: IdentifierExpressionSyntax baseIdentifier,
+                Member.Text: "length",
+            }
+            && symbols.TryGetData(baseIdentifier.Identifier.Text, out data))
+        {
+            return true;
+        }
+
+        data = null!;
+        return false;
+    }
+
+    private static bool DataLengthFitsBits(long bytes, long bits)
+    {
+        if (bits >= 64)
+        {
+            return true;
+        }
+
+        if (bits <= 0)
+        {
+            return false;
+        }
+
+        return (ulong)bytes <= (1UL << (int)bits) - 1;
     }
 
     /// <summary>
@@ -759,6 +829,23 @@ internal sealed class TypeValidator
     {
         if (action.Verb.Text != "copy" || action.Arguments.Count != 1)
         {
+            return;
+        }
+
+        if (TryGetDataLength(action.Arguments[0], out var data))
+        {
+            if (TryGetWidth(action.Receiver, out var destinationBits)
+                && !DataLengthFitsBits(data.ByteSize, destinationBits))
+            {
+                var argumentAnchor = SyntaxTraversal.FirstToken(action.Arguments[0]);
+                diagnostics.Error(
+                    DiagnosticIds.WidthMismatch,
+                    $"El destino ocupa {destinationBits} bits y la capacidad declarada de '{data.Name}' es de "
+                    + $"{data.ByteSize} byte(s); 'copy' no trunca y la constante '.length' debe caber.",
+                    argumentAnchor?.Location,
+                    action.Arguments[0].Span);
+            }
+
             return;
         }
 

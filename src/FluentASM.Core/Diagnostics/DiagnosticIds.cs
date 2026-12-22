@@ -110,6 +110,9 @@ public static class DiagnosticIds
     /// <summary>Una parte declara <c>entryPoint</c> u <c>output</c> propios.</summary>
     public const string ProjectPartHasEntryOrOutput = "FASM2020";
 
+    /// <summary>Miembro no admitido sobre un símbolo declarado en <c>.data</c> (solo se admite <c>.length</c>).</summary>
+    public const string InvalidDataMember = "FASM2021";
+
     // FASM3xxx — ATM (Bit/Byte), registros, porciones y banderas.
 
     /// <summary>Conflicto entre <c>gprN:8..15</c> y <c>gprM:8</c> con prefijo <c>REX</c> en la misma instrucción.</summary>
