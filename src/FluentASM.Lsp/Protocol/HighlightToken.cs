@@ -11,7 +11,7 @@ public enum HighlightTokenKind
     /// <summary>Identificador declarado por el usuario sin símbolo semántico resuelto.</summary>
     Identifier,
 
-    /// <summary>Registro físico o vista de registro (<c>Gpr0</c>, <c>Frf</c>, <c>Gpr1.low32</c>).</summary>
+    /// <summary>Registro físico o porción de registro (<c>gpr0</c>, <c>Frf</c>, <c>gpr1:32</c>).</summary>
     Register,
 
     /// <summary>Bandera física o alias de condición (<c>Frf.carry</c>).</summary>
@@ -26,7 +26,7 @@ public enum HighlightTokenKind
     /// <summary>Directiva de configuración (<c>define</c>, <c>id</c>, <c>routines</c>, ...).</summary>
     Directive,
 
-    /// <summary>Magnitud física (<c>Bit</c>, <c>Byte</c>, <c>KiloByte</c>).</summary>
+    /// <summary>Magnitud física (<c>bit</c>, <c>byte</c>, <c>kiloByte</c>).</summary>
     Magnitude,
 
     /// <summary>Literal entero decimal, hexadecimal o binario.</summary>

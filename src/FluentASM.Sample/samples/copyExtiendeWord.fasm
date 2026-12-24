@@ -1,0 +1,19 @@
+copyExtiendeWord
+    .data(dt -> {
+        dt.define<byte:2>(d -> d.id(x).value(0xEF, 0xBE))
+    })
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.returns(gpr0)
+                d.run(() -> {
+                    gpr0.copy(defaultValue)
+                    gpr0.decrement()
+                    gpr0.copy(x.value)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

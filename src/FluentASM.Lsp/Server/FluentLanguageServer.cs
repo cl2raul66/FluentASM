@@ -281,7 +281,14 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
         var token = tokens[index];
 
-        // 1. Member access: caret en el miembro (ej. copy en Gpr1.copy)
+        // 0. Porción de registro: gprN:32, gprN:16, gprN:8, gprN:8..15, gprN:64
+        var sliceHover = TryGetGprSliceHover(snapshot, tokens, index, offset);
+        if (sliceHover is not null)
+        {
+            return sliceHover;
+        }
+
+        // 1. Member access: caret en el miembro (ej. copy en gpr1.copy)
         if (token.Kind == TokenKind.Identifier &&
             index >= 2 &&
             tokens[index - 1].Kind == TokenKind.Dot &&
@@ -292,7 +299,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             return GetMemberHover(snapshot, receiverToken, memberToken, offset);
         }
 
-        // 1b. Member access: caret en el receptor (ej. Gpr1 en Gpr1.copy)
+        // 1b. Member access: caret en el receptor (ej. gpr1 en gpr1.copy)
         // Buscar hacia adelante: receptor . miembro
         if (token.Kind == TokenKind.Identifier &&
             index + 2 < tokens.Count &&
@@ -308,7 +315,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             }
         }
 
-        // 2. Identifier o palabra contextual simple: Gpr0, Frf, Ipr, Stack, Cpu, Port, Bit, Byte, etc.
+        // 2. Identifier o palabra contextual simple: gpr0, frf, ipr, Stack, cpu, port, bit, byte, etc.
         if (token.Kind == TokenKind.Identifier ||
             token.Kind == TokenKind.Magnitude ||
             token.Kind == TokenKind.Port ||
@@ -372,18 +379,11 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         // Resolver receptor físico
         if (RegisterModel.TryResolveName(receiverToken, out var receiverRef))
         {
-            // GprN
+            // gprN
             if (receiverRef.Unit == RegisterUnit.Gpr)
             {
-                // Primero intentar como vista del registro
-                var viewHover = GetGprViewHover(receiverRef, member, range);
-                if (viewHover != null)
-                {
-                    return viewHover;
-                }
-
-                // Luego intentar como verbo válido para GPR
-                var verbHover = GetVerbForReceiverHover("Gpr", receiverRef.Index, member, range);
+                // Primero verbos válidos para el registro
+                var verbHover = GetVerbForReceiverHover("gpr", receiverRef.Index, member, range);
                 if (verbHover != null)
                 {
                     return verbHover;
@@ -442,7 +442,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 }
             }
 
-            // Cpu
+            // cpu
             if (receiverRef.Unit == RegisterUnit.Cpu)
             {
                 var cpuHover = GetCpuMemberHover(member, range);
@@ -451,7 +451,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                     return cpuHover;
                 }
 
-                var verbHover = GetVerbForReceiverHover("Cpu", -1, member, range);
+                var verbHover = GetVerbForReceiverHover("cpu", -1, member, range);
                 if (verbHover != null)
                 {
                     return verbHover;
@@ -491,24 +491,88 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         return null;
     }
 
-    private static Hover? GetGprViewHover(RegisterReference receiver, string member, LspRange range)
+    private static Hover? TryGetGprSliceHover(
+        DocumentSnapshot snapshot,
+        IReadOnlyList<Token> tokens,
+        int index,
+        int offset)
     {
-        // Buscar vista válida en el catálogo
-        var gpr = LanguageCatalog.Gprs.FirstOrDefault(g => g.Index == receiver.Index);
-        if (gpr == null)
+        // Buscar el patrón gprN : Integer [.. Integer] alrededor del token bajo el cursor.
+        for (int start = Math.Max(0, index - 4); start <= index; start++)
         {
-            return null;
+            if (start + 2 >= tokens.Count ||
+                tokens[start].Kind != TokenKind.Identifier ||
+                !RegisterModel.TryGetGprIndex(tokens[start].Text, out int gprIndex) ||
+                gprIndex < 0 ||
+                gprIndex >= LanguageCatalog.Gprs.Count ||
+                tokens[start + 1].Kind != TokenKind.Colon ||
+                tokens[start + 2].Kind != TokenKind.Integer)
+            {
+                continue;
+            }
+
+            int last = start + 2;
+            string? endText = null;
+            if (last + 2 < tokens.Count &&
+                tokens[last + 1].Kind == TokenKind.DotDot &&
+                tokens[last + 2].Kind == TokenKind.Integer)
+            {
+                last += 2;
+                endText = tokens[last].Text;
+            }
+
+            if (offset < tokens[start].Span.Start || offset > tokens[last].Span.End)
+            {
+                continue;
+            }
+
+            if (!RegisterModel.TryParseView(tokens[start + 2].Text, endText, out RegisterView view))
+            {
+                return null;
+            }
+
+            GprDescriptor gpr = LanguageCatalog.Gprs[gprIndex];
+            string canonicalSuffix = view switch
+            {
+                RegisterView.Full => string.Empty,
+                RegisterView.Low32 => ":32",
+                RegisterView.Low16 => ":16",
+                RegisterView.Low8 => ":8",
+                RegisterView.High8 => ":8..15",
+                _ => string.Empty,
+            };
+            RegisterViewDescriptor? descriptor = gpr.ValidViews.FirstOrDefault(
+                candidate => candidate.Suffix == canonicalSuffix);
+            if (descriptor is null)
+            {
+                // La porción existe en otro GPR pero no en este (por ejemplo
+                // gpr4:8..15): el diagnóstico lo explica y el hover no debe
+                // presentarla como válida.
+                return null;
+            }
+
+            string label = view == RegisterView.Full
+                ? tokens[start].Text
+                : tokens[start].Text + ":" + tokens[start + 2].Text +
+                    (endText is null ? "" : ".." + endText);
+            string effect = descriptor.Effect;
+            int bits = view switch
+            {
+                RegisterView.Low32 => 32,
+                RegisterView.Low16 => 16,
+                RegisterView.Low8 or RegisterView.High8 => 8,
+                _ => 64,
+            };
+
+            var range = new LspRange(
+                snapshot.Lines.ToPosition(tokens[start].Span.Start),
+                snapshot.Lines.ToPosition(tokens[last].Span.End));
+            string markdown = $"**{label}**\n\n---\n- **Categoría:** Registros\n- **Descripción:** {effect}\n- **Ancho:** {bits} bits\n- **Registro físico:** {GetGprHardwareRef(gprIndex)}";
+
+            return new Hover(MarkupContent.Markdown(markdown), range);
         }
 
-        var view = gpr.ValidViews.FirstOrDefault(v => v.Suffix == "." + member || v.Name.Equals(member, StringComparison.OrdinalIgnoreCase));
-        if (view == null)
-        {
-            return null;
-        }
-
-        string markdown = $"**Gpr{receiver.Index}.{member}**\n\n---\n- **Categoría:** Registros\n- **Descripción:** {view.Effect}\n- **Ancho:** {view.Bits} bits\n- **Registro físico:** {GetGprHardwareRef(receiver.Index)}";
-
-        return new Hover(MarkupContent.Markdown(markdown), range);
+        return null;
     }
 
     private static Hover? GetFlagMemberHover(string member, LspRange range)
@@ -517,7 +581,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         if (FlagCatalog.TryGetFlags(member, out var flags) && flags != FlagSet.None)
         {
             string desc = FlagCatalog.Describe(flags);
-            string markdown = $"**Frf.{member}**\n\n---\n- **Categoría:** Banderas (Frf)\n- **Significado:** {GetPhysicalMeaning(member)}\n- **Bits evaluados:** {desc}\n- **Actualizada por:** {GetWhoUpdates(member)}";
+            string markdown = $"**frf.{member}**\n\n---\n- **Categoría:** Banderas (frf)\n- **Significado:** {GetPhysicalMeaning(member)}\n- **Bits evaluados:** {desc}\n- **Actualizada por:** {GetWhoUpdates(member)}";
 
             return new Hover(MarkupContent.Markdown(markdown), range);
         }
@@ -531,7 +595,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 .FirstOrDefault();
 
             string desc = FlagCatalog.Describe(aliasFlags);
-            string markdown = $"**Frf.{member}** (alias legible)\n\n---\n- **Categoría:** Banderas (Frf)\n- **Forma canónica:** {canonical ?? "Frf." + member}\n- **Bits evaluados:** {desc}";
+            string markdown = $"**frf.{member}** (alias legible)\n\n---\n- **Categoría:** Banderas (frf)\n- **Forma canónica:** {canonical ?? "frf." + member}\n- **Bits evaluados:** {desc}";
 
             return new Hover(MarkupContent.Markdown(markdown), range);
         }
@@ -557,8 +621,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         {
             ["push"] = "Apila un operando en la pila (PUSH). Receptor: Stack. Argumento: Register | Memory | Port.",
             ["pop"] = "Desapila hacia un registro o Frf (POP). Receptor: Register | Frf. Argumento: Stack.",
-            ["reserve"] = "Reserva espacio en la pila (SUB RSP). Receptor: Stack. Argumento: Byte:N.",
-            ["release"] = "Libera espacio en la pila (ADD RSP). Receptor: Stack. Argumento: Byte:N.",
+            ["reserve"] = "Reserva espacio en la pila (SUB RSP). Receptor: Stack. Argumento: byte:N.",
+            ["release"] = "Libera espacio en la pila (ADD RSP). Receptor: Stack. Argumento: byte:N.",
         };
 
         if (members.TryGetValue(member, out var desc))
@@ -582,7 +646,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
         if (members.TryGetValue(member, out var desc))
         {
-            string markdown = $"**Cpu.{member}**\n\n---\n- **Categoría:** Control de máquina\n- **Descripción:** {desc}";
+            string markdown = $"**cpu.{member}**\n\n---\n- **Categoría:** Control de máquina\n- **Descripción:** {desc}";
 
             return new Hover(MarkupContent.Markdown(markdown), range);
         }
@@ -601,11 +665,12 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         // Verificar si el verbo acepta este tipo de receptor
         var receiverShape = receiverType switch
         {
+            "gpr" => ReceiverShape.Register,
             "Gpr" => ReceiverShape.Register,
             "Frf" => ReceiverShape.Frf,
             "Ipr" => ReceiverShape.Ipr,
             "Stack" => ReceiverShape.Stack,
-            "Cpu" => ReceiverShape.Cpu,
+            "cpu" => ReceiverShape.Cpu,
             _ => ReceiverShape.None
         };
 
@@ -650,7 +715,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         if (member.Equals("register", StringComparison.OrdinalIgnoreCase) ||
             member.Equals("reg", StringComparison.OrdinalIgnoreCase))
         {
-            string gprName = $"Gpr{param.RegisterIndex}";
+            string gprName = $"gpr{param.RegisterIndex}";
             string markdown = $"**{param.Name}.register**\n\n---\n- **Categoría:** Parámetros\n- **Alias:** {param.Name}\n- **Registro físico:** {gprName} ({GetGprHardwareRef(param.RegisterIndex)})\n- **Magnitud:** {param.Magnitude.Display}";
 
             return new Hover(MarkupContent.Markdown(markdown), range);
@@ -719,7 +784,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 var param = currentScope.Parameters.FirstOrDefault(p => p.Name == name);
                 if (param != null)
                 {
-                    string gprName = $"Gpr{param.RegisterIndex}";
+                    string gprName = $"gpr{param.RegisterIndex}";
                     string markdown = $"**{param.Name}** (parámetro de entrada)\n\n---\n- **Categoría:** Parámetros\n- **Alias:** {param.Name}\n- **Registro físico asignado:** {gprName} ({GetGprHardwareRef(param.RegisterIndex)})\n- **Magnitud:** {param.Magnitude.Display}";
 
                     return new Hover(MarkupContent.Markdown(markdown), range);
@@ -784,7 +849,6 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         "parity" => "Paridad par del byte bajo (PF)",
         "adjust" => "Acarreo auxiliar BCD (AF)",
         "zero" => "Resultado igual a cero (ZF)",
-        "sign" => "Bit más significativo = 1 (SF)",
         "interrupt" => "Habilitación de interrupciones (IF)",
         "direction" => "Dirección de bloques (DF: 0=adelante, 1=atrás)",
         "overflow" => "Desbordamiento con signo (OF)",
@@ -793,11 +857,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
     private static string GetWhoUpdates(string name) => name switch
     {
-        "carry" => "add, sub, compare, shift*, rotate*, *Bit, Frf.carry(...)",
+        "carry" => "add, sub, compare, shift*, rotate*, *bit, frf.carry(...)",
         "parity" => "Operaciones ALU estándar",
         "adjust" => "add, sub, compare",
         "zero" => "Casi toda la ALU, compare, test",
-        "sign" => "Casi toda la ALU, compare, test",
         "interrupt" => "Frf.interrupt(1 | 0)",
         "direction" => "Frf.direction(1 | 0)",
         "overflow" => "add, sub, compare, multiply*",
@@ -1246,8 +1309,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 Signature: $"routine {routine.Name}",
                 Description: "Subrutina de usuario declarada en el programa.",
                 Inputs: inputs,
-                Modifies: "Stack, Gpr0 (retorno)",
-                Returns: "Gpr0"));
+                Modifies: "Stack, gpr0 (retorno)",
+                Returns: "gpr0"));
     }
 
     private static LspCompletionItem CreateLabelItem(LocalLabel label) =>

@@ -4,8 +4,8 @@ datoDuro
             rt.define(d -> {
                 d.id(main)
                 d.run(() -> {
-                    Gpr0.copy(42)
-                    Ipr.flowStackJump()
+                    gpr0.copy(42)
+                    ipr.flowStackJump()
                 })
             })
         })

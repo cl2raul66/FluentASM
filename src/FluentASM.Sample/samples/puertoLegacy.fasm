@@ -1,0 +1,13 @@
+puertoLegacy
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    Port[gpr2:16].copy(gpr0:8)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

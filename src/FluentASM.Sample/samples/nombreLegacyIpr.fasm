@@ -1,0 +1,13 @@
+nombreLegacyIpr
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    gpr0.copy(Ipr.current)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

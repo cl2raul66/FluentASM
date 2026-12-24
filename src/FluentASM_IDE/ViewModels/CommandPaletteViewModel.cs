@@ -640,8 +640,8 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         // Referencia rápida de la sintaxis canónica.
         AllCommands.Add(new CommandPaletteItem
         {
-            Command = "Gpr0..Gpr15",
-            Description = "Registro unificado x64 y vistas (.low32, .low16, .low8, .high8; sin .high8 en Gpr4–Gpr15)",
+            Command = "gpr0..gpr15",
+            Description = "Registro unificado x64 y porciones (:32, :16, :8, :8..15; :8..15 solo en gpr0–gpr3)",
             Shortcut = "",
             Category = "Ayuda y Referencia",
             Icon = FluentIconKind.Register,
@@ -666,7 +666,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
 
         AllCommands.Add(new CommandPaletteItem
         {
-            Command = "Frf.zero / Frf.carry / Frf.sign / Frf.overflow...",
+            Command = "Frf.zero / Frf.carry / Frf.overflow / Frf.parity...",
             Description = "Banderas de condición para saltos fluidos condicionales",
             Shortcut = "",
             Category = "Ayuda y Referencia",
@@ -680,7 +680,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         AllCommands.Add(new CommandPaletteItem
         {
             Command = ".data(dt -> { ... })",
-            Description = "Declaración de datos con dt.define y capacidad explícita Byte:N",
+            Description = "Declaración de datos con dt.define y capacidad explícita byte:N",
             Shortcut = "",
             Category = "Ayuda y Referencia",
             Icon = FluentIconKind.Database,

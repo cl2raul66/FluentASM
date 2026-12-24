@@ -3,7 +3,7 @@ using FluentASM.Core.Diagnostics;
 namespace FluentASM.Core.Syntax.Ast;
 
 /// <summary>
-/// Definición de datos <c>dt.define&lt;Byte:8&gt;(d -&gt; d.id(numA).value(10))</c>.
+/// Definición de datos <c>dt.define&lt;byte:8&gt;(d -&gt; d.id(numA).value(10))</c>.
 /// </summary>
 /// <param name="Name">Símbolo declarado con <c>d.id(...)</c>; <c>null</c> si falta.</param>
 /// <param name="Capacity">Capacidad física declarada entre <c>&lt; &gt;</c>.</param>

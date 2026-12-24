@@ -1,15 +1,15 @@
 bucleDemoRoto
     .data(dt -> {
-        dt.define<Byte:8>(d -> d.id(limite).value(5))
+        dt.define<byte:8>(d -> d.id(limite).value(5))
     })
     .execute(ex -> {
         ex.routines(rt -> {
             rt.define(d -> {
                 d.id(main)
                 d.run(() -> {
-                    Gpr0.copy(defaultValue)
-                    Gpr1.compare([limite -])
-                    Ipr.flowStackJump()
+                    gpr0.copy(defaultValue)
+                    gpr1.compare([limite -])
+                    ipr.flowStackJump()
                 })
             })
         })

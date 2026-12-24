@@ -1,0 +1,16 @@
+copyCapacidadInsuficiente
+    .data(dt -> {
+        dt.define<byte:4>(d -> d.id(signos).value(1))
+    })
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    gpr0:8.copy(signos.value)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

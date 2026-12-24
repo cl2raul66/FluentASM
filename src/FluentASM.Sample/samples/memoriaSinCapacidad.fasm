@@ -4,8 +4,8 @@ memoriaSinCapacidad
             rt.define(d -> {
                 d.id(main)
                 d.run(() -> {
-                    [Gpr3].copy(Gpr0)
-                    Ipr.flowStackJump()
+                    [gpr3].copy(gpr0)
+                    ipr.flowStackJump()
                 })
             })
         })

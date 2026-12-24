@@ -8,34 +8,34 @@ public enum MagnitudeKind
     /// <summary>El token no es una magnitud.</summary>
     None,
 
-    /// <summary><c>Bit</c></summary>
+    /// <summary><c>bit</c></summary>
     Bit,
 
-    /// <summary><c>Byte</c></summary>
+    /// <summary><c>byte</c></summary>
     Byte,
 
-    /// <summary><c>KiloBit</c></summary>
+    /// <summary><c>kiloBit</c></summary>
     KiloBit,
 
-    /// <summary><c>MegaBit</c></summary>
+    /// <summary><c>megaBit</c></summary>
     MegaBit,
 
-    /// <summary><c>GigaBit</c></summary>
+    /// <summary><c>gigaBit</c></summary>
     GigaBit,
 
-    /// <summary><c>TeraBit</c></summary>
+    /// <summary><c>teraBit</c></summary>
     TeraBit,
 
-    /// <summary><c>KiloByte</c></summary>
+    /// <summary><c>kiloByte</c></summary>
     KiloByte,
 
-    /// <summary><c>MegaByte</c></summary>
+    /// <summary><c>megaByte</c></summary>
     MegaByte,
 
-    /// <summary><c>GigaByte</c></summary>
+    /// <summary><c>gigaByte</c></summary>
     GigaByte,
 
-    /// <summary><c>TeraByte</c></summary>
+    /// <summary><c>teraByte</c></summary>
     TeraByte,
 }
 

@@ -1,0 +1,13 @@
+bitExtractSinBmi2
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    gpr0.bitExtract<bit:8>(from gpr3 start gpr9)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

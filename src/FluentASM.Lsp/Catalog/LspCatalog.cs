@@ -42,7 +42,7 @@ public static class LspCatalog
         {
             // La primera proyección canónica conserva la etiqueta. Así el
             // registro `Frf.adjust` no queda sustituido por su alias y las
-            // magnitudes `Bit`/`Byte` no se mezclan con palabras contextuales.
+            // magnitudes `bit`/`byte` no se mezclan con palabras contextuales.
             // Las proyecciones por categoría siguen disponibles para resolver
             // una ambigüedad explícita.
             lookup.TryAdd(item.Label, item);
@@ -90,25 +90,25 @@ public static class LspCatalog
 
     private static string GetViewSortText(string suffix) => suffix switch
     {
-        ".low32" => "02",
-        ".low16" => "03",
-        ".low8" => "03",
-        ".high8" => "04",
-        _ => "05"
+        ":32" => "02",
+        ":16" => "03",
+        ":8" => "03",
+        ":8..15" => "04",
+        ":64" => "05",
+        _ => "06"
     };
 
     private static void AddRegister(ImmutableArray<LspCompletionItem>.Builder items, GprDescriptor gpr)
     {
-        var name = gpr.Name;
-        var role = gpr.Role;
-
-        var detailBase = "Registro x64 de 64 bits [Gpr" + gpr.Index + "]";
-        var docBase = "### `" + gpr.Name + "` (Registro General x64)\n\n" + role + ".\n\n- **Tamaño:** 64 bits (QWord)\n- **Sub-vistas:** `" + string.Join("`, `", gpr.ViewNames) + "`";
+        var detailBase = "Registro x64 de 64 bits [gpr" + gpr.Index + "]";
+        var views = gpr.ValidViews
+            .Select(view => view.Suffix.Length == 0 ? gpr.Name + ":64" : gpr.Name + view.Suffix);
+        var docBase = "### `" + gpr.Name + "` (Registro General x64)\n\n" + gpr.Role + ".\n\n- **Tamaño:** 64 bits (QWord)\n- **Porciones:** `" + string.Join("`, `", views) + "`";
 
         var baseMeta = new FluentItemMetadata(
             Category: "Registros",
             Signature: gpr.Name + ": QWord",
-            Description: role,
+            Description: gpr.Role,
             Inputs: "Ninguno",
             Modifies: gpr.Name + " (64 bits)",
             Returns: "Celda de registro",
@@ -117,7 +117,7 @@ public static class LspCatalog
         items.Add(new LspCompletionItem(
             Label: gpr.Name,
             Kind: CompletionItemKind.Variable,
-            Detail: "Registro x64 de 64 bits [Gpr" + gpr.Index + "]",
+            Detail: detailBase,
             Documentation: MarkupContent.Markdown(docBase),
             InsertText: gpr.Name,
             FilterText: gpr.Name,
@@ -126,30 +126,26 @@ public static class LspCatalog
 
         foreach (var view in LanguageCatalog.Gprs.First(g => g.Name == gpr.Name).ValidViews)
         {
-            if (view.Suffix != "")
-            {
-                var viewDetail = view.Name;
-                var viewSig = gpr.Name + view.Suffix + ": " + view.Bits + " bits";
+            var suffix = view.Suffix.Length == 0 ? ":64" : view.Suffix;
+            var label = gpr.Name + suffix;
+            var meta = new FluentItemMetadata(
+                Category: "Registros",
+                Signature: label + ": " + view.Bits + " bits",
+                Description: view.Effect,
+                Inputs: gpr.Name,
+                Modifies: gpr.Name + " (" + view.Bits + " bits)",
+                Returns: "Porción " + view.Bits + " bits",
+                FlagsAffected: "Ninguna");
 
-                var meta = new FluentItemMetadata(
-                    Category: "Registros",
-                    Signature: gpr.Name + view.Suffix + ": " + view.Bits + " bits",
-                    Description: view.Effect,
-                    Inputs: gpr.Name,
-                    Modifies: gpr.Name + " (" + view.Bits + " bits)",
-                    Returns: "Vista " + view.Bits + " bits",
-                    FlagsAffected: "Ninguna");
-
-                items.Add(new LspCompletionItem(
-                    Label: gpr.Name + view.Suffix,
-                    Kind: CompletionItemKind.Field,
-                    Detail: viewDetail,
-                    Documentation: MarkupContent.Markdown(view.Effect),
-                    InsertText: gpr.Name + view.Suffix,
-                    FilterText: gpr.Name + view.Suffix,
-                    SortText: GetViewSortText(view.Suffix) + "_" + gpr.Name,
-                    Metadata: meta));
-            }
+            items.Add(new LspCompletionItem(
+                Label: label,
+                Kind: CompletionItemKind.Field,
+                Detail: view.Name,
+                Documentation: MarkupContent.Markdown(view.Effect),
+                InsertText: label,
+                FilterText: label,
+                SortText: GetViewSortText(suffix) + "_" + gpr.Name,
+                Metadata: meta));
         }
     }
 
@@ -208,11 +204,11 @@ public static class LspCatalog
         var doc = flag.PhysicalMeaning;
         var meta = new FluentItemMetadata(
             Category: "Registros",
-            Signature: "Frf." + flag.Name + ": Bit",
+            Signature: "frf." + flag.Name + ": bit",
             Description: flag.PhysicalMeaning,
             Inputs: "ALU status",
             Modifies: "Lectura",
-            Returns: "Bit (0 o 1)",
+            Returns: "bit (0 o 1)",
             FlagsAffected: "Lectura");
 
         items.Add(new LspCompletionItem(
@@ -235,7 +231,7 @@ public static class LspCatalog
             Description: "Alias legible para `" + alias.CanonicalForm + "`." + "\n\nBits evaluados: " + alias.BitsEvaluated,
             Inputs: "ALU status",
             Modifies: "Lectura",
-            Returns: "Bit (0 o 1)",
+            Returns: "bit (0 o 1)",
             FlagsAffected: "Lectura");
 
         items.Add(new LspCompletionItem(

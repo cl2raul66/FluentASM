@@ -1,0 +1,14 @@
+bucleSinCargar
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                @ciclo:
+                    (ipr; gpr1.decrement).flowLoop(@ciclo)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

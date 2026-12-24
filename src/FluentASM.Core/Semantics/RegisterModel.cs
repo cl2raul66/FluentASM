@@ -9,52 +9,52 @@ public enum RegisterUnit
     /// <summary>El receptor no es una unidad física conocida.</summary>
     None,
 
-    /// <summary>Registro de propósito general <c>GprN</c>.</summary>
+    /// <summary>Registro de propósito general <c>gprN</c>.</summary>
     Gpr,
 
-    /// <summary>Registro de banderas <c>Frf</c>.</summary>
+    /// <summary>Registro de banderas <c>frf</c>.</summary>
     Frf,
 
-    /// <summary>Puntero de instrucción <c>Ipr</c>.</summary>
+    /// <summary>Puntero de instrucción <c>ipr</c>.</summary>
     Ipr,
 
-    /// <summary>Pila <c>Stack</c> (sobre <c>Gpr4</c>).</summary>
+    /// <summary>Pila <c>Stack</c> (sobre <c>gpr4</c>).</summary>
     Stack,
 
-    /// <summary>Unidad de control de la máquina <c>Cpu</c>.</summary>
+    /// <summary>Unidad de control de la máquina <c>cpu</c>.</summary>
     Cpu,
 }
 
-/// <summary>Vista o ventana aplicada sobre una unidad física.</summary>
+/// <summary>Porción de bits aplicada sobre una unidad física.</summary>
 public enum RegisterView
 {
-    /// <summary>La celda completa (64 bits en <c>Gpr</c>).</summary>
+    /// <summary>Porción completa de 64 bits (<c>gprN</c> o <c>gprN:64</c>).</summary>
     Full,
 
-    /// <summary>Ventana de 32 bits bajos.</summary>
+    /// <summary>Porción de 32 bits bajos (<c>gprN:32</c>).</summary>
     Low32,
 
-    /// <summary>Ventana de 16 bits bajos.</summary>
+    /// <summary>Porción de 16 bits bajos (<c>gprN:16</c>).</summary>
     Low16,
 
-    /// <summary>Ventana de 8 bits bajos.</summary>
+    /// <summary>Porción de 8 bits bajos (<c>gprN:8</c>).</summary>
     Low8,
 
-    /// <summary>Ventana de bits 8–15 (solo <c>Gpr0</c>–<c>Gpr3</c>).</summary>
+    /// <summary>Porción de bits 8–15 (<c>gprN:8..15</c>; solo <c>gpr0</c>–<c>gpr3</c>).</summary>
     High8,
 
-    /// <summary>Miembro semántico de <c>Frf</c> o <c>Ipr</c> (por ejemplo <c>Frf.zero</c>).</summary>
+    /// <summary>Miembro semántico de <c>frf</c> o <c>ipr</c> (por ejemplo <c>frf.zero</c>).</summary>
     Member,
 
-    /// <summary>Vista desconocida; el validador la reporta como <c>FASM3014</c>.</summary>
+    /// <summary>Porción desconocida; el validador la reporta como <c>FASM3014</c>.</summary>
     Invalid,
 }
 
-/// <summary>Referencia resuelta a una unidad física, su índice y su vista.</summary>
+/// <summary>Referencia resuelta a una unidad física, su índice y su porción.</summary>
 /// <param name="Unit">Unidad referida.</param>
-/// <param name="Index">Índice de <c>Gpr</c>; <c>-1</c> para las demás unidades.</param>
-/// <param name="View">Vista o ventana aplicada.</param>
-/// <param name="Member">Nombre del miembro cuando la vista es <see cref="RegisterView.Member"/>.</param>
+/// <param name="Index">Índice de <c>gpr</c>; <c>-1</c> para las demás unidades.</param>
+/// <param name="View">Porción aplicada.</param>
+/// <param name="Member">Nombre del miembro cuando la porción es <see cref="RegisterView.Member"/>.</param>
 /// <param name="Token">Token que describe la referencia, si se conoce.</param>
 public readonly record struct RegisterReference(
     RegisterUnit Unit,
@@ -69,7 +69,7 @@ public readonly record struct RegisterReference(
     /// <summary>Indica si la referencia es un registro de propósito general.</summary>
     public bool IsGpr => Unit == RegisterUnit.Gpr;
 
-    /// <summary>Ancho en bits de la vista referida.</summary>
+    /// <summary>Ancho en bits de la porción referida.</summary>
     public int Bits => View switch
     {
         RegisterView.Low32 => 32,
@@ -81,17 +81,25 @@ public readonly record struct RegisterReference(
     /// <summary>Representación legible de la referencia.</summary>
     public string Display => Unit switch
     {
-        RegisterUnit.Gpr => Member is null ? $"Gpr{Index}" : $"Gpr{Index}.{Member}",
-        RegisterUnit.Frf => Member is null ? "Frf" : $"Frf.{Member}",
-        RegisterUnit.Ipr => Member is null ? "Ipr" : $"Ipr.{Member}",
+        RegisterUnit.Gpr => View switch
+        {
+            RegisterView.Full => $"gpr{Index}",
+            RegisterView.Low32 => $"gpr{Index}:32",
+            RegisterView.Low16 => $"gpr{Index}:16",
+            RegisterView.Low8 => $"gpr{Index}:8",
+            RegisterView.High8 => $"gpr{Index}:8..15",
+            _ => $"gpr{Index}:<inválida>",
+        },
+        RegisterUnit.Frf => Member is null ? "frf" : $"frf.{Member}",
+        RegisterUnit.Ipr => Member is null ? "ipr" : $"ipr.{Member}",
         RegisterUnit.Stack => "Stack",
-        RegisterUnit.Cpu => "Cpu",
+        RegisterUnit.Cpu => "cpu",
         _ => "<desconocido>",
     };
 }
 
 /// <summary>
-/// Modelo físico de registros de Fase 1: resuelve nombres canónicos, vistas y
+/// Modelo físico de registros de Fase 1: resuelve nombres canónicos, porciones y
 /// nombres legacy prohibidos según <c>FLUENT_SYNTAX_X64.md</c> §2.
 /// </summary>
 public static class RegisterModel
@@ -105,7 +113,7 @@ public static class RegisterModel
 
     /// <summary>
     /// Registro físico asignado a la posición de parámetro indicada
-    /// (<c>Gpr1</c>, <c>Gpr2</c>, <c>Gpr8</c>, <c>Gpr9</c>).
+    /// (<c>gpr1</c>, <c>gpr2</c>, <c>gpr8</c>, <c>gpr9</c>).
     /// </summary>
     /// <returns>Índice del registro o <c>-1</c> si se excede el máximo.</returns>
     public static int InputRegister(int parameterIndex) =>
@@ -113,7 +121,7 @@ public static class RegisterModel
             ? InputRegisters[parameterIndex]
             : -1;
 
-    /// <summary>Intenta resolver una expresión como unidad física con vista.</summary>
+    /// <summary>Intenta resolver una expresión como unidad física con su porción.</summary>
     public static bool TryResolve(ExpressionSyntax expression, out RegisterReference reference)
     {
         ArgumentNullException.ThrowIfNull(expression);
@@ -122,6 +130,20 @@ public static class RegisterModel
         {
             case IdentifierExpressionSyntax identifier:
                 return TryResolveName(identifier.Identifier, out reference);
+
+            case RegisterSliceSyntax slice:
+                if (!TryResolveName(slice.Register, out var sliceBase)
+                    || sliceBase.Unit != RegisterUnit.Gpr)
+                {
+                    reference = default;
+                    return false;
+                }
+
+                var sliceView = TryParseView(slice.Start.Text, slice.End?.Text, out var parsedSlice)
+                    ? parsedSlice
+                    : RegisterView.Invalid;
+                reference = sliceBase with { View = sliceView, Member = null, Token = slice.Register };
+                return true;
 
             case MemberAccessSyntax member when member.Receiver is IdentifierExpressionSyntax baseIdentifier:
                 if (!TryResolveName(baseIdentifier.Identifier, out var baseReference))
@@ -132,10 +154,15 @@ public static class RegisterModel
 
                 if (baseReference.Unit == RegisterUnit.Gpr)
                 {
-                    var view = TryParseView(member.Member.Text, out var parsed)
-                        ? parsed
-                        : RegisterView.Invalid;
-                    reference = baseReference with { View = view, Member = member.Member.Text, Token = member.Member };
+                    // La sintaxis de porciones de gpr usa ':' (gpr0:32); un acceso
+                    // con '.' sobre gpr conserva la referencia inválida para que el
+                    // validador emita un diagnóstico educativo.
+                    reference = baseReference with
+                    {
+                        View = RegisterView.Invalid,
+                        Member = member.Member.Text,
+                        Token = member.Member,
+                    };
                     return true;
                 }
 
@@ -173,10 +200,10 @@ public static class RegisterModel
 
         var unit = text switch
         {
-            "Frf" => RegisterUnit.Frf,
-            "Ipr" => RegisterUnit.Ipr,
+            "frf" => RegisterUnit.Frf,
+            "ipr" => RegisterUnit.Ipr,
             "Stack" => RegisterUnit.Stack,
-            "Cpu" => RegisterUnit.Cpu,
+            "cpu" => RegisterUnit.Cpu,
             _ => RegisterUnit.None,
         };
 
@@ -186,31 +213,61 @@ public static class RegisterModel
         return unit != RegisterUnit.None;
     }
 
-    /// <summary>Interpreta el sufijo de una vista de <c>Gpr</c>.</summary>
-    public static bool TryParseView(string? text, out RegisterView view)
+    /// <summary>Interpreta una porción de <c>gprN</c> a partir de su inicio y fin opcionales.</summary>
+    public static bool TryParseView(string? startText, string? endText, out RegisterView view)
     {
-        view = text switch
-        {
-            "low32" => RegisterView.Low32,
-            "low16" => RegisterView.Low16,
-            "low8" => RegisterView.Low8,
-            "high8" => RegisterView.High8,
-            _ => RegisterView.Invalid,
-        };
-
-        return view != RegisterView.Invalid;
-    }
-
-    /// <summary>Interpreta un nombre <c>GprN</c> y obtiene su índice.</summary>
-    public static bool TryGetGprIndex(string text, out int index)
-    {
-        index = -1;
-        if (text.Length <= 3 || !text.StartsWith("Gpr", StringComparison.Ordinal))
+        view = RegisterView.Invalid;
+        if (!int.TryParse(
+                startText,
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var start))
         {
             return false;
         }
 
-        var digits = text.AsSpan(3);
+        int? end = null;
+        if (endText is not null)
+        {
+            if (!int.TryParse(
+                    endText,
+                    System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var endValue))
+            {
+                return false;
+            }
+
+            end = endValue;
+        }
+
+        view = end is { } last
+            ? start == 8 && last == 15 ? RegisterView.High8 : RegisterView.Invalid
+            : start switch
+            {
+                64 => RegisterView.Full,
+                32 => RegisterView.Low32,
+                16 => RegisterView.Low16,
+                8 => RegisterView.Low8,
+                _ => RegisterView.Invalid,
+            };
+
+        return view != RegisterView.Invalid;
+    }
+
+    /// <summary>Interpreta un nombre canónico <c>gprN</c> y obtiene su índice.</summary>
+    public static bool TryGetGprIndex(string text, out int index) =>
+        TryParseIndex(text, "gpr", out index);
+
+    private static bool TryParseIndex(string text, string prefix, out int index)
+    {
+        index = -1;
+        if (text.Length <= prefix.Length || !text.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var digits = text.AsSpan(prefix.Length);
         foreach (var character in digits)
         {
             if (!char.IsAsciiDigit(character))
@@ -224,13 +281,19 @@ public static class RegisterModel
 
     /// <summary>
     /// Obtiene el nombre canónico sugerido para un nombre legacy prohibido
-    /// (<c>Rax</c>, <c>Eax</c>, <c>RIP</c>, <c>Mov</c>, <c>Ret</c>, ...).
+    /// (<c>Rax</c>, <c>Eax</c>, <c>Gpr0</c>, <c>RIP</c>, <c>Mov</c>, <c>Ret</c>, ...).
     /// </summary>
     public static bool TryGetLegacySuggestion(string text, out string suggestion)
     {
         if (LegacyNames.TryGetValue(text, out var canonical))
         {
             suggestion = canonical;
+            return true;
+        }
+
+        if (TryParseIndex(text, "Gpr", out var gprIndex))
+        {
+            suggestion = $"gpr{gprIndex}";
             return true;
         }
 
@@ -242,71 +305,79 @@ public static class RegisterModel
     {
         var names = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["Rax"] = "Gpr0",
-            ["Eax"] = "Gpr0.low32",
-            ["Ax"] = "Gpr0.low16",
-            ["Al"] = "Gpr0.low8",
-            ["Ah"] = "Gpr0.high8",
-            ["Rbx"] = "Gpr3",
-            ["Ebx"] = "Gpr3.low32",
-            ["Bx"] = "Gpr3.low16",
-            ["Bl"] = "Gpr3.low8",
-            ["Bh"] = "Gpr3.high8",
-            ["Rcx"] = "Gpr1",
-            ["Ecx"] = "Gpr1.low32",
-            ["Cx"] = "Gpr1.low16",
-            ["Cl"] = "Gpr1.low8",
-            ["Ch"] = "Gpr1.high8",
-            ["Rdx"] = "Gpr2",
-            ["Edx"] = "Gpr2.low32",
-            ["Dx"] = "Gpr2.low16",
-            ["Dl"] = "Gpr2.low8",
-            ["Dh"] = "Gpr2.high8",
-            ["Rsi"] = "Gpr6",
-            ["Esi"] = "Gpr6.low32",
-            ["Si"] = "Gpr6.low16",
-            ["Sil"] = "Gpr6.low8",
-            ["Rdi"] = "Gpr7",
-            ["Edi"] = "Gpr7.low32",
-            ["Di"] = "Gpr7.low16",
-            ["Dil"] = "Gpr7.low8",
-            ["Rbp"] = "Gpr5",
-            ["Ebp"] = "Gpr5.low32",
-            ["Bp"] = "Gpr5.low16",
-            ["Bpl"] = "Gpr5.low8",
-            ["Rsp"] = "Gpr4",
-            ["Esp"] = "Gpr4.low32",
-            ["Sp"] = "Gpr4.low16",
-            ["Spl"] = "Gpr4.low8",
-            ["RIP"] = "Ipr.current",
-            ["Rip"] = "Ipr.current",
-            ["RFLAGS"] = "Frf",
-            ["rFlags"] = "Frf",
-            ["rflags"] = "Frf",
-            ["EFLAGS"] = "Frf",
-            ["Eflags"] = "Frf",
+            ["Rax"] = "gpr0",
+            ["Eax"] = "gpr0:32",
+            ["Ax"] = "gpr0:16",
+            ["Al"] = "gpr0:8",
+            ["Ah"] = "gpr0:8..15",
+            ["Rbx"] = "gpr3",
+            ["Ebx"] = "gpr3:32",
+            ["Bx"] = "gpr3:16",
+            ["Bl"] = "gpr3:8",
+            ["Bh"] = "gpr3:8..15",
+            ["Rcx"] = "gpr1",
+            ["Ecx"] = "gpr1:32",
+            ["Cx"] = "gpr1:16",
+            ["Cl"] = "gpr1:8",
+            ["Ch"] = "gpr1:8..15",
+            ["Rdx"] = "gpr2",
+            ["Edx"] = "gpr2:32",
+            ["Dx"] = "gpr2:16",
+            ["Dl"] = "gpr2:8",
+            ["Dh"] = "gpr2:8..15",
+            ["Rsi"] = "gpr6",
+            ["Esi"] = "gpr6:32",
+            ["Si"] = "gpr6:16",
+            ["Sil"] = "gpr6:8",
+            ["Rdi"] = "gpr7",
+            ["Edi"] = "gpr7:32",
+            ["Di"] = "gpr7:16",
+            ["Dil"] = "gpr7:8",
+            ["Rbp"] = "gpr5",
+            ["Ebp"] = "gpr5:32",
+            ["Bp"] = "gpr5:16",
+            ["Bpl"] = "gpr5:8",
+            ["Rsp"] = "gpr4",
+            ["Esp"] = "gpr4:32",
+            ["Sp"] = "gpr4:16",
+            ["Spl"] = "gpr4:8",
+            ["RIP"] = "ipr.current",
+            ["Rip"] = "ipr.current",
+            ["Ipr"] = "ipr",
+            ["RFLAGS"] = "frf",
+            ["Frf"] = "frf",
+            ["rFlags"] = "frf",
+            ["rflags"] = "frf",
+            ["EFLAGS"] = "frf",
+            ["Eflags"] = "frf",
             ["Mov"] = "copy",
-            ["Movzx"] = "copyUnsigned",
-            ["Movsx"] = "copySigned",
-            ["Lea"] = "loadAddress",
+            ["Movzx"] = "copy",
+            ["copyUnsigned"] = "copy",
+            ["Lea"] = "copy(símbolo.address)",
             ["Xchg"] = "exchange",
             ["Jmp"] = "flowJump",
             ["Call"] = "flowCall",
             ["Ret"] = "flowStackJump",
             ["Push"] = "Stack.push",
             ["Pop"] = "pop(Stack)",
-            ["Nop"] = "Cpu.noOperation",
-            ["Hlt"] = "Cpu.halt",
+            ["Nop"] = "cpu.noOperation",
+            ["Hlt"] = "cpu.halt",
+            ["Cpu"] = "cpu",
             ["Alu"] = "destino.verbo(fuente)",
             [".alu"] = "destino.verbo(fuente)",
         };
 
+        for (var index = 0; index <= 15; index++)
+        {
+            names[$"Gpr{index}"] = $"gpr{index}";
+        }
+
         for (var index = 8; index <= 15; index++)
         {
-            names[$"R{index}"] = $"Gpr{index}";
-            names[$"R{index}d"] = $"Gpr{index}.low32";
-            names[$"R{index}w"] = $"Gpr{index}.low16";
-            names[$"R{index}b"] = $"Gpr{index}.low8";
+            names[$"R{index}"] = $"gpr{index}";
+            names[$"R{index}d"] = $"gpr{index}:32";
+            names[$"R{index}w"] = $"gpr{index}:16";
+            names[$"R{index}b"] = $"gpr{index}:8";
         }
 
         foreach (var condition in new[]

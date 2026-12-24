@@ -5,7 +5,7 @@ namespace FluentASM.Core.Syntax.Ast;
 /// <summary>Condición de un argumento <c>if</c>.</summary>
 public abstract record ConditionSyntax(TextSpan Span) : SyntaxNode(Span);
 
-/// <summary>Bandera o alias de <c>Frf</c>, por ejemplo <c>Frf.zero</c>.</summary>
+/// <summary>Bandera o alias de <c>frf</c>, por ejemplo <c>frf.zero</c>.</summary>
 public sealed record FlagConditionSyntax(
     ExpressionSyntax Flag) : ConditionSyntax(Flag.Span);
 

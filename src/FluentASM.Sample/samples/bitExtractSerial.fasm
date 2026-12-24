@@ -1,0 +1,24 @@
+bitExtractSerial
+    .data(dt -> {
+        dt.define<byte:4>(d -> d.id(mensaje).value("hola"))
+    })
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    frf.interrupt(0)                       // desactiva interrupciones al iniciar
+                    gpr1.copy(mensaje.value.length)        // contador = 4
+                    gpr3.copy(mensaje.value)               // "hola" en gpr3 (sin destruirlo)
+                    gpr9.copy(defaultValue)                // posición = 0
+                @ciclo:
+                    gpr0.bitExtract<bit:8>(from gpr3 start gpr9) // byte en la posición dinámica
+                    port.com1.copy(gpr0:8)                 // OUT DX, AL con DX = 0x03F8
+                    gpr9.add(bit:8)                        // posición += 8 bits
+                    (ipr; gpr1.decrement).flowLoop(@ciclo)
+                    cpu.halt()                             // detiene la CPU limpiamente
+                })
+            })
+        })
+    })
+    .initialize()

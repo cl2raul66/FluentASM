@@ -17,6 +17,13 @@ internal static class Cli
     private const string RunCommand = "run";
     private const string BootImageCommand = "boot-image";
     private const string InfoCommand = "info";
+    private const string NewCommand = "new";
+    private const string WorkspaceKeyword = "workspace";
+    private const string AppOption = "--app";
+    private const string PartOption = "--part";
+    private const string ArchitectureOption = "--arch";
+    private const string EntryOption = "--entry";
+    private const string DirectoryOption = "--dir";
     private const string MapOption = "--map";
     private const string OutputOption = "--output";
     private const string ShortOutputOption = "-o";
@@ -30,10 +37,16 @@ internal static class Cli
         Uso:
           fluentasm build <ruta.fproj|ruta.fworkspace> [--map]
                                                 Publica la aplicación y escribe su imagen .x64.
-          fluentasm run <ruta.fproj>            Compila y ejecuta la imagen en memoria; imprime Gpr0.
+          fluentasm run <ruta.fproj>            Compila y ejecuta la imagen en memoria; imprime gpr0.
           fluentasm boot-image <ruta.fproj> [-o <ruta.img>] [--qemu]
                                                 Empaqueta la imagen en una .img arrancable por QEMU.
           fluentasm info  <ruta.fproj>          Muestra la configuración resuelta del proyecto.
+          fluentasm new <nombre> [--arch x64] [--entry <rutina>] [--output <archivo.x64>]
+                       [--dir <carpeta>]
+                                                Crea un proyecto simple con su .fproj y sourcesCode.fasm.
+          fluentasm new workspace <nombre> --app <nombre> --part <nombre> [--part <nombre>]...
+                                    [--arch x64] [--dir <carpeta>]
+                                                Crea un workspace con una aplicación y sus partes.
           fluentasm --help | -h                 Muestra esta ayuda.
           fluentasm --version | -v              Muestra la versión del compilador.
 
@@ -43,6 +56,12 @@ internal static class Cli
         Publicación:
           Un .fproj compila un proyecto simple. Un .fworkspace publica la aplicación
           compuesta por sus partes y escribe una única .x64 en la raíz del workspace.
+
+        Creación:
+          Un proyecto simple crea <carpeta>/<nombre>/<nombre>.fproj y sourcesCode.fasm.
+          Un workspace crea <carpeta>/<nombre>/<nombre>.fworkspace y los proyectos bajo src/.
+          Nunca se sobrescribe un destino existente. --dir elige la carpeta contenedora
+          (por defecto, el directorio actual).
 
         Opciones de boot-image:
           -o, --output <ruta.img>  Destino de la imagen de arranque (por defecto, junto a la .x64).
@@ -73,6 +92,7 @@ internal static class Cli
             RunCommand => RunImage(args, output, error),
             BootImageCommand => RunBootImage(args, output, error),
             InfoCommand => RunProjectCommand(args, output, error, Info),
+            NewCommand => RunNew(args, output, error),
             _ => UnknownCommand(args[0], error),
         };
     }
@@ -120,6 +140,191 @@ internal static class Cli
         }
 
         return handler(project, output);
+    }
+
+    private static int RunNew(string[] args, TextWriter output, TextWriter error)
+    {
+        var isWorkspace = args.Length > 1
+            && string.Equals(args[1], WorkspaceKeyword, StringComparison.Ordinal);
+        var start = isWorkspace ? 2 : 1;
+
+        string? name = null;
+        string? application = null;
+        string? directory = null;
+        string? architectureName = null;
+        string? entryPoint = null;
+        string? outputName = null;
+        var parts = new List<string>();
+
+        for (var index = start; index < args.Length; index++)
+        {
+            var argument = args[index];
+            switch (argument)
+            {
+                case AppOption:
+                    if (!TryReadOptionValue(args, ref index, argument, error, out application))
+                    {
+                        return CliExitCodes.Usage;
+                    }
+
+                    continue;
+
+                case PartOption:
+                    if (!TryReadOptionValue(args, ref index, argument, error, out var part))
+                    {
+                        return CliExitCodes.Usage;
+                    }
+
+                    parts.Add(part!);
+                    continue;
+
+                case ArchitectureOption:
+                    if (!TryReadOptionValue(args, ref index, argument, error, out architectureName))
+                    {
+                        return CliExitCodes.Usage;
+                    }
+
+                    continue;
+
+                case EntryOption:
+                    if (!TryReadOptionValue(args, ref index, argument, error, out entryPoint))
+                    {
+                        return CliExitCodes.Usage;
+                    }
+
+                    continue;
+
+                case OutputOption or ShortOutputOption:
+                    if (!TryReadOptionValue(args, ref index, argument, error, out outputName))
+                    {
+                        return CliExitCodes.Usage;
+                    }
+
+                    continue;
+
+                case DirectoryOption:
+                    if (!TryReadOptionValue(args, ref index, argument, error, out directory))
+                    {
+                        return CliExitCodes.Usage;
+                    }
+
+                    continue;
+
+                default:
+                    if (argument.StartsWith('-'))
+                    {
+                        return UsageError(
+                            $"Opción desconocida '{argument}' para el comando '{NewCommand}'.",
+                            error);
+                    }
+
+                    if (name is not null)
+                    {
+                        return UsageError(
+                            $"El comando '{NewCommand}' admite un solo nombre de proyecto o workspace.",
+                            error);
+                    }
+
+                    name = argument;
+                    continue;
+            }
+        }
+
+        if (name is null)
+        {
+            return UsageError(
+                isWorkspace
+                    ? $"El comando '{NewCommand} {WorkspaceKeyword}' requiere el nombre del workspace."
+                    : $"El comando '{NewCommand}' requiere el nombre del proyecto.",
+                error);
+        }
+
+        if (isWorkspace && application is null)
+        {
+            return UsageError(
+                $"El comando '{NewCommand} {WorkspaceKeyword}' requiere '--app <nombre>'.",
+                error);
+        }
+
+        if (!isWorkspace && (application is not null || parts.Count > 0))
+        {
+            return UsageError(
+                "'--app' y '--part' solo se admiten con 'fluentasm new workspace'.",
+                error);
+        }
+
+        if (isWorkspace && (entryPoint is not null || outputName is not null))
+        {
+            return UsageError(
+                "'--entry' y '--output' pertenecen a 'fluentasm new <proyecto>'; en un workspace "
+                + "los declara la aplicación.",
+                error);
+        }
+
+        var architecture = Architecture.X64;
+        if (architectureName is not null
+            && !ArchitectureNames.TryParse(architectureName, out architecture))
+        {
+            return UsageError(
+                $"Arquitectura '{architectureName}' no soportada; solo se admite "
+                + $"'{ArchitectureNames.SupportedList}'.",
+                error);
+        }
+
+        var parentDirectory = directory ?? Directory.GetCurrentDirectory();
+        var result = isWorkspace
+            ? WorkspaceScaffold.Create(parentDirectory, name, application!, parts, architecture)
+            : ProjectScaffold.Create(
+                parentDirectory,
+                new ScaffoldOptions
+                {
+                    Name = name,
+                    Architecture = architecture,
+                    EntryPoint = entryPoint ?? FprojSyntax.DefaultEntryPoint,
+                    OutputFileName = outputName,
+                });
+
+        WriteDiagnostics(result.Diagnostics, error);
+        if (!result.Success)
+        {
+            return CliExitCodes.Diagnostics;
+        }
+
+        var root = Path.GetFullPath(Path.Combine(parentDirectory, name));
+        var kind = isWorkspace ? "Workspace" : "Proyecto";
+        output.WriteLine($"{kind} '{name}' creado en {root}");
+        foreach (var file in result.CreatedFiles)
+        {
+            output.WriteLine($"  {file}");
+        }
+
+        output.WriteLine();
+        output.WriteLine("Siguiente paso:");
+        var target = Path.Combine(
+            root,
+            name + (isWorkspace ? WorkspaceExtension : ProjectExtension));
+        output.WriteLine($"  fluentasm build {target}");
+        return CliExitCodes.Success;
+    }
+
+    private static bool TryReadOptionValue(
+        string[] args,
+        ref int index,
+        string option,
+        TextWriter error,
+        out string? value)
+    {
+        if (index + 1 >= args.Length)
+        {
+            error.WriteLine($"La opción '{option}' requiere un valor.");
+            error.WriteLine();
+            error.WriteLine(UsageText);
+            value = null;
+            return false;
+        }
+
+        value = args[++index];
+        return true;
     }
 
     private static int RunBuild(string[] args, TextWriter output, TextWriter error)
@@ -289,7 +494,7 @@ internal static class Cli
         output.WriteLine(
             $"Ejecutado '{project.Name}' en memoria: {image.Image.Length} byte(s), "
             + $"entrada en el offset 0x{image.Map.EntryOffset:X8}.");
-        output.WriteLine($"Gpr0 (RAX) = {execution.ReturnValue} (0x{execution.ReturnValue:X16})");
+        output.WriteLine($"gpr0 (RAX) = {execution.ReturnValue} (0x{execution.ReturnValue:X16})");
         return CliExitCodes.Success;
     }
 
@@ -418,7 +623,8 @@ internal static class Cli
         var file = imagePath.Contains(',') || imagePath.Contains(' ')
             ? $"\"{imagePath}\""
             : imagePath;
-        return $"qemu-system-x86_64 -drive format=raw,file={file},if=ide -serial stdio -display none -no-reboot";
+        return $"qemu-system-x86_64 {QemuRuntime.CpuCommandLine} "
+            + $"-drive format=raw,file={file},if=ide -serial stdio -display none -no-reboot";
     }
 
     private static int UsageError(string message, TextWriter error)
@@ -494,5 +700,3 @@ internal static class Cli
             : informationalVersion[..metadataIndex];
     }
 }
-
-

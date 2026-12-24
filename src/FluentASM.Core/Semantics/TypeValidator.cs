@@ -1,4 +1,5 @@
 using FluentASM.Core.Diagnostics;
+using FluentASM.Core.Projects;
 using FluentASM.Core.Syntax;
 using FluentASM.Core.Syntax.Ast;
 
@@ -6,19 +7,19 @@ namespace FluentASM.Core.Semantics;
 
 /// <summary>
 /// Valida el modelo físico ATM de Fase 1 dentro de <c>.execute(...)</c>:
-/// magnitudes <c>Bit</c>/<c>Byte</c>, registros <c>GprN</c> y sus vistas,
+/// magnitudes <c>bit</c>/<c>byte</c>, registros <c>gprN</c> y sus porciones,
 /// nombres legacy prohibidos, acceso a memoria y política de literales.
 /// </summary>
 internal sealed class TypeValidator
 {
     private static readonly string[] FlagVerbs =
     [
-        "carry", "parity", "adjust", "zero", "sign", "interrupt", "direction", "overflow",
+        "carry", "interrupt", "direction",
     ];
 
     private static readonly string[] BitMagnitudeVerbs =
     [
-        "shiftLeft", "shiftRightLogical", "shiftRightArithmetic",
+        "shiftLeft", "shiftRightLogical",
         "rotateLeft", "rotateRight", "testBit", "setBit", "clearBit", "toggleBit",
     ];
 
@@ -26,16 +27,17 @@ internal sealed class TypeValidator
 
     private static readonly string[] SameWidthVerbs =
     [
-        "copy", "exchange", "add", "sub", "addWithCarry", "subWithBorrow",
-        "and", "or", "xor", "compare", "test", "multiply", "conditionalCopy",
+        "exchange", "add", "sub", "addWithCarry", "subWithBorrow",
+        "and", "or", "xor", "compare", "test", "conditionalCopy",
     ];
 
     private readonly DiagnosticBag diagnostics;
     private readonly SymbolTable symbols;
     private readonly RoutineSymbol routine;
+    private readonly CpuTarget target;
 
     /// <summary>Crea un validador ligado a la rutina que se está analizando.</summary>
-    public TypeValidator(DiagnosticBag diagnostics, SymbolTable symbols, RoutineSymbol routine)
+    public TypeValidator(DiagnosticBag diagnostics, SymbolTable symbols, RoutineSymbol routine, CpuTarget? target = null)
     {
         ArgumentNullException.ThrowIfNull(diagnostics);
         ArgumentNullException.ThrowIfNull(symbols);
@@ -44,6 +46,7 @@ internal sealed class TypeValidator
         this.diagnostics = diagnostics;
         this.symbols = symbols;
         this.routine = routine;
+        this.target = target ?? CpuTarget.Baseline;
     }
 
     /// <summary>Valida una acción fluida completa del cuerpo de la rutina.</summary>
@@ -53,17 +56,37 @@ internal sealed class TypeValidator
 
         ValidateLiteralPolicy(action);
         ValidateVerbName(action.Verb);
-        ValidateReceiver(action.Receiver);
+        if (action.Verb.Text == "loadAddress"
+            || RegisterModel.TryGetLegacySuggestion(action.Verb.Text, out _))
+        {
+            return;
+        }
+
+        if (action.Verb.Text == "flowLoop" && action.Receiver is RegisterPairSyntax flowLoopPair)
+        {
+            ValidateReceiver(flowLoopPair.High);
+            ValidateFlowLoopEffect(flowLoopPair.Low);
+        }
+        else
+        {
+            ValidateReceiver(action.Receiver);
+        }
+
         ValidateMagnitudeContexts(action);
 
+        var allowCopySource = action.Verb.Text == "copy" && action.Arguments.Count == 1;
         foreach (var argument in action.Arguments)
         {
-            ValidateValue(argument);
+            ValidateValue(argument, allowCopySource);
         }
 
         ValidateHigh8Low8Conflict(action);
         ValidateIprCopy(action);
         ValidateSameWidthOperands(action);
+        ValidateCopyOperands(action);
+        ValidatePortCopy(action);
+        ValidateAddImmediate(action);
+        ValidateBitExtract(action);
     }
 
     /// <summary>Comprueba que un identificador no use un nombre legacy prohibido.</summary>
@@ -85,7 +108,7 @@ internal sealed class TypeValidator
         {
             diagnostics.Error(
                 DiagnosticIds.GprIndexOutOfRange,
-                $"El registro '{token.Text}' está fuera del rango Gpr0–Gpr15 de Fase 1.",
+                $"El registro '{token.Text}' está fuera del rango gpr0–gpr15 de Fase 1.",
                 token.Location,
                 token.Span);
         }
@@ -93,6 +116,16 @@ internal sealed class TypeValidator
 
     private void ValidateVerbName(Token verb)
     {
+        if (verb.Text == "loadAddress")
+        {
+            diagnostics.Error(
+                DiagnosticIds.LegacyName,
+                "El verbo 'loadAddress' está retirado; usa 'gprN.copy(símbolo.address)' para cargar la dirección de un símbolo de .data.",
+                verb.Location,
+                verb.Span);
+            return;
+        }
+
         if (RegisterModel.TryGetLegacySuggestion(verb.Text, out var suggestion))
         {
             diagnostics.Error(
@@ -109,18 +142,55 @@ internal sealed class TypeValidator
         {
             case IdentifierExpressionSyntax identifier:
                 ValidateIdentifierName(identifier.Identifier);
+                if (symbols.TryGetData(identifier.Identifier.Text, out var data))
+                {
+                    diagnostics.Error(
+                        DiagnosticIds.InvalidDataMember,
+                        $"El símbolo de datos '{data.Name}' no puede ser receptor; usa '{data.Name}.value' o '{data.Name}.address' como fuente directa de 'copy'.",
+                        identifier.Identifier.Location,
+                        identifier.Identifier.Span);
+                }
+
                 break;
 
             case MemberAccessSyntax member:
-                ValidateMemberAccess(member);
+                ValidateReceiverMemberAccess(member);
+                break;
+
+            case RegisterSliceSyntax slice:
+                if (symbols.TryGetData(slice.Register.Text, out var positioned))
+                {
+                    diagnostics.Error(
+                        DiagnosticIds.InvalidDataMember,
+                        $"La posición de '{positioned.Name}' no puede ser receptora; completa '.value' y úsala como fuente directa de 'copy'.",
+                        slice.Register.Location,
+                        slice.Span);
+                }
+                else
+                {
+                    ValidateRegisterSlice(slice);
+                }
+
                 break;
 
             case MemoryOperandSyntax memory:
-                ValidateMemoryOperand(memory);
+                ReportRetiredBrackets(memory);
                 break;
 
             case PortOperandSyntax port:
-                ValidatePortOperand(port);
+                ReportRetiredPortBrackets(port);
+                break;
+
+            case NamedPortSyntax port:
+                ValidateNamedPort(port);
+                break;
+
+            case SizedAccessSyntax sized:
+                diagnostics.Error(
+                    DiagnosticIds.InvalidVerb,
+                    "Una fuente dimensionada 'byte:N ...' solo puede usarse como argumento directo de 'copy'.",
+                    sized.Capacity.Unit.Location,
+                    sized.Span);
                 break;
 
             case RegisterPairSyntax pair:
@@ -137,25 +207,86 @@ internal sealed class TypeValidator
         }
     }
 
-    private void ValidateValue(ExpressionSyntax value)
+    /// <summary>
+    /// Valida el segundo elemento de la tupla de <c>flowLoop</c>: el miembro
+    /// <c>.decrement</c> sobre un <c>gpr</c> es una anotación de efecto, no una
+    /// porción de registro; el validador de verbos comprueba que sea exactamente
+    /// <c>gpr1.decrement</c>.
+    /// </summary>
+    private void ValidateFlowLoopEffect(ExpressionSyntax expression)
+    {
+        if (expression is MemberAccessSyntax { Receiver: IdentifierExpressionSyntax baseIdentifier }
+            && TryGetGprIndexIncludingLegacy(baseIdentifier.Identifier.Text, out _))
+        {
+            ValidateIdentifierName(baseIdentifier.Identifier);
+            return;
+        }
+
+        ValidateReceiver(expression);
+    }
+
+    private void ValidateValue(ExpressionSyntax value, bool allowCopySource = false)
     {
         switch (value)
         {
             case IdentifierExpressionSyntax identifier:
                 ValidateIdentifierName(identifier.Identifier);
+                if (symbols.TryGetData(identifier.Identifier.Text, out var data))
+                {
+                    diagnostics.Error(
+                        DiagnosticIds.InvalidDataMember,
+                        $"El símbolo de datos '{data.Name}' debe leerse con '{data.Name}.value' (o '.value.length'/'.address') como fuente directa de 'copy'.",
+                        identifier.Identifier.Location,
+                        identifier.Identifier.Span);
+                    break;
+                }
+
                 ValidateValueIdentifier(identifier);
                 break;
 
             case MemberAccessSyntax member:
-                ValidateMemberReference(member);
+                ValidateMemberAccess(member, allowCopySource);
+                break;
+
+            case RegisterSliceSyntax slice:
+                if (symbols.TryGetData(slice.Register.Text, out var positioned))
+                {
+                    diagnostics.Error(
+                        DiagnosticIds.InvalidDataMember,
+                        $"La posición de '{positioned.Name}' requiere '.value' para leerse como fuente directa de 'copy'.",
+                        slice.Register.Location,
+                        slice.Span);
+                }
+                else
+                {
+                    ValidateRegisterSlice(slice);
+                }
+
                 break;
 
             case MemoryOperandSyntax memory:
-                ValidateMemoryOperand(memory);
+                ReportRetiredBrackets(memory);
                 break;
 
             case PortOperandSyntax port:
-                ValidatePortOperand(port);
+                ReportRetiredPortBrackets(port);
+                break;
+
+            case NamedPortSyntax port:
+                ValidateNamedPort(port);
+                if (!allowCopySource)
+                {
+                    diagnostics.Error(
+                        DiagnosticIds.InvalidVerb,
+                        $"El puerto 'port.{port.Name.Text}' solo se admite en 'port.N.copy(...)' (OUT) o 'gpr.copy(port.N)' (IN).",
+                        port.PortKeyword.Location,
+                        port.Span);
+                }
+
+                break;
+
+            case SizedAccessSyntax sized:
+                ValidateSizedAccess(sized, allowCopySource);
                 break;
 
             case RegisterPairSyntax pair:
@@ -168,7 +299,7 @@ internal sealed class TypeValidator
                 break;
 
             case ConditionalExpressionSyntax conditional:
-                ValidateValue(conditional.Value);
+                ValidateValue(conditional.Value, allowCopySource);
                 break;
 
             case LambdaExpressionSyntax:
@@ -183,75 +314,455 @@ internal sealed class TypeValidator
         }
     }
 
-    private void ValidateMemberAccess(MemberAccessSyntax member)
+    private void ValidateMemberAccess(MemberAccessSyntax member, bool allowDataMember)
     {
-        if (member.Receiver is not IdentifierExpressionSyntax baseIdentifier)
+        if (DataAccess.TryResolveMember(member, symbols, out var access))
         {
-            ValidateReceiver(member.Receiver);
+            switch (access.Member)
+            {
+                case DataSymbolMember.Address:
+                    ValidateDataAddressMember(member, access, allowDataMember);
+                    break;
+
+                case DataSymbolMember.Value:
+                    ValidateDataValueMember(member, access, allowDataMember);
+                    break;
+
+                case DataSymbolMember.ValueLength:
+                    ValidateDataValueLengthMember(member, access, allowDataMember);
+                    break;
+            }
+
             return;
         }
 
-        ValidateIdentifierName(baseIdentifier.Identifier);
-
-        if (RegisterModel.TryGetGprIndex(baseIdentifier.Identifier.Text, out var index))
-        {
-            ValidateGprView(baseIdentifier.Identifier, index, member.Member);
-            return;
-        }
-
-        var unit = baseIdentifier.Identifier.Text;
-        if (unit is "Frf" or "Ipr")
-        {
-            return;
-        }
-
-        if (unit is "Stack" or "Cpu")
+        if (member.Member.Text == "length"
+            && member.Receiver is MemberAccessSyntax innerMember
+            && DataAccess.TryResolveMember(innerMember, symbols, out var innerAccess)
+            && innerAccess.Member == DataSymbolMember.Value)
         {
             diagnostics.Error(
-                DiagnosticIds.InvalidRegisterView,
-                $"La unidad '{unit}' no admite la vista '.{member.Member.Text}'.",
+                DiagnosticIds.InvalidDataMember,
+                $"'.length' solo se admite como '{innerAccess.Symbol.Name}.value.length' (sin posición) y como fuente directa de 'copy'.",
+                member.Member.Location,
+                member.Member.Span);
+            return;
+        }
+
+        if (member.Receiver is IdentifierExpressionSyntax baseIdentifier)
+        {
+            ValidateIdentifierName(baseIdentifier.Identifier);
+
+            if (TryGetGprIndexIncludingLegacy(baseIdentifier.Identifier.Text, out var index))
+            {
+                ValidateGprDotMember(baseIdentifier.Identifier, index, member.Member);
+                return;
+            }
+
+            var unit = baseIdentifier.Identifier.Text;
+            if (unit is "frf" or "ipr")
+            {
+                return;
+            }
+
+            if (unit is "Stack" or "cpu")
+            {
+                diagnostics.Error(
+                    DiagnosticIds.InvalidRegisterView,
+                    $"La unidad '{unit}' no admite la porción '.{member.Member.Text}'.",
+                    member.Member.Location,
+                    member.Member.Span);
+                return;
+            }
+
+            if (symbols.TryGetData(baseIdentifier.Identifier.Text, out var data))
+            {
+                if (member.Member.Text == "length")
+                {
+                    diagnostics.Error(
+                        DiagnosticIds.InvalidDataMember,
+                        $"El miembro '.length' de '{data.Name}' se escribe ahora '{data.Name}.value.length' y solo es válido como fuente directa de 'copy'.",
+                        member.Member.Location,
+                        member.Member.Span);
+                }
+                else
+                {
+                    diagnostics.Error(
+                        DiagnosticIds.InvalidDataMember,
+                        $"El símbolo de datos '{data.Name}' solo admite '.value' como fuente de memoria y '.value.length' o '.address' como fuente directa de 'copy'.",
+                        member.Member.Location,
+                        member.Member.Span);
+                }
+
+                return;
+            }
+
+            if (routine.Parameters.Any(parameter => parameter.Name == baseIdentifier.Identifier.Text))
+            {
+                diagnostics.Error(
+                    DiagnosticIds.InvalidRegisterView,
+                    $"'{baseIdentifier.Identifier.Text}' es un parámetro de registro gpr y no admite '.{member.Member.Text}'; usa su porción ':'.",
+                    member.Member.Location,
+                    member.Member.Span);
+                return;
+            }
+
+            ValidateValueIdentifier(baseIdentifier);
+            return;
+        }
+
+        if (member.Receiver is RegisterSliceSyntax slice
+            && symbols.TryGetData(slice.Register.Text, out var positioned))
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidDataMember,
+                $"La posición de '{positioned.Name}' solo admite '.value' como fuente directa de 'copy'.",
+                member.Member.Location,
+                member.Member.Span);
+            return;
+        }
+
+        ValidateValue(member.Receiver, allowCopySource: false);
+    }
+
+    private void ValidateReceiverMemberAccess(MemberAccessSyntax member)
+    {
+        if (DataAccess.TryResolveMember(member, symbols, out var access))
+        {
+            if (access.Member == DataSymbolMember.Address)
+            {
+                diagnostics.Error(
+                    DiagnosticIds.InvalidVerb,
+                    $"El miembro '.address' de '{access.Symbol.Name}' solo puede usarse como fuente directa de 'copy'.",
+                    member.Member.Location,
+                    member.Member.Span);
+                return;
+            }
+
+            if (access.Member == DataSymbolMember.ValueLength)
+            {
+                diagnostics.Error(
+                    DiagnosticIds.InvalidVerb,
+                    $"El miembro '.value.length' de '{access.Symbol.Name}' solo puede usarse como fuente directa de 'copy'.",
+                    member.Member.Location,
+                    member.Member.Span);
+                return;
+            }
+
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                $"El contenido '.value' de '{access.Symbol.Name}' es una fuente de memoria y no puede ser receptor.",
+                member.Member.Location,
+                member.Member.Span);
+            return;
+        }
+
+        ValidateMemberAccess(member, allowDataMember: false);
+    }
+
+    private void ValidateDataValueMember(
+        MemberAccessSyntax member,
+        DataMemberAccess access,
+        bool allowDataMember)
+    {
+        if (!allowDataMember)
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                $"El miembro '.value' de '{access.Symbol.Name}' solo puede usarse como fuente directa de 'copy'.",
+                member.Member.Location,
+                member.Member.Span);
+            return;
+        }
+
+        if (!ValidateDataPosition(access, out var rangeBytes))
+        {
+            return;
+        }
+
+        if (!DataAccess.IsScalarBytes(rangeBytes))
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                $"La fuente '{access.Symbol.Name}' ocupa {rangeBytes} byte(s); 'copy' solo admite operandos de 1, 2, 4 u 8 bytes.",
                 member.Member.Location,
                 member.Member.Span);
         }
     }
 
-    private void ValidateMemberReference(MemberAccessSyntax member)
+    private void ValidateDataAddressMember(
+        MemberAccessSyntax member,
+        DataMemberAccess access,
+        bool allowDataMember)
     {
-        if (member.Receiver is not IdentifierExpressionSyntax baseIdentifier)
+        if (!allowDataMember)
         {
-            ValidateValue(member.Receiver);
-            return;
-        }
-
-        ValidateIdentifierName(baseIdentifier.Identifier);
-
-        if (RegisterModel.TryGetGprIndex(baseIdentifier.Identifier.Text, out var index))
-        {
-            ValidateGprView(baseIdentifier.Identifier, index, member.Member);
-            return;
-        }
-
-        var unit = baseIdentifier.Identifier.Text;
-        if (unit is not ("Frf" or "Ipr" or "Stack" or "Cpu"))
-        {
-            ValidateValueIdentifier(baseIdentifier);
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                $"El miembro '.address' de '{access.Symbol.Name}' solo puede usarse como fuente directa de 'copy'.",
+                member.Member.Location,
+                member.Member.Span);
         }
     }
 
-    private void ValidateGprView(Token register, int index, Token viewToken)
+    private void ValidateDataValueLengthMember(
+        MemberAccessSyntax member,
+        DataMemberAccess access,
+        bool allowDataMember)
     {
+        if (!allowDataMember)
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                $"El miembro '.value.length' de '{access.Symbol.Name}' solo puede usarse como fuente directa de 'copy'.",
+                member.Member.Location,
+                member.Member.Span);
+        }
+    }
+
+    private bool ValidateDataPosition(DataMemberAccess access, out long rangeBytes)
+    {
+        rangeBytes = access.RangeBytes;
+        if (!access.Positioned)
+        {
+            return true;
+        }
+
+        var data = access.Symbol;
+        if (access.Start < 0 || access.Start >= data.ByteSize)
+        {
+            diagnostics.Error(
+                DiagnosticIds.DataPositionOutOfRange,
+                $"La posición {access.Start} está fuera de '{data.Name}' (capacidad byte:{data.ByteSize}: posiciones 0..{data.ByteSize - 1}).",
+                access.PositionStart.Location,
+                access.PositionStart.Span);
+            return false;
+        }
+
+        if (access.PositionEnd is { } endToken)
+        {
+            var end = endToken.IntegerValue;
+            if (end < access.Start)
+            {
+                diagnostics.Error(
+                    DiagnosticIds.DataPositionOutOfRange,
+                    $"El rango {access.Start}..{end} de '{data.Name}' está invertido.",
+                    endToken.Location,
+                    endToken.Span);
+                return false;
+            }
+
+            if (end >= data.ByteSize)
+            {
+                diagnostics.Error(
+                    DiagnosticIds.DataPositionOutOfRange,
+                    $"El rango {access.Start}..{end} excede la capacidad byte:{data.ByteSize} de '{data.Name}' (última posición {data.ByteSize - 1}).",
+                    endToken.Location,
+                    endToken.Span);
+                return false;
+            }
+
+            rangeBytes = end - access.Start + 1;
+        }
+        else
+        {
+            rangeBytes = 1;
+        }
+
+        return true;
+    }
+
+    private void ValidateSizedAccess(SizedAccessSyntax sized, bool allowCopySource)
+    {
+        if (!allowCopySource)
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                "'byte:N ...' solo puede usarse como fuente directa de 'copy'.",
+                sized.Capacity.Unit.Location,
+                sized.Span);
+            return;
+        }
+
+        if (!MagnitudeInfo.TryCreate(sized.Capacity, out var capacityInfo))
+        {
+            ValidateMagnitude(sized.Capacity);
+            return;
+        }
+
+        if (!capacityInfo.IsByte)
+        {
+            RequireByte(sized.Capacity, "la fuente dimensionada de 'copy'");
+            return;
+        }
+
+        if (!DataAccess.IsScalarBytes(capacityInfo.Bytes))
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                "La fuente dimensionada debe declarar byte:1, byte:2, byte:4 o byte:8.",
+                sized.Capacity.Unit.Location,
+                sized.Capacity.Span);
+            return;
+        }
+
+        if (DataAccess.TryResolveMember(sized.Source, symbols, out var access))
+        {
+            if (access.Member != DataSymbolMember.Value)
+            {
+                diagnostics.Error(
+                    DiagnosticIds.InvalidVerb,
+                    "La fuente dimensionada 'byte:N' solo se aplica a un '.value' de .data.",
+                    sized.Capacity.Unit.Location,
+                    sized.Span);
+                return;
+            }
+
+            if (!ValidateDataPosition(access, out _))
+            {
+                return;
+            }
+
+            var available = access.Symbol.ByteSize - access.Start;
+            if (capacityInfo.Bytes > available)
+            {
+                var anchor = access.PositionStart;
+                diagnostics.Error(
+                    DiagnosticIds.DataPositionOutOfRange,
+                    $"La lectura de {capacityInfo.Bytes} byte(s) desde '{access.Symbol.Name}' en la posición {access.Start} excede su capacidad byte:{access.Symbol.ByteSize}.",
+                    anchor.Location,
+                    access.Positioned ? anchor.Span : sized.Span);
+            }
+
+            return;
+        }
+
+        if (sized.Source is MemberAccessSyntax sourceMember)
+        {
+            ValidateMemberAccess(sourceMember, allowDataMember: false);
+            return;
+        }
+
+        if (sized.Source is RegisterSliceSyntax sourceSlice)
+        {
+            if (symbols.TryGetData(sourceSlice.Register.Text, out var positioned))
+            {
+                diagnostics.Error(
+                    DiagnosticIds.InvalidDataMember,
+                    $"La posición de '{positioned.Name}' debe completarse con '.value' dentro de 'byte:N'.",
+                    sourceSlice.Register.Location,
+                    sourceSlice.Span);
+            }
+            else
+            {
+                diagnostics.Error(
+                    DiagnosticIds.InvalidVerb,
+                    "No se combine 'byte:N' con una porción ':' de registro.",
+                    sourceSlice.Register.Location,
+                    sourceSlice.Span);
+            }
+
+            return;
+        }
+
+        if (sized.Source is IdentifierExpressionSyntax identifier)
+        {
+            ValidateIdentifierName(identifier.Identifier);
+
+            if (symbols.TryGetData(identifier.Identifier.Text, out var bareData))
+            {
+                diagnostics.Error(
+                    DiagnosticIds.InvalidDataMember,
+                    $"El símbolo de datos '{bareData.Name}' requiere '.value' tras 'byte:N', por ejemplo 'byte:{capacityInfo.Size} {bareData.Name}:0.value'.",
+                    identifier.Identifier.Location,
+                    identifier.Identifier.Span);
+                return;
+            }
+
+            if (TryGetGprIndexIncludingLegacy(identifier.Identifier.Text, out _)
+                || routine.Parameters.Any(parameter => parameter.Name == identifier.Identifier.Text))
+            {
+                return;
+            }
+
+            ValidateValueIdentifier(identifier);
+            return;
+        }
+
+        ValidateValue(sized.Source, allowCopySource: false);
+    }
+
+    private bool TryGetDataLength(ExpressionSyntax expression, out DataSymbol data) =>
+        DataAccess.TryResolveLengthSource(expression, symbols, out data);
+
+    private static bool DataLengthFitsBits(long bytes, long bits)
+    {
+        if (bits >= 64)
+        {
+            return true;
+        }
+
+        if (bits <= 0)
+        {
+            return false;
+        }
+
+        return (ulong)bytes <= (1UL << (int)bits) - 1;
+    }
+
+    /// <summary>
+    /// Resuelve un índice de <c>gpr</c> aceptando tanto el nombre canónico
+    /// <c>gprN</c> como un nombre legacy <c>GprN</c> (para diagnosticar además
+    /// la porción escrita con la sintaxis antigua).
+    /// </summary>
+    private static bool TryGetGprIndexIncludingLegacy(string text, out int index)
+    {
+        if (RegisterModel.TryGetGprIndex(text, out index))
+        {
+            return true;
+        }
+
+        if (RegisterModel.TryGetLegacySuggestion(text, out var suggestion))
+        {
+            var canonicalBase = suggestion.Split(':', 2)[0];
+            return RegisterModel.TryGetGprIndex(canonicalBase, out index);
+        }
+
+        index = -1;
+        return false;
+    }
+
+    private void ValidateRegisterSlice(RegisterSliceSyntax slice)
+    {
+        ValidateIdentifierName(slice.Register);
+
+        if (!TryGetGprIndexIncludingLegacy(slice.Register.Text, out var index))
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidRegisterView,
+                $"La sintaxis ':' de porciones solo se aplica a registros gpr0–gpr15; "
+                + $"'{slice.Register.Text}' no es un registro de propósito general.",
+                slice.Start.Location,
+                slice.Span);
+            return;
+        }
+
         if (index > 15)
         {
             return;
         }
 
-        if (!RegisterModel.TryParseView(viewToken.Text, out var view))
+        if (!RegisterModel.TryParseView(slice.Start.Text, slice.End?.Text, out var view))
         {
+            var written = slice.End is null
+                ? $":{slice.Start.Text}"
+                : $":{slice.Start.Text}..{slice.End.Text}";
             diagnostics.Error(
                 DiagnosticIds.InvalidRegisterView,
-                $"'{viewToken.Text}' no es una vista válida de Gpr{index}; usa low32, low16, low8 o high8.",
-                viewToken.Location,
-                viewToken.Span);
+                $"'{written}' no es una porción válida de gpr{index}; usa :8, :16, :32, :64 "
+                + "o :8..15 (este último solo en gpr0–gpr3).",
+                slice.Start.Location,
+                slice.Span);
             return;
         }
 
@@ -259,10 +770,47 @@ internal sealed class TypeValidator
         {
             diagnostics.Error(
                 DiagnosticIds.High8NotAvailable,
-                $".high8 solo existe en Gpr0–Gpr3; 'Gpr{index}.high8' no es accesible.",
+                $"gpr{index}:8..15 no es accesible: la porción de bits 8–15 solo existe en gpr0–gpr3.",
+                slice.Start.Location,
+                slice.Span);
+        }
+    }
+
+    private void ValidateGprDotMember(Token register, int index, Token viewToken)
+    {
+        if (index > 15)
+        {
+            return;
+        }
+
+        if (viewToken.Text is "value" or "address")
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidRegisterView,
+                $"Un registro gpr no tiene '.{viewToken.Text}': '{register.Text}' ya representa su valor; usa ':' para porciones (:8, :16, :32, :64).",
                 viewToken.Location,
                 viewToken.Span);
+            return;
         }
+
+        var portion = viewToken.Text switch
+        {
+            "low32" => "32",
+            "low16" => "16",
+            "low8" => "8",
+            "high8" => "8..15",
+            _ => null,
+        };
+
+        var suggested = portion is null ? $"gpr{index}:32" : $"gpr{index}:{portion}";
+        diagnostics.Error(
+            DiagnosticIds.InvalidRegisterView,
+            portion is null
+                ? $"'.{viewToken.Text}' no es una porción válida de gpr{index}; usa ':' "
+                  + "con :8, :16, :32, :64 o :8..15 (solo en gpr0–gpr3)."
+                : $"'.{viewToken.Text}' es la sintaxis antigua de porción; escribe '{suggested}'.",
+            viewToken.Location,
+            viewToken.Span);
     }
 
     private void ValidateValueIdentifier(IdentifierExpressionSyntax identifier)
@@ -274,6 +822,13 @@ internal sealed class TypeValidator
         }
 
         if (RegisterModel.TryResolveName(identifier.Identifier, out _))
+        {
+            return;
+        }
+
+        // ValidateIdentifierName ya emitió FASM3012 con la sugerencia al nombre
+        // canónico; no se duplica como símbolo desconocido.
+        if (RegisterModel.TryGetLegacySuggestion(name, out _))
         {
             return;
         }
@@ -291,40 +846,39 @@ internal sealed class TypeValidator
         || routine.Parameters.Any(parameter => parameter.Name == name)
         || symbols.LabelExists(routine, name);
 
-    private void ValidateMemoryOperand(MemoryOperandSyntax memory)
+    private void ValidateNamedPort(NamedPortSyntax port)
     {
-        if (memory.Capacity is { } capacity)
+        if (!PortCatalog.TryGetAddress(port.Name.Text, out _))
         {
-            RequireByte(capacity, "la capacidad de un operando de memoria");
-            ValidateAddress(memory.Address);
-            return;
-        }
-
-        if (IsRegisterBase(memory.Address.Base))
-        {
-            var anchor = SyntaxTraversal.FirstToken(memory);
             diagnostics.Error(
-                DiagnosticIds.MemoryCapacityRequired,
-                "Todo acceso a memoria por registro exige capacidad explícita, por ejemplo 'Byte:8 [Gpr3]'.",
-                anchor?.Location,
-                memory.Span);
+                DiagnosticIds.UnknownSymbol,
+                $"El puerto 'port.{port.Name.Text}' no existe en el catálogo de Fase 1; usa uno de: {PortCatalog.Names}.",
+                port.Name.Location,
+                port.Name.Span);
         }
-        else if (memory.Address.Base is IdentifierExpressionSyntax identifier)
-        {
-            ValidateIdentifierName(identifier.Identifier);
-            if (!symbols.TryGetData(identifier.Identifier.Text, out _)
-                && !routine.Parameters.Any(parameter => parameter.Name == identifier.Identifier.Text))
-            {
-                diagnostics.Error(
-                    DiagnosticIds.UnknownSymbol,
-                    $"El símbolo de datos '{identifier.Identifier.Text}' no existe.",
-                    identifier.Identifier.Location,
-                    identifier.Identifier.Span);
-            }
-        }
-
-        ValidateAddress(memory.Address);
     }
+
+    private void ReportRetiredBrackets(MemoryOperandSyntax memory)
+    {
+        var anchor = memory.Capacity?.Unit ?? SyntaxTraversal.FirstToken(memory.Address.Base);
+        diagnostics.Error(
+            DiagnosticIds.RetiredBracketSyntax,
+            "La sintaxis de corchetes '[...]' está retirada; usa '.value', '.value.length' o '.address' sobre un símbolo de .data, o una fuente dimensionada 'byte:N símbolo:pos.value'.",
+            anchor?.Location,
+            memory.Span);
+    }
+
+    private void ReportRetiredPortBrackets(PortOperandSyntax port)
+    {
+        diagnostics.Error(
+            DiagnosticIds.RetiredBracketSyntax,
+            "La sintaxis 'Port[...]' está retirada; usa un puerto con nombre del catálogo fijo, por ejemplo 'port.com1'.",
+            port.PortKeyword.Location,
+            port.Span);
+    }
+
+    private bool IsRegisterBase(ExpressionSyntax expression) =>
+        RegisterModel.TryResolve(expression, out var reference) && reference.IsValid;
 
     private void ValidateAddress(AddressExpressionSyntax address)
     {
@@ -344,7 +898,7 @@ internal sealed class TypeValidator
             var anchor = SyntaxTraversal.FirstToken(index.Register);
             diagnostics.Error(
                 DiagnosticIds.Gpr4AsIndex,
-                "Gpr4 (RSP) no puede usarse como índice SIB; usa otro registro como índice.",
+                "gpr4 (RSP) no puede usarse como índice SIB; usa otro registro como índice.",
                 anchor?.Location,
                 index.Register.Span);
         }
@@ -365,29 +919,242 @@ internal sealed class TypeValidator
         }
     }
 
-    private bool IsRegisterBase(ExpressionSyntax expression) =>
-        RegisterModel.TryResolve(expression, out var reference) && reference.IsValid;
-
-    private void ValidatePortOperand(PortOperandSyntax port)
+    private void ValidatePortCopy(ActionStatementSyntax action)
     {
-        switch (port.Address)
+        if (action.Verb.Text != "copy")
         {
-            case IntegerLiteralSyntax integer when integer.Value is < 0 or > 0xFFFF:
-                diagnostics.Error(
-                    DiagnosticIds.InvalidVerb,
-                    $"El puerto '{integer.Literal.Text}' debe caber en 16 bits (0x0000–0xFFFF).",
-                    integer.Literal.Location,
-                    integer.Span);
-                break;
+            return;
+        }
 
-            case IntegerLiteralSyntax:
-                break;
+        var receiverIsPort = action.Receiver is NamedPortSyntax or PortOperandSyntax;
+        if (receiverIsPort && action.Arguments.Count == 1)
+        {
+            ValidatePortAccumulator(
+                action.Arguments[0],
+                allowedViews: [RegisterView.Low8],
+                message: "OUT solo admite el acumulador gpr0:8 (AL) como fuente.");
+            return;
+        }
 
-            default:
-                ValidateValue(port.Address);
-                break;
+        if (action.Arguments.Count == 1
+            && action.Arguments[0] is NamedPortSyntax or PortOperandSyntax)
+        {
+            ValidatePortAccumulator(
+                action.Receiver,
+                allowedViews: [RegisterView.Low8, RegisterView.Low16, RegisterView.Low32],
+                message: "IN solo admite gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX) como destino.");
         }
     }
+
+    private void ValidatePortAccumulator(
+        ExpressionSyntax expression,
+        RegisterView[] allowedViews,
+        string message)
+    {
+        if (RegisterModel.TryResolve(expression, out var reference)
+            && reference.Unit == RegisterUnit.Gpr
+            && reference.Index == 0
+            && allowedViews.Contains(reference.View))
+        {
+            return;
+        }
+
+        var anchor = SyntaxTraversal.FirstToken(expression);
+        diagnostics.Error(
+            DiagnosticIds.InvalidVerb,
+            message,
+            anchor?.Location,
+            expression.Span);
+    }
+
+    /// <summary>
+    /// Valida la forma inmediata de <c>add</c>: <c>add(bit:N)</c> suma la
+    /// constante N al receptor con <c>ADD r/m, imm8</c>; N debe caber en un
+    /// inmediato de 8 bits con signo (bit:1…bit:127).
+    /// </summary>
+    private void ValidateAddImmediate(ActionStatementSyntax action)
+    {
+        if (action.Verb.Text != "add"
+            || action.Arguments.Count != 1
+            || action.Arguments[0] is not MagnitudeSyntax magnitude)
+        {
+            return;
+        }
+
+        RequireBit(magnitude, "el inmediato de 'add'");
+        if (!MagnitudeInfo.TryCreate(magnitude, out var info) || !info.IsBit)
+        {
+            return;
+        }
+
+        if (info.Bits is < 1 or > 127)
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidMagnitude,
+                $"El inmediato de 'add' debe estar entre bit:1 y bit:127 (ADD r/m, imm8); "
+                + $"se encontró {info.Display}.",
+                magnitude.Unit.Location,
+                magnitude.Span);
+        }
+    }
+
+    /// <summary>
+    /// Valida <c>destino.bitExtract&lt;bit:N&gt;(from origen start posicion)</c>:
+    /// N ∈ {8, 16, 32}, los tres operandos son registros completos gpr0–gpr15 y
+    /// el descriptor de CPU del target declara BMI2 (SHRX).
+    /// </summary>
+    private void ValidateBitExtract(ActionStatementSyntax action)
+    {
+        if (action.Verb.Text != "bitExtract")
+        {
+            return;
+        }
+
+        if (action.Width is not { } width)
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidMagnitude,
+                "bitExtract exige su ancho entre '<' '>': "
+                + "'destino.bitExtract<bit:N>(from origen start posicion)' con N en {8, 16, 32}.",
+                action.Verb.Location,
+                action.Verb.Span);
+            return;
+        }
+
+        if (!MagnitudeInfo.TryCreate(width, out var extracted) || !extracted.IsBit
+            || extracted.Bits is not (8 or 16 or 32))
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidMagnitude,
+                $"El ancho de bitExtract debe ser bit:8, bit:16 o bit:32; "
+                + $"se encontró {width.Unit.Text}:{width.Size.Text}.",
+                width.Unit.Location,
+                width.Span);
+            return;
+        }
+
+        if (action.Arguments.Count != 2)
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidArgumentCount,
+                "bitExtract espera dos operandos: 'from <origen> start <posicion>'.",
+                action.Verb.Location,
+                action.Span);
+            return;
+        }
+
+        if (!TryGetFullGpr(action.Receiver, out _))
+        {
+            ReportBitExtractOperand(action.Receiver, "el destino");
+            return;
+        }
+
+        if (!TryGetFullGpr(action.Arguments[0], out _))
+        {
+            ReportBitExtractOperand(action.Arguments[0], "el origen de 'from'");
+            return;
+        }
+
+        if (!TryGetFullGpr(action.Arguments[1], out var positionIndex))
+        {
+            ReportBitExtractOperand(action.Arguments[1], "la posición de 'start'");
+            return;
+        }
+
+        if (!target.HasBmi2)
+        {
+            diagnostics.Error(
+                DiagnosticIds.CpuFeatureUnsupported,
+                "bitExtract se traduce a SHRX (BMI2) y el descriptor de CPU del target no declara bmi2; "
+                + "declara 'cpu = haswell' o 'features = bmi2' en el .fproj.",
+                action.Verb.Location,
+                action.Verb.Span);
+        }
+
+        ValidateBitExtractPositionRegister(action, positionIndex);
+    }
+
+    private static bool TryGetFullGpr(ExpressionSyntax expression, out int index)
+    {
+        if (RegisterModel.TryResolve(expression, out var reference)
+            && reference.IsGpr
+            && reference.View == RegisterView.Full)
+        {
+            index = reference.Index;
+            return true;
+        }
+
+        index = -1;
+        return false;
+    }
+
+    private void ReportBitExtractOperand(ExpressionSyntax expression, string role)
+    {
+        var anchor = SyntaxTraversal.FirstToken(expression);
+        diagnostics.Error(
+            DiagnosticIds.InvalidVerb,
+            $"bitExtract exige {role} como registro completo gpr0–gpr15 (sin porción ':').",
+            anchor?.Location,
+            expression.Span);
+    }
+
+    /// <summary>
+    /// Aviso de garantía estática (FASM4028): el codificador emite
+    /// <c>MOV DX, imm16</c> para <c>port.com1</c>/<c>port.com2</c> (dirección
+    /// superior a 0xFF) y pisa <c>gpr2</c>; si la posición del bitExtract es
+    /// gpr2 y la rutina accede a puertos, la posición puede modificarse en
+    /// tiempo de ejecución.
+    /// </summary>
+    private void ValidateBitExtractPositionRegister(ActionStatementSyntax action, int positionIndex)
+    {
+        if (positionIndex != 2 || !RoutineUsesPorts())
+        {
+            return;
+        }
+
+        var position = action.Arguments[1];
+        var anchor = SyntaxTraversal.FirstToken(position);
+        diagnostics.Warning(
+            DiagnosticIds.PortRegisterClobberWarning,
+            "La posición de bitExtract usa gpr2 (DX) y la rutina accede a puertos: el codificador "
+            + "escribe DX internamente para port.com1/port.com2 y la posición podría modificarse; "
+            + "usa otro registro como posición.",
+            anchor?.Location,
+            position.Span);
+    }
+
+    private bool RoutineUsesPorts()
+    {
+        foreach (var statement in routine.Definition.Body)
+        {
+            if (statement is not ActionStatementSyntax action)
+            {
+                continue;
+            }
+
+            if (UsesPort(action.Receiver))
+            {
+                return true;
+            }
+
+            foreach (var argument in action.Arguments)
+            {
+                if (UsesPort(argument))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool UsesPort(ExpressionSyntax expression) => expression switch
+    {
+        NamedPortSyntax or PortOperandSyntax => true,
+        RegisterPairSyntax pair => UsesPort(pair.High) || UsesPort(pair.Low),
+        _ => false,
+    };
 
     private void ValidateMagnitude(MagnitudeSyntax magnitude)
     {
@@ -445,7 +1212,7 @@ internal sealed class TypeValidator
 
         diagnostics.Error(
             DiagnosticIds.BitContextExpected,
-            $"Se esperaba una cuenta en Bit:N para {context} y se encontró {info.Display}.",
+            $"Se esperaba una cuenta en bit:N para {context} y se encontró {info.Display}.",
             magnitude.Unit.Location,
             magnitude.Span);
     }
@@ -460,7 +1227,7 @@ internal sealed class TypeValidator
 
         diagnostics.Error(
             DiagnosticIds.ByteContextExpected,
-            $"Se esperaba una capacidad en Byte:N para {context} y se encontró {info.Display}.",
+            $"Se esperaba una capacidad en byte:N para {context} y se encontró {info.Display}.",
             magnitude.Unit.Location,
             magnitude.Span);
     }
@@ -484,13 +1251,19 @@ internal sealed class TypeValidator
             reference => reference.View == RegisterView.Low8 && reference.Index is >= 4 and <= 7);
         if (conflicting.Token is null)
         {
+            conflicting = references.FirstOrDefault(
+                reference => reference.IsGpr && reference.Index is >= 8 and <= 15);
+        }
+
+        if (conflicting.Token is null)
+        {
             return;
         }
 
         diagnostics.Error(
             DiagnosticIds.High8Low8Conflict,
             $"'{high8.Display}' y '{conflicting.Display}' no pueden coexistir en la misma instrucción: "
-            + $"'.low8' de Gpr4–Gpr7 exige prefijo REX, incompatible con '.high8'.",
+            + "gprN:8..15 exige ausencia de prefijo REX, incompatible con el otro operando.",
             conflicting.Token.Location,
             conflicting.Token.Span);
     }
@@ -508,6 +1281,10 @@ internal sealed class TypeValidator
                 CollectRegisters(conditional.Value, references);
                 break;
 
+            case SizedAccessSyntax sized:
+                CollectRegisters(sized.Source, references);
+                break;
+
             case MemoryOperandSyntax memory:
                 CollectRegisters(memory.Address.Base, references);
                 if (memory.Address.Index is { } index)
@@ -521,6 +1298,7 @@ internal sealed class TypeValidator
                 CollectRegisters(port.Address, references);
                 break;
 
+            case NamedPortSyntax:
             case LambdaExpressionSyntax:
                 break;
 
@@ -542,7 +1320,7 @@ internal sealed class TypeValidator
         }
 
         if (action.Receiver is IdentifierExpressionSyntax receiver
-            && receiver.Identifier.Text == "Ipr")
+            && receiver.Identifier.Text == "ipr")
         {
             ReportIprCopy(receiver.Identifier);
             return;
@@ -551,7 +1329,7 @@ internal sealed class TypeValidator
         foreach (var argument in action.Arguments)
         {
             if (argument is IdentifierExpressionSyntax identifier
-                && identifier.Identifier.Text == "Ipr")
+                && identifier.Identifier.Text == "ipr")
             {
                 ReportIprCopy(identifier.Identifier);
             }
@@ -562,7 +1340,7 @@ internal sealed class TypeValidator
     {
         diagnostics.Error(
             DiagnosticIds.IprDirectCopy,
-            "Ipr no se lee ni se escribe con '.copy'; usa 'Gpr0.copy(Ipr.current)' o los verbos Ipr.flow*.",
+            "ipr no se lee ni se escribe con '.copy'; usa 'gpr0.copy(ipr.current)' o los verbos ipr.flow*.",
             token.Location,
             token.Span);
     }
@@ -594,6 +1372,54 @@ internal sealed class TypeValidator
             action.Arguments[0].Span);
     }
 
+    private void ValidateCopyOperands(ActionStatementSyntax action)
+    {
+        if (action.Verb.Text != "copy" || action.Arguments.Count != 1)
+        {
+            return;
+        }
+
+        if (TryGetDataLength(action.Arguments[0], out var data))
+        {
+            if (TryGetWidth(action.Receiver, out var destinationBits)
+                && !DataLengthFitsBits(data.ByteSize, destinationBits))
+            {
+                var argumentAnchor = SyntaxTraversal.FirstToken(action.Arguments[0]);
+                diagnostics.Error(
+                    DiagnosticIds.WidthMismatch,
+                    $"El destino ocupa {destinationBits} bits y la capacidad declarada de '{data.Name}' es de "
+                    + $"{data.ByteSize} byte(s); 'copy' no trunca y la constante '.value.length' debe caber.",
+                    argumentAnchor?.Location,
+                    action.Arguments[0].Span);
+            }
+
+            return;
+        }
+
+        if (!TryGetWidth(action.Receiver, out var receiverBits)
+            || !TryGetWidth(action.Arguments[0], out var sourceBits))
+        {
+            return;
+        }
+
+        if (sourceBits <= receiverBits)
+        {
+            return;
+        }
+
+        var anchor = SyntaxTraversal.FirstToken(action.Arguments[0]);
+        var message = action.Receiver is MemoryOperandSyntax
+            ? $"La capacidad de memoria ocupa {receiverBits} bits y la fuente {sourceBits} bits; "
+                + "'copy' no trunca y exige que la fuente quepa."
+            : $"El destino ocupa {receiverBits} bits y la fuente {sourceBits} bits; "
+                + $"'copy' no trunca: usa un destino de al menos {sourceBits} bits.";
+        diagnostics.Error(
+            DiagnosticIds.WidthMismatch,
+            message,
+            anchor?.Location,
+            action.Arguments[0].Span);
+    }
+
     private bool TryGetWidth(ExpressionSyntax expression, out long bits)
     {
         switch (expression)
@@ -606,6 +1432,18 @@ internal sealed class TypeValidator
                 if (symbols.TryGetData(GetSimpleName(address.Base), out var symbol))
                 {
                     bits = symbol.BitSize;
+                    return true;
+                }
+
+                bits = 0;
+                return false;
+
+            case SizedAccessSyntax sized:
+                if (MagnitudeInfo.TryCreate(sized.Capacity, out var sizedInfo)
+                    && sizedInfo.IsByte
+                    && sizedInfo.Bits > 0)
+                {
+                    bits = sizedInfo.Bits;
                     return true;
                 }
 
@@ -630,8 +1468,38 @@ internal sealed class TypeValidator
                 bits = 0;
                 return false;
 
+            case RegisterSliceSyntax:
+                if (RegisterModel.TryResolve(expression, out var slice)
+                    && slice.View != RegisterView.Invalid)
+                {
+                    bits = slice.Bits;
+                    return true;
+                }
+
+                bits = 0;
+                return false;
+
             case MemberAccessSyntax:
-                if (RegisterModel.TryResolve(expression, out var member))
+                if (DataAccess.TryResolveMember(expression, symbols, out var dataAccess))
+                {
+                    switch (dataAccess.Member)
+                    {
+                        case DataSymbolMember.Value:
+                            bits = dataAccess.RangeBytes * 8;
+                            return bits > 0;
+
+                        case DataSymbolMember.Address:
+                            bits = 64;
+                            return true;
+
+                        default:
+                            bits = 0;
+                            return false;
+                    }
+                }
+
+                if (RegisterModel.TryResolve(expression, out var member)
+                    && member.View != RegisterView.Invalid)
                 {
                     bits = member.Bits;
                     return true;
@@ -668,7 +1536,7 @@ internal sealed class TypeValidator
     }
 
     private bool IsStructuralFlagState(ActionStatementSyntax action) =>
-        action.Receiver is IdentifierExpressionSyntax { Identifier.Text: "Frf" }
+        action.Receiver is IdentifierExpressionSyntax { Identifier.Text: "frf" }
         && FlagVerbs.Contains(action.Verb.Text, StringComparer.Ordinal)
         && action.Arguments.Count == 1
         && action.Arguments[0] is IntegerLiteralSyntax { Value: 0 or 1 } or NotValueSyntax;
@@ -693,6 +1561,10 @@ internal sealed class TypeValidator
                 CheckHardData(member.Receiver, structural: false);
                 break;
 
+            case SizedAccessSyntax sized:
+                CheckHardData(sized.Source, structural: false);
+                break;
+
             case MemoryOperandSyntax memory:
                 CheckHardData(memory.Address.Base, structural: false);
                 if (memory.Address.Index is { } index)
@@ -708,6 +1580,9 @@ internal sealed class TypeValidator
 
             case PortOperandSyntax port:
                 CheckHardData(port.Address, structural: true);
+                break;
+
+            case NamedPortSyntax:
                 break;
 
             case RegisterPairSyntax pair:
@@ -740,5 +1615,3 @@ internal sealed class TypeValidator
             token.Span);
     }
 }
-
-

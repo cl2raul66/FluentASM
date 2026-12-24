@@ -21,7 +21,7 @@ public sealed class SemanticResult
     /// <summary>Diagnósticos léxicos, sintácticos y semánticos acumulados.</summary>
     public DiagnosticBag Diagnostics { get; }
 
-    /// <summary>Contratos de <c>Ipr.flowCall(...)</c> verificados correctamente.</summary>
+    /// <summary>Contratos de <c>ipr.flowCall(...)</c> verificados correctamente.</summary>
     public int ContractsVerified { get; }
 
     /// <summary>Indica si la fase semántica no emitió ningún error.</summary>

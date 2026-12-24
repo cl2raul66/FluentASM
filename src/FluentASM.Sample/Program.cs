@@ -19,18 +19,35 @@ namespace FluentASM.Sample;
 /// offset 0, secciones contiguas y mapa exacto), la ejecución de M4 (en memoria
 /// y arranque real en QEMU) y la publicación de workspace de F2D sobre los tres
 /// ejemplos completos de <c>FLUENT_SYNTAX_X64.md</c> §7,
-/// sobre un ejemplo con error sintáctico intencional, sobre cuatro casos
+/// sobre dos ejemplos con error sintáctico intencional, sobre cuatro casos
 /// negativos de M2, sobre dos casos de layout de M3 y, opcionalmente, sobre un
 /// archivo indicado por ruta.
 /// </summary>
 internal static class Program
 {
-    private const string ErrorSample = "errorSintactico.fasm";
+    /// <summary>
+    /// Ejemplos con error sintáctico intencional: el original y la regresión
+    /// del issue #73 (<c>dt.define&lt;&gt;</c> dentro de <c>.data</c>).
+    /// </summary>
+    private static readonly (string Title, string File)[] ErrorSamples =
+    [
+        ("error sintáctico", "errorSintactico.fasm"),
+        ("regresión #73: dt.define<>", "dataRoto.fasm"),
+    ];
 
     private const string BareMetalSample = "serialBareMetal.fasm";
 
     /// <summary>Nombre del archivo de arranque que se genera junto a los samples.</summary>
     private const string BootImageName = "serialBareMetal.img";
+
+    /// <summary>Sample bare metal con <c>bitExtract</c> que escribe 'hola' por COM1.</summary>
+    private const string BitExtractSerialSample = "bitExtractSerial.fasm";
+
+    /// <summary>Nombre de la .img generada para el arranque de QEMU del sample bitExtract.</summary>
+    private const string BitExtractBootImageName = "bitExtractSerial.img";
+
+    /// <summary>Marca serie que debe emitir el kernel de <c>bitExtractSerial.fasm</c>.</summary>
+    private const string BitExtractSerialMarker = "hola";
 
     /// <summary>
     /// Segundos máximos que se espera la marca del kernel por COM1 antes de
@@ -43,17 +60,28 @@ internal static class Program
         ("7.1", "miCalculadoraCli.fasm"),
         ("7.2", "bucleDemo.fasm"),
         ("7.3", "serialBareMetal.fasm"),
+        ("flowLoop con tupla de efectos", "bucleLoop.fasm"),
+        ("miembros de .data", "simbolosMiembros.fasm"),
+        ("bitExtract + add(bit:N)", "bitExtractDemo.fasm"),
+        ("bitExtract serie COM1", "bitExtractSerial.fasm"),
     ];
 
     /// <summary>
     /// Rutinas de usuario que el ejecutor en memoria de M4 completa y el valor
-    /// de 64 bits que dejan en <c>Gpr0</c> (<c>RAX</c>).
+    /// de 64 bits que dejan en <c>gpr0</c> (<c>RAX</c>).
     /// </summary>
     private static readonly (string Title, string File, long ExpectedGpr0)[] ExecutionSamples =
     [
         ("ejecución 7.1", "miCalculadoraCli.fasm", 30),
         ("ejecución 7.2", "bucleDemo.fasm", 10),
         ("ejecución con entrada reordenada", "entradaTardia.fasm", 0),
+        ("ejecución copy 8→64 desde memoria", "copyExtiendeByte.fasm", 0xAB),
+        ("ejecución copy 16→64 desde memoria", "copyExtiendeWord.fasm", 0xBEEF),
+        ("ejecución copy 32→64 desde registro", "copyExtiende32.fasm", 0xFFFF_FFFF),
+        ("ejecución copy 8→64 desde parámetro", "copyExtiendeParametro.fasm", 0xCD),
+        ("ejecución flowLoop con gpr1 completo", "bucleLoop.fasm", 4),
+        ("ejecución miembros de .data", "simbolosMiembros.fasm", 0x2140588E),
+        ("ejecución bitExtract + add(bit:N)", "bitExtractDemo.fasm", 0xF7),
     ];
 
     /// <summary>
@@ -74,18 +102,49 @@ internal static class Program
             "imagen 7.2",
             "bucleDemo.fasm",
             0x00,
-            "31 C0 31 C9 48 01 C8 48 FF C1 48 3B 0D 03 00 00 00 72 F1 C3 "
+            "31 C0 31 C9 48 8B 15 0C 00 00 00 48 01 C8 48 FF C1 48 39 D1 72 F5 C3 "
             + "05 00 00 00 00 00 00 00"),
         (
             "imagen 7.3",
             "serialBareMetal.fasm",
             0x00,
-            "FA 66 8B 15 08 00 00 00 8A 05 04 00 00 00 EE F4 F8 03 41"),
+            "FA 8A 05 06 00 00 00 66 BA F8 03 EE F4 41"),
         (
             "imagen con entrada reordenada",
             "entradaTardia.fasm",
             0x00,
             "31 C0 C3 31 C0 C3"),
+        (
+            "imagen copy con extensión a ceros",
+            "copyExtiende.fasm",
+            0x00,
+            "48 0F B6 C1 66 0F B6 CA 48 0F B7 C2 8B C1 "
+            + "48 0F B6 05 0C 00 00 00 8B 05 07 00 00 00 8A C1 48 8B CA C3 "
+            + "AB 05 00 00 00"),
+        (
+            "imagen flowLoop REX.W (48 E2)",
+            "bucleLoop.fasm",
+            0x00,
+            "31 C0 48 8B 0D 07 00 00 00 48 FF C0 48 E2 FA C3 04 00 00 00 00 00 00 00"),
+        (
+            "imagen miembros de .data",
+            "simbolosMiembros.fasm",
+            0x00,
+            "49 C7 C3 04 00 00 00 4C 8D 0D 26 00 00 00 4D 8B D1 "
+            + "4C 0F B7 05 1B 00 00 00 8B 15 15 00 00 00 48 0F B6 0D 0D 00 00 00 "
+            + "48 8B C2 4C 01 C0 4C 01 D8 48 01 C8 C3 2E 2C 40 21"),
+        (
+            "imagen bitExtract + add(bit:N) (SHRX VEX)",
+            "bitExtractDemo.fasm",
+            0x00,
+            "4C 8B 15 11 00 00 00 45 31 C9 C4 C2 B3 F7 C2 48 0F B6 C0 "
+            + "48 83 C0 08 C3 EF CD AB 90 78 56 34 12"),
+        (
+            "imagen bitExtract serie COM1",
+            "bitExtractSerial.fasm",
+            0x00,
+            "FA 48 C7 C1 04 00 00 00 8B 1D 19 00 00 00 45 31 C9 C4 E2 B3 F7 C3 "
+            + "48 0F B6 C0 66 BA F8 03 EE 49 83 C1 08 48 E2 EB F4 68 6F 6C 61"),
     ];
 
     /// <summary>Caso negativo de layout: <c>LOOP</c> no admite forma cercana.</summary>
@@ -95,8 +154,30 @@ internal static class Program
     [
         ("negativo 1: dato duro", "datoDuro.fasm", "FASM2007", 7, 31),
         ("negativo 2: nombre legacy", "nombreLegacy.fasm", "FASM3012", 7, 21),
-        ("negativo 3: capacidad ausente", "memoriaSinCapacidad.fasm", "FASM3023", 7, 22),
+        ("negativo 3: corchetes retirados", "memoriaSinCapacidad.fasm", "FASM3026", 7, 22),
         ("negativo 4: entrada invalidada", "entradaInvalidada.fasm", "FASM5003", 9, 21),
+        ("negativo 5: copy a registro más angosto", "copyDestinoAngosto.fasm", "FASM3022", 7, 33),
+        ("negativo 6: copy con fuente .data más ancha", "copyCapacidadInsuficiente.fasm", "FASM3022", 10, 33),
+        ("negativo 7: copyUnsigned retirado", "copyUnsignedRetirado.fasm", "FASM3012", 7, 26),
+        ("negativo 8: OUT exige AL", "portOutRegistroNoAcumulador.fasm", "FASM4001", 7, 36),
+        ("negativo 9: IN exige acumulador", "portInRegistroNoAcumulador.fasm", "FASM4001", 7, 21),
+        ("negativo 10: flowLoop sin tupla de efectos", "bucleSinTuple.fasm", "FASM4001", 7, 21),
+        ("negativo 11: flowLoop con efecto inválido", "bucleEfectoInvalido.fasm", "FASM4001", 7, 27),
+        ("negativo 12: flowLoop sin cargar gpr1", "bucleSinCargar.fasm", "FASM5006", 8, 27),
+        ("negativo 13: flowLoop sobre gpr1 invalidado", "bucleSobreInvalidado.fasm", "FASM5003", 10, 27),
+        ("negativo 14: Ipr legacy", "nombreLegacyIpr.fasm", "FASM3012", 7, 31),
+        ("negativo 15: Frf legacy", "nombreLegacyFrf.fasm", "FASM3012", 7, 21),
+        ("negativo 16: miembro de .data inválido", "miembroInvalido.fasm", "FASM2021", 10, 38),
+        ("negativo 17: .length sin .value", "lengthSinValue.fasm", "FASM2021", 10, 38),
+        ("negativo 18: posición fuera de capacidad", "posicionFuera.fasm", "FASM3027", 10, 41),
+        ("negativo 19: puerto desconocido", "puertoDesconocido.fasm", "FASM2013", 7, 26),
+        ("negativo 20: Port[...] retirado", "puertoLegacy.fasm", "FASM3026", 7, 21),
+        ("negativo 21: loadAddress retirado", "loadAddressRetirado.fasm", "FASM3012", 10, 26),
+        ("negativo 22: magnitud legacy Bit/Byte", "magnitudLegacy.fasm", "FASM3012", 7, 36),
+        ("negativo 23: bitExtract con ancho inválido", "bitExtractAnchoInvalido.fasm", "FASM3024", 7, 37),
+        ("negativo 24: bitExtract con operando no completo", "bitExtractOperandoInvalido.fasm", "FASM4001", 7, 21),
+        ("negativo 25: bitExtract sin BMI2 en el target", "bitExtractSinBmi2.fasm", "FASM4027", 7, 26),
+        ("negativo 26: add(bit:N) fuera de 1..127", "addInmediatoFuera.fasm", "FASM3024", 7, 30),
     ];
 
     private static int Main(string[] args)
@@ -136,8 +217,15 @@ internal static class Program
             }
         }
 
-        WriteSeparator("error esperado", ErrorSample);
-        var errorFailures = CheckIntentionalError(Path.Combine(directory, ErrorSample));
+        var errorFailures = 0;
+        foreach (var (title, file) in ErrorSamples)
+        {
+            WriteSeparator(title, file);
+            if (CheckIntentionalError(Path.Combine(directory, file)) != 0)
+            {
+                errorFailures++;
+            }
+        }
 
         var negativeFailures = 0;
         foreach (var (title, file, id, line, column) in NegativeSamples)
@@ -149,6 +237,7 @@ internal static class Program
             }
         }
 
+        var scaffoldFailures = CheckScaffolding();
         var imageFailures = CheckImages(directory);
 
         var workspaceFailures = CheckWorkspacePublication();
@@ -156,34 +245,40 @@ internal static class Program
         WriteBanner("M4 (Ejecución real)");
         var executionFailures = CheckExecution(directory);
         var (bootFailures, qemuStatus) = CheckBootImage(directory);
+        var (bitExtractBootFailures, bitExtractQemuStatus) = CheckBitExtractBoot(directory);
+        bootFailures += bitExtractBootFailures;
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 72));
         if (validFailures == 0
             && errorFailures == 0
             && negativeFailures == 0
+            && scaffoldFailures == 0
             && imageFailures == 0
             && workspaceFailures == 0
             && executionFailures == 0
             && bootFailures == 0)
         {
-            var qemuSummary = qemuStatus switch
+            var qemuSummary = (qemuStatus, bitExtractQemuStatus) switch
             {
-                QemuStatus.Verified => "arranque real en QEMU con 'A' por COM1",
-                QemuStatus.Skipped => "QEMU no instalado: ruta y comando impresos para probar la .img",
-                _ => "arranque real en QEMU",
+                (QemuStatus.Verified, QemuStatus.Verified) =>
+                    "arranques reales en QEMU con -cpu max ('A' y 'hola' por COM1)",
+                _ when qemuStatus is QemuStatus.Skipped || bitExtractQemuStatus is QemuStatus.Skipped =>
+                    "QEMU no instalado: rutas y comandos impresos para probar las .img",
+                _ => "arranques reales en QEMU con -cpu max",
             };
 
             Console.WriteLine(
                 $"RESUMEN: {ValidSamples.Length}/{ValidSamples.Length} ejemplos válidos con 0 diagnósticos; "
-                + "1/1 error sintáctico con posición exacta; "
+                + $"{ErrorSamples.Length}/{ErrorSamples.Length} errores sintácticos con posición exacta y AST parcial; "
                 + $"{NegativeSamples.Length}/{NegativeSamples.Length} casos negativos M2 con diagnóstico y posición exactos; "
+                + "1/1 creación de proyecto simple y workspace con plantillas deterministas y sin sobrescritura; "
                 + $"{ImageSamples.Length}/{ImageSamples.Length} imágenes byte a byte deterministas "
                 + "(entrada en 0 y sin relleno) y 1/1 desbordamiento de LOOP detectado; "
                 + "1/1 workspace publicado con mapa coherente y sin artefactos en las partes; "
-                + $"{ExecutionSamples.Length}/{ExecutionSamples.Length} rutinas ejecutadas en memoria con el Gpr0 esperado; "
+                + $"{ExecutionSamples.Length}/{ExecutionSamples.Length} rutinas ejecutadas en memoria con el gpr0 esperado; "
                 + "1/1 imagen bare metal rechazada; "
-                + $"1/1 imagen .img booteable determinista; {qemuSummary}.");
+                + $"2/2 imágenes .img booteables deterministas; {qemuSummary}.");
             return 0;
         }
 
@@ -191,6 +286,7 @@ internal static class Program
             $"RESUMEN: {validFailures} ejemplo(s) válido(s) con diagnósticos inesperados, "
             + $"{errorFailures} fallo(s) en el error sintáctico, "
             + $"{negativeFailures} fallo(s) en los casos negativos M2, "
+            + $"{scaffoldFailures} fallo(s) en la creación de proyectos, "
             + $"{imageFailures} fallo(s) en la emisión de la imagen .x64, "
             + $"{workspaceFailures} fallo(s) en la publicación del workspace, "
             + $"{executionFailures} fallo(s) en la ejecución en memoria y "
@@ -209,7 +305,10 @@ internal static class Program
         var text = File.ReadAllText(path);
         var lexResult = Lexer.Tokenize(text, path);
         var parseResult = Parser.Parse(lexResult);
-        var semanticResult = SemanticAnalyzer.Analyze(parseResult.Root, parseResult.Diagnostics);
+        // El arnés valida los samples contra el target máximo (equivalente a
+        // QEMU '-cpu max'); el gateo por descriptor de CPU se prueba en los
+        // casos negativos con el target baseline por defecto.
+        var semanticResult = SemanticAnalyzer.Analyze(parseResult.Root, parseResult.Diagnostics, CpuTarget.Max);
         var errors = CountErrors(parseResult);
 
         Console.WriteLine($"Archivo: {path}");
@@ -303,6 +402,18 @@ internal static class Program
             return 1;
         }
 
+        var wholeFile = errors.FirstOrDefault(
+            diagnostic => diagnostic.Span is { } candidate
+                && candidate.Start == 0
+                && candidate.End == text.Length);
+        if (wholeFile is not null)
+        {
+            Console.WriteLine(
+                $"RESULTADO: FALLO — {wholeFile.Id} abarca el archivo completo "
+                + $"(span 0..{text.Length}) en lugar de la línea editada.");
+            return 1;
+        }
+
         var expected = ComputePosition(text, span.Start);
         Console.WriteLine();
         WriteCaret(text, location, span);
@@ -322,6 +433,12 @@ internal static class Program
             || parseResult.Root.Initialize is null)
         {
             Console.WriteLine("RESULTADO: FALLO — el AST parcial perdió el nombre, .execute(...) o .initialize().");
+            return 1;
+        }
+
+        if (parseResult.Root.Execute.Routines.Count == 0)
+        {
+            Console.WriteLine("RESULTADO: FALLO — el AST parcial perdió las rutinas de .execute(...).");
             return 1;
         }
 
@@ -350,7 +467,7 @@ internal static class Program
                 ? "sin parámetros"
                 : string.Join(
                     ", ",
-                    routine.Parameters.Select(parameter => $"{parameter.Name} -> Gpr{parameter.RegisterIndex}"));
+                    routine.Parameters.Select(parameter => $"{parameter.Name} -> gpr{parameter.RegisterIndex}"));
             var returns = routine.Returns is { } returnsReference
                 ? returnsReference.Display
                 : "sin retorno declarado";
@@ -523,16 +640,16 @@ internal static class Program
             return 1;
         }
 
-        if (overflow.Location is not { } location || location.Line != 150 || location.Column != 25)
+        if (overflow.Location is not { } location || location.Line != 150 || location.Column != 43)
         {
             Console.WriteLine(
                 $"RESULTADO: FALLO — FASM4022 en línea {overflow.Location?.Line}, "
-                + $"columna {overflow.Location?.Column}; se esperaba 150, 25.");
+                + $"columna {overflow.Location?.Column}; se esperaba 150, 43.");
             return 1;
         }
 
         Console.WriteLine(
-            $"RESULTADO: OK — {overflow.Id} en línea 150, columna 25; el layout rechaza LOOP fuera de rel8.");
+            $"RESULTADO: OK — {overflow.Id} en línea 150, columna 43; el layout rechaza LOOP fuera de rel8.");
         return 0;
     }
 
@@ -541,6 +658,198 @@ internal static class Program
     /// que la imagen y su mapa son coherentes y que las partes no generan
     /// artefactos (F2D, issue #54).
     /// </summary>
+    private static int CheckScaffolding()
+    {
+        WriteBanner("Creación de proyectos (fluentasm new)");
+
+        var first = CreateScaffoldTempDirectory();
+        var second = CreateScaffoldTempDirectory();
+        try
+        {
+            var failures = 0;
+            if (!CheckSimpleScaffold(first, second))
+            {
+                failures++;
+            }
+
+            if (!CheckWorkspaceScaffold(first))
+            {
+                failures++;
+            }
+
+            if (!CheckScaffoldRefusal(first))
+            {
+                failures++;
+            }
+
+            return failures;
+        }
+        finally
+        {
+            TryDeleteScaffoldDirectory(first);
+            TryDeleteScaffoldDirectory(second);
+        }
+    }
+
+    private static bool CheckSimpleScaffold(string first, string second)
+    {
+        WriteSeparator("proyecto simple", "fluentasm new demoScaffold");
+        var options = new ScaffoldOptions { Name = "demoScaffold" };
+        var result = ProjectScaffold.Create(first, options);
+        if (!result.Success)
+        {
+            WriteDiagnostics(result.Diagnostics);
+            Console.WriteLine("RESULTADO: FALLO — no se creó el proyecto simple.");
+            return false;
+        }
+
+        var read = FprojReader.Read(
+            Path.Combine(first, "demoScaffold", "demoScaffold.fproj"));
+        var compilation = read.Project is { } project
+            ? ProjectCompiler.Compile(project)
+            : null;
+        var compiles = compilation is { Success: true, Image: not null };
+
+        var repeated = ProjectScaffold.Create(second, options);
+        var deterministic = repeated.Success
+            && SameContent(
+                Path.Combine(first, "demoScaffold", "demoScaffold.fproj"),
+                Path.Combine(second, "demoScaffold", "demoScaffold.fproj"))
+            && SameContent(
+                Path.Combine(first, "demoScaffold", ProjectScaffold.SourceFileName),
+                Path.Combine(second, "demoScaffold", ProjectScaffold.SourceFileName));
+
+        Console.WriteLine(
+            $"  Archivos: {string.Join(", ", result.CreatedFiles)}; lectura: {read.Success}; "
+            + $"compilación: {compiles}; determinismo: {deterministic}.");
+
+        if (!read.Success || !compiles || !deterministic)
+        {
+            WriteDiagnostics(read.Diagnostics);
+            if (compilation is not null)
+            {
+                WriteDiagnostics(compilation.Diagnostics);
+            }
+
+            Console.WriteLine(
+                "RESULTADO: FALLO — el proyecto simple no se lee, no compila o no es determinista.");
+            return false;
+        }
+
+        Console.WriteLine(
+            "RESULTADO: OK — el proyecto simple se lee, compila y se genera de forma determinista.");
+        return true;
+    }
+
+    private static bool CheckWorkspaceScaffold(string root)
+    {
+        WriteSeparator(
+            "workspace multi-proyecto",
+            "fluentasm new workspace multiScaffold --app coreScaffold "
+            + "--part sumaScaffold --part restaScaffold");
+        var result = WorkspaceScaffold.Create(
+            root,
+            "multiScaffold",
+            "coreScaffold",
+            ["sumaScaffold", "restaScaffold"]);
+        if (!result.Success)
+        {
+            WriteDiagnostics(result.Diagnostics);
+            Console.WriteLine("RESULTADO: FALLO — no se creó el workspace.");
+            return false;
+        }
+
+        var read = WorkspaceReader.Read(
+            Path.Combine(root, "multiScaffold", "multiScaffold.fworkspace"));
+        if (!read.Success || read.Workspace is not { } workspace)
+        {
+            WriteDiagnostics(read.Diagnostics);
+            Console.WriteLine("RESULTADO: FALLO — el workspace generado no se pudo leer.");
+            return false;
+        }
+
+        var publication = WorkspacePublisher.Publish(workspace, sourceTexts: null);
+        var image = publication.Image;
+        var publishes = publication.Success && image is not null;
+        var outputAtRoot = string.Equals(
+            Path.GetDirectoryName(workspace.OutputPath),
+            workspace.WorkspaceDirectory,
+            StringComparison.OrdinalIgnoreCase);
+        var partsUntouched = EnumerateArtifacts(workspace.Parts).Count == 0;
+
+        Console.WriteLine($"  Archivos: {string.Join(", ", result.CreatedFiles)}.");
+        Console.WriteLine(
+            $"  Lectura: {read.Success}; publicación: {publishes}"
+            + (image is null ? string.Empty : $" ({image.Image.Length} byte(s))")
+            + $"; salida en la raíz: {outputAtRoot}; partes sin artefactos: {partsUntouched}.");
+
+        if (!publishes || !outputAtRoot || !partsUntouched)
+        {
+            WriteDiagnostics(publication.Diagnostics);
+            Console.WriteLine("RESULTADO: FALLO — el workspace generado no publica correctamente.");
+            return false;
+        }
+
+        Console.WriteLine(
+            "RESULTADO: OK — el workspace se lee, publica en la raíz y no deja artefactos en las partes.");
+        return true;
+    }
+
+    private static bool CheckScaffoldRefusal(string root)
+    {
+        WriteSeparator("destino existente", "fluentasm new demoScaffold");
+        var projectDirectory = Path.Combine(root, "demoScaffold");
+        var before = Directory.GetFiles(projectDirectory, "*", SearchOption.AllDirectories).Length;
+        var result = ProjectScaffold.Create(root, new ScaffoldOptions { Name = "demoScaffold" });
+        var after = Directory.GetFiles(projectDirectory, "*", SearchOption.AllDirectories).Length;
+        var rejects = !result.Success
+            && result.Diagnostics.Any(
+                diagnostic => diagnostic.Id == ScaffoldDiagnosticIds.TargetExists);
+        var untouched = before == after && result.CreatedFiles.Count == 0;
+
+        Console.WriteLine(
+            $"  Rechazo con {ScaffoldDiagnosticIds.TargetExists}: {rejects}; "
+            + $"archivos antes/después: {before}/{after}.");
+
+        if (!rejects || !untouched)
+        {
+            WriteDiagnostics(result.Diagnostics);
+            Console.WriteLine(
+                "RESULTADO: FALLO — un destino existente no se rechazó sin escribir.");
+            return false;
+        }
+
+        Console.WriteLine(
+            $"RESULTADO: OK — el destino existente se rechaza con {ScaffoldDiagnosticIds.TargetExists} "
+            + "y no se escribe nada.");
+        return true;
+    }
+
+    private static string CreateScaffoldTempDirectory() =>
+        Directory.CreateTempSubdirectory("fluentasm-scaffold-").FullName;
+
+    private static void TryDeleteScaffoldDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static bool SameContent(string left, string right) =>
+        File.Exists(left)
+        && File.Exists(right)
+        && File.ReadAllBytes(left).SequenceEqual(File.ReadAllBytes(right));
+
     private static int CheckWorkspacePublication()
     {
         WriteBanner("F2D (publicación de workspace y mapa de imagen)");
@@ -804,7 +1113,7 @@ internal static class Program
     }
 
     /// <summary>
-    /// Ejecuta en memoria las imágenes de M4, comprueba el valor de <c>Gpr0</c>
+    /// Ejecuta en memoria las imágenes de M4, comprueba el valor de <c>gpr0</c>
     /// y verifica que la imagen *bare metal* se rechace por usar instrucciones
     /// privilegiadas.
     /// </summary>
@@ -849,7 +1158,7 @@ internal static class Program
         var first = InMemoryRunner.Run(image.Image, image.Map);
         var second = InMemoryRunner.Run(image.Image, image.Map);
         Console.WriteLine(
-            $"Ejecución en memoria: Gpr0 = {first.ReturnValue} (esperado {expected}), "
+            $"Ejecución en memoria: gpr0 = {first.ReturnValue} (esperado {expected}), "
             + $"segunda ejecución: {second.ReturnValue}.");
 
         if (!first.Success)
@@ -861,11 +1170,11 @@ internal static class Program
         if (first.ReturnValue != expected || second.ReturnValue != expected)
         {
             Console.WriteLine(
-                $"RESULTADO: FALLO — Gpr0 = {first.ReturnValue}/{second.ReturnValue}, se esperaba {expected}.");
+                $"RESULTADO: FALLO — gpr0 = {first.ReturnValue}/{second.ReturnValue}, se esperaba {expected}.");
             return 1;
         }
 
-        Console.WriteLine("RESULTADO: OK — rutina ejecutada en memoria con el Gpr0 esperado.");
+        Console.WriteLine("RESULTADO: OK — rutina ejecutada en memoria con el gpr0 esperado.");
         return 0;
     }
 
@@ -908,11 +1217,33 @@ internal static class Program
     /// tamaño, layout, integridad del kernel y determinismo, y arranca la imagen
     /// en QEMU cuando la herramienta está instalada.
     /// </summary>
-    private static (int Failures, QemuStatus Status) CheckBootImage(string directory)
-    {
-        WriteSeparator("imagen de arranque y arranque en QEMU", BareMetalSample);
+    private static (int Failures, QemuStatus Status) CheckBootImage(string directory) =>
+        CheckBootImage(directory, "imagen de arranque y arranque en QEMU", BareMetalSample, BootImageName, "A");
 
-        var image = BuildImage(Path.Combine(directory, BareMetalSample), out _);
+    /// <summary>
+    /// Arranca en QEMU la <c>.img</c> del sample <c>bitExtractSerial</c> y exige
+    /// la marca 'hola' por COM1: valida de extremo a extremo la codificación VEX
+    /// de <c>bitExtract</c> y el inmediato <c>add(bit:N)</c> contra una CPU con
+    /// BMI2 (<c>-cpu max</c>), independiente de la CPU del anfitrión.
+    /// </summary>
+    private static (int Failures, QemuStatus Status) CheckBitExtractBoot(string directory) =>
+        CheckBootImage(
+            directory,
+            "imagen bare metal con bitExtract en QEMU (-cpu max)",
+            BitExtractSerialSample,
+            BitExtractBootImageName,
+            BitExtractSerialMarker);
+
+    private static (int Failures, QemuStatus Status) CheckBootImage(
+        string directory,
+        string title,
+        string sample,
+        string bootImageName,
+        string expectedSerial)
+    {
+        WriteSeparator(title, sample);
+
+        var image = BuildImage(Path.Combine(directory, sample), out _);
         if (!image.Success)
         {
             Console.WriteLine("RESULTADO: FALLO — no se generó la imagen bare metal.");
@@ -954,7 +1285,7 @@ internal static class Program
             return (1, QemuStatus.Failed);
         }
 
-        var bootPath = Path.Combine(directory, BootImageName);
+        var bootPath = Path.Combine(directory, bootImageName);
         try
         {
             File.WriteAllBytes(bootPath, first.Image);
@@ -968,7 +1299,7 @@ internal static class Program
         Console.WriteLine($"  Imagen escrita: {bootPath}");
         Console.WriteLine("RESULTADO: OK — .img determinista con el kernel .x64 intacto.");
 
-        var status = RunQemu(bootPath);
+        var status = RunQemu(bootPath, expectedSerial);
         return (status == QemuStatus.Failed ? 1 : 0, status);
     }
 
@@ -978,7 +1309,9 @@ internal static class Program
     /// la marca del kernel y cierra el proceso. Si QEMU no está instalado no se
     /// considera un fallo: se imprime la ruta de la imagen y el comando exacto.
     /// </summary>
-    private static QemuStatus RunQemu(string imagePath)
+    /// <param name="imagePath">Ruta de la <c>.img</c> booteable.</param>
+    /// <param name="expectedSerial">Marca que el kernel debe emitir por COM1.</param>
+    private static QemuStatus RunQemu(string imagePath, string expectedSerial)
     {
         var qemu = FindQemu();
         var command = FormatQemuCommand(imagePath);
@@ -1008,6 +1341,11 @@ internal static class Program
             CreateNoWindow = true,
             RedirectStandardError = true,
         };
+        foreach (var cpuArgument in QemuRuntime.CpuArguments)
+        {
+            startInfo.ArgumentList.Add(cpuArgument);
+        }
+
         startInfo.ArgumentList.Add("-drive");
         startInfo.ArgumentList.Add(BuildDriveOption(imagePath));
         startInfo.ArgumentList.Add("-serial");
@@ -1041,7 +1379,7 @@ internal static class Program
             if (TryReadSerial(serialPath, out var captured))
             {
                 serial = captured;
-                if (Array.IndexOf(captured, (byte)'A') >= 0)
+                if (ContainsSerial(captured, expectedSerial))
                 {
                     break;
                 }
@@ -1079,20 +1417,31 @@ internal static class Program
         Console.WriteLine($"  Salida serie: [{DescribeSerial(serial)}]");
         TryDelete(serialPath);
 
-        if (Array.IndexOf(serial, (byte)'A') >= 0)
+        if (ContainsSerial(serial, expectedSerial))
         {
-            Console.WriteLine("RESULTADO: OK — QEMU arrancó la .img y el kernel emitió 'A' por COM1.");
+            Console.WriteLine($"RESULTADO: OK — QEMU arrancó la .img y el kernel emitió '{expectedSerial}' por COM1.");
             return QemuStatus.Verified;
         }
 
         Console.WriteLine(
-            $"RESULTADO: FALLO — QEMU no emitió 'A' por COM1 en {QemuTimeoutSeconds} segundo(s).");
+            $"RESULTADO: FALLO — QEMU no emitió '{expectedSerial}' por COM1 en {QemuTimeoutSeconds} segundo(s).");
         if (stderr.Length > 0)
         {
             Console.WriteLine($"  stderr de QEMU: {stderr.Trim()}");
         }
 
         return QemuStatus.Failed;
+    }
+
+    /// <summary>Indica si la captura serie contiene la marca esperada.</summary>
+    private static bool ContainsSerial(byte[] serial, string expectedSerial)
+    {
+        if (serial.Length < expectedSerial.Length)
+        {
+            return false;
+        }
+
+        return Encoding.UTF8.GetString(serial).Contains(expectedSerial, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -1182,7 +1531,8 @@ internal static class Program
     }
 
     private static string FormatQemuCommand(string imagePath) =>
-        $"qemu-system-x86_64 -drive {BuildDriveOption(imagePath)} -serial stdio -display none -no-reboot";
+        $"qemu-system-x86_64 {QemuRuntime.CpuCommandLine} "
+        + $"-drive {BuildDriveOption(imagePath)} -serial stdio -display none -no-reboot";
 
     private static string BuildDriveOption(string imagePath)
     {
@@ -1275,7 +1625,7 @@ internal static class Program
         var text = File.ReadAllText(path);
         var parseResult = Parser.Parse(Lexer.Tokenize(text, path));
         var bag = parseResult.Diagnostics;
-        var semanticResult = SemanticAnalyzer.Analyze(parseResult.Root, bag);
+        var semanticResult = SemanticAnalyzer.Analyze(parseResult.Root, bag, CpuTarget.Max);
         diagnostics = bag;
         return X64ImageBuilder.Build(parseResult.Root, semanticResult, "main", bag);
     }
