@@ -1,0 +1,28 @@
+portIoDemo
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    frf.interrupt(0)
+                    gpr2.copy(port.com1)                   // MOV edx, 0x03F8 (cero-extiende a 64 bits)
+                    gpr2:16.copy(port.com2)                // MOV dx, 0x02F8 (merge sobre los 16 bits bajos)
+                    gpr0.copy(defaultValue)                // acumulador cargado
+                    port.outputIO(address port.pic1 value gpr0:8)   // OUT 0x20, AL  (E6 20)
+                    port.outputIO(address port.pic1 value gpr0:16)  // OUT 0x20, AX  (66 E7 20)
+                    port.outputIO(address port.pic1 value gpr0:32)  // OUT 0x20, EAX (E7 20)
+                    port.outputIO(address gpr2:16 value gpr0:8)     // OUT DX, AL    (EE)
+                    port.outputIO(address gpr2:16 value gpr0:16)    // OUT DX, AX    (66 EF)
+                    port.outputIO(address gpr2:16 value gpr0:32)    // OUT DX, EAX   (EF)
+                    port.inputIO(address port.ps2Data into gpr0:8)  // IN AL, 0x60   (E4 60)
+                    port.inputIO(address port.ps2Data into gpr0:16) // IN AX, 0x60   (66 E5 60)
+                    port.inputIO(address port.ps2Data into gpr0:32) // IN EAX, 0x60  (E5 60)
+                    port.inputIO(address gpr2:16 into gpr0:8)       // IN AL, DX     (EC)
+                    port.inputIO(address gpr2:16 into gpr0:16)      // IN AX, DX     (66 ED)
+                    port.inputIO(address gpr2:16 into gpr0:32)      // IN EAX, DX    (ED)
+                    cpu.halt()
+                })
+            })
+        })
+    })
+    .initialize()

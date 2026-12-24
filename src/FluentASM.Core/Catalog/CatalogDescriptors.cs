@@ -45,6 +45,32 @@ public sealed record UnitDescriptor(
     public bool IsGpr => Unit == CoreSemantics.RegisterUnit.Gpr;
 }
 
+/// <summary>
+/// Descriptor de un puerto del catálogo de E/S (<c>port.com1</c>, <c>port.pic1</c>…).
+/// Proyecta <see cref="CoreSemantics.PortEntry"/> con sus datos de presentación.
+/// </summary>
+public sealed record PortDescriptor(
+    string Name,
+    int Address,
+    int WidthBytes,
+    string Description)
+{
+    /// <summary>Nombre cualificado (<c>port.com1</c>).</summary>
+    public string CanonicalName => "port." + Name;
+
+    /// <summary>Dirección hexadecimal con 4 dígitos (<c>0x03F8</c>).</summary>
+    public string AddressHex => "0x" + Address.ToString("X4");
+
+    /// <summary>Ancho físico como magnitud (<c>byte:1</c> o <c>byte:2</c>).</summary>
+    public string WidthDisplay => "byte:" + WidthBytes;
+
+    /// <summary>
+    /// Indica si la dirección cabe en el inmediato <c>imm8</c> (<c>0x00`–`0xFF</c>)
+    /// y admite <c>address</c> directo en <c>port.outputIO</c>/<c>port.inputIO</c>.
+    /// </summary>
+    public bool SupportsDirectAddress => Address is >= 0 and <= 0xFF;
+}
+
 /// <summary>Descriptor de una bandera fisica de <c>frf</c>.</summary>
 public sealed record FlagDescriptor(
     string Name,
@@ -76,10 +102,14 @@ public sealed record VerbDescriptor(
     ImmutableArray<string> Inputs,
     ImmutableArray<string> Modifies,
     string Returns,
-    string FlagsAffected)
+    string FlagsAffected,
+    string? SignatureOverride = null)
 {
     public string CanonicalName => Name;
-    public string Signature => $"{Name}({string.Join(", ", Receivers)}) args:{MinArguments}..{MaxArguments}";
+
+    /// <summary>Firma legible del verbo; los verbos con forma propia la sustituyen.</summary>
+    public string Signature => SignatureOverride
+        ?? $"{Name}({string.Join(", ", Receivers)}) args:{MinArguments}..{MaxArguments}";
 }
 
 /// <summary>Descriptor de una magnitud fisica <c>Bit:N</c> o <c>Byte:N</c>.</summary>

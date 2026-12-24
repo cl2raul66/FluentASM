@@ -301,6 +301,19 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             }
         }
 
+        // 0c. Puerto con nombre del catálogo: port.<nombre>
+        if (token.Kind == TokenKind.Identifier &&
+            index >= 2 &&
+            tokens[index - 1].Kind == TokenKind.Dot &&
+            tokens[index - 2].Kind == TokenKind.Port)
+        {
+            var portHover = GetNamedPortHover(snapshot, tokens[index - 2], token, offset);
+            if (portHover is not null)
+            {
+                return portHover;
+            }
+        }
+
         // 1. Member access: caret en el miembro (ej. copy en gpr1.copy)
         if (token.Kind == TokenKind.Identifier &&
             index >= 2 &&
@@ -420,6 +433,47 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             "- **Descripción:** Decrementa el contador completo gpr1 (64 bits, REX.W) y salta a @etiqueta mientras no sea cero; no modifica frf.\n" +
             "- **Contador:** gpr1 completo — debe cargarse antes del bucle (FASM5006) y recargarse si ipr.flowCall(...) lo invalidó (FASM5003).\n" +
             "- **Forma antigua:** ipr.flowLoop(@etiqueta) se rechaza con FASM4001; la tupla de efectos es obligatoria.";
+
+        return new Hover(MarkupContent.Markdown(markdown), range);
+    }
+
+    /// <summary>
+    /// Quick Info de un puerto con nombre del catálogo (<c>port.com1</c>):
+    /// dirección hexadecimal, ancho físico, modo de uso (directo en
+    /// <c>address</c> o solo vía <c>gpr2.copy(...)</c> + <c>gpr2:16</c>) y
+    /// descripción hardware (proposal-0038).
+    /// </summary>
+    private static Hover? GetNamedPortHover(
+        DocumentSnapshot snapshot,
+        Token portToken,
+        Token nameToken,
+        int offset)
+    {
+        if (offset < nameToken.Span.Start || offset > nameToken.Span.End)
+        {
+            return null;
+        }
+
+        if (!PortCatalog.TryGetEntry(nameToken.Text, out PortEntry entry))
+        {
+            return null;
+        }
+
+        var range = new LspRange(
+            snapshot.Lines.ToPosition(portToken.Span.Start),
+            snapshot.Lines.ToPosition(nameToken.Span.End));
+
+        string usage = entry.SupportsDirectAddress
+            ? "Admite 'address' directo en port.outputIO/port.inputIO (inmediato imm8); su dirección también se carga en un gpr con copy."
+            : $"Su dirección ({entry.AddressHex}) no cabe en el inmediato imm8: cárguela con 'gpr2.copy({entry.QualifiedName})' y use 'address gpr2:16'.";
+
+        string markdown =
+            $"**{entry.QualifiedName}**\n\n---\n" +
+            "- **Categoría:** Puertos (E/S)\n" +
+            $"- **Dirección:** `{entry.AddressHex}`\n" +
+            $"- **Ancho físico:** `{entry.WidthDisplay}`\n" +
+            $"- **Uso:** {usage}\n" +
+            $"- **Hardware:** {entry.Description}";
 
         return new Hover(MarkupContent.Markdown(markdown), range);
     }
@@ -1291,8 +1345,167 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 diagnostic.Code));
         }
 
+        actions.AddRange(GetPortIoActions(snapshot));
         return actions;
     }
+
+    /// <summary>
+    /// Acciones rápidas de E/S por puertos (proposal-0038): migración de las
+    /// formas retiradas <c>port.X.copy(...)</c> / <c>gpr0:N.copy(port.X)</c> a
+    /// <c>port.outputIO</c>/<c>port.inputIO</c> y carga explícita de la
+    /// dirección de puertos de 2 bytes en <c>gpr2</c>.
+    /// </summary>
+    private static IEnumerable<LspCodeAction> GetPortIoActions(DocumentSnapshot snapshot)
+    {
+        foreach (RoutineDefinitionSyntax routine in snapshot.ParseResult.Root.Execute?.Routines ?? [])
+        {
+            foreach (StatementSyntax statement in routine.Body)
+            {
+                if (statement is not ActionStatementSyntax action)
+                {
+                    continue;
+                }
+
+                LspCodeAction? portAction = action.Verb.Text switch
+                {
+                    "copy" => BuildLegacyPortCopyAction(snapshot, action),
+                    "outputIO" or "inputIO" => BuildPortAddressLoadAction(snapshot, action),
+                    _ => null,
+                };
+
+                if (portAction is not null)
+                {
+                    yield return portAction;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reescribe una forma retirada de <c>copy</c> con puertos a la cláusula
+    /// canónica <c>address</c>/<c>value|into</c>; los puertos de 2 bytes añaden
+    /// la carga explícita <c>gpr2.copy(port.X)</c> en la línea anterior.
+    /// </summary>
+    private static LspCodeAction? BuildLegacyPortCopyAction(
+        DocumentSnapshot snapshot,
+        ActionStatementSyntax action)
+    {
+        if (action.Arguments.Count != 1)
+        {
+            return null;
+        }
+
+        bool writing = action.Receiver is NamedPortSyntax;
+        NamedPortSyntax? port = action.Receiver as NamedPortSyntax
+            ?? action.Arguments[0] as NamedPortSyntax;
+        if (port is null || !PortCatalog.TryGetEntry(port.Name.Text, out PortEntry entry))
+        {
+            return null;
+        }
+
+        // Solo las formas retiradas son migrables: la lectura antigua exige el
+        // acumulador gpr0:8/16/32 como receptor y la escritura antigua su dato
+        // en el acumulador. gprN.copy(port.X) con otro registro es la carga de
+        // dirección vigente y no se toca.
+        ExpressionSyntax accumulator = writing ? action.Arguments[0] : action.Receiver;
+        if (!RegisterModel.TryResolve(accumulator, out var reference)
+            || !reference.IsGpr
+            || reference.Index != 0
+            || reference.View is not (RegisterView.Low8 or RegisterView.Low16 or RegisterView.Low32))
+        {
+            return null;
+        }
+
+        if (!TryGetStatementIndent(snapshot, action, out string indent))
+        {
+            return null;
+        }
+
+        string operand = SnapshotText(snapshot, accumulator.Span);
+        string address = entry.SupportsDirectAddress
+            ? entry.QualifiedName
+            : "gpr2:16";
+
+        string verb = writing ? "outputIO" : "inputIO";
+        string clause = writing ? "value" : "into";
+        string statement = $"port.{verb}(address {address} {clause} {operand})";
+        if (!entry.SupportsDirectAddress)
+        {
+            statement =
+                $"{indent}gpr2.copy({entry.QualifiedName})\n"
+                + $"{indent}{statement}";
+        }
+
+        return new LspCodeAction(
+            writing
+                ? $"Reescribir a port.outputIO(address {address} value …)"
+                : $"Reescribir a port.inputIO(address {address} into …)",
+            new[]
+            {
+                new LspTextEdit(ToRange(snapshot.Lines, action.Span), statement),
+            },
+            DiagnosticIds.LegacyName);
+    }
+
+    /// <summary>
+    /// Ante un puerto de 2 bytes directo en <c>address</c>, inserta la carga
+    /// <c>gpr2.copy(port.X)</c> encima de la sentencia y sustituye el operando
+    /// por <c>gpr2:16</c>, conservando la cláusula de dato original.
+    /// </summary>
+    private static LspCodeAction? BuildPortAddressLoadAction(
+        DocumentSnapshot snapshot,
+        ActionStatementSyntax action)
+    {
+        if (action.Arguments.Count != 2
+            || action.Arguments[0] is not NamedPortSyntax directPort
+            || !PortCatalog.TryGetEntry(directPort.Name.Text, out PortEntry entry)
+            || entry.SupportsDirectAddress
+            || !TryGetStatementIndent(snapshot, action, out string indent))
+        {
+            return null;
+        }
+
+        // El rango cubre de la sentencia hasta el final del operando 'address';
+        // la cláusula de dato ('value …'/'into …') se conserva tal cual.
+        var range = new LspRange(
+            snapshot.Lines.ToPosition(action.Span.Start),
+            snapshot.Lines.ToPosition(action.Arguments[0].Span.End));
+
+        string replacement =
+            $"{indent}gpr2.copy({entry.QualifiedName})\n"
+            + $"{indent}{action.Verb.Text}(address gpr2:16";
+
+        return new LspCodeAction(
+            $"Cargar {entry.QualifiedName} en gpr2 y usar address gpr2:16",
+            new[] { new LspTextEdit(range, replacement) },
+            DiagnosticIds.InvalidVerb);
+    }
+
+    /// <summary>
+    /// Indentación de la línea de la sentencia. Solo se ofrecen acciones de
+    /// reescritura cuando la sentencia inicia la línea (solo whitespace antes),
+    /// para no partir líneas con contenido anterior.
+    /// </summary>
+    private static bool TryGetStatementIndent(
+        DocumentSnapshot snapshot,
+        ActionStatementSyntax action,
+        out string indent)
+    {
+        indent = string.Empty;
+        Position position = snapshot.Lines.ToPosition(action.Span.Start);
+        int lineStart = snapshot.Lines.GetLineStart(position.Line);
+        string prefix = snapshot.Text[lineStart..action.Span.Start];
+        if (!string.IsNullOrEmpty(prefix) && !prefix.All(char.IsWhiteSpace))
+        {
+            return false;
+        }
+
+        indent = prefix;
+        return true;
+    }
+
+    private static string SnapshotText(DocumentSnapshot snapshot, TextSpan span) =>
+        snapshot.Text[span.Start..span.End];
 
     private static Token? FindTokenForRange(
         DocumentSnapshot snapshot,
@@ -1445,7 +1658,25 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         string markdown = item.Documentation?.Value ?? $"**{item.Label}**\n\n{item.Detail}";
         if (item.Metadata is { } metadata)
         {
-            markdown += $"\n\n---\n- **Categoría:** {metadata.Category}\n- **Firma:** `{metadata.Signature}`\n- **Modifica:** {metadata.Modifies}\n- **Banderas:** {metadata.FlagsAffected ?? "Ninguna"}";
+            var rows = new List<string>
+            {
+                $"- **Categoría:** {metadata.Category}",
+                $"- **Firma:** `{metadata.Signature}`",
+            };
+
+            // Las filas sin datos se omiten: la tarjeta no muestra relleno
+            // (Decisión 0033).
+            if (!string.IsNullOrWhiteSpace(metadata.Modifies))
+            {
+                rows.Add($"- **Modifica:** {metadata.Modifies}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(metadata.FlagsAffected))
+            {
+                rows.Add($"- **Banderas:** {metadata.FlagsAffected}");
+            }
+
+            markdown += "\n\n---\n" + string.Join("\n", rows);
         }
 
         return new Hover(MarkupContent.Markdown(markdown));

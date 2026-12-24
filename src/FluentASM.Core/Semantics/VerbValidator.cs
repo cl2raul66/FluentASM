@@ -34,7 +34,8 @@ internal sealed class VerbValidator
 
         if (action.Verb.Text == "loadAddress"
             || RegisterModel.TryGetLegacySuggestion(action.Verb.Text, out _)
-            || FindLegacyReceiver(action.Receiver) is not null)
+            || FindLegacyReceiver(action.Receiver) is not null
+            || IsLegacyPortCopy(action))
         {
             return;
         }
@@ -387,6 +388,18 @@ internal sealed class VerbValidator
         && register.IsGpr
         && register.View == RegisterView.Full
         && register.Index == index;
+
+    /// <summary>
+    /// Detecta las formas retiradas de E/S por puertos (<c>port.X.copy(...)</c>,
+    /// <c>gprN.copy(port.X)</c> y <c>Port[...]</c>): el validador de tipos las
+    /// reporta con <c>FASM3012</c>/<c>FASM3026</c>, así que este validador no
+    /// añade un segundo diagnóstico ni exige la forma de receptor actual.
+    /// </summary>
+    private static bool IsLegacyPortCopy(ActionStatementSyntax action) =>
+        action.Verb.Text == "copy"
+        && action.Arguments.Count == 1
+        && (action.Receiver is NamedPortSyntax or PortOperandSyntax
+            || action.Arguments[0] is NamedPortSyntax or PortOperandSyntax);
 
     private static Token? FindLegacyReceiver(ExpressionSyntax expression) => expression switch
     {

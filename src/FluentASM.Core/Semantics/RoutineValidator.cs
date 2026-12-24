@@ -1,5 +1,4 @@
 using FluentASM.Core.Diagnostics;
-using FluentASM.Core.Projects;
 using FluentASM.Core.Syntax.Ast;
 
 namespace FluentASM.Core.Semantics;
@@ -12,17 +11,15 @@ internal sealed class RoutineValidator
 {
     private readonly DiagnosticBag diagnostics;
     private readonly SymbolTable symbols;
-    private readonly CpuTarget target;
 
     /// <summary>Crea el validador de rutinas.</summary>
-    public RoutineValidator(DiagnosticBag diagnostics, SymbolTable symbols, CpuTarget? target = null)
+    public RoutineValidator(DiagnosticBag diagnostics, SymbolTable symbols)
     {
         ArgumentNullException.ThrowIfNull(diagnostics);
         ArgumentNullException.ThrowIfNull(symbols);
 
         this.diagnostics = diagnostics;
         this.symbols = symbols;
-        this.target = target ?? CpuTarget.Baseline;
     }
 
     /// <summary>Valida todas las rutinas registradas en la tabla de símbolos.</summary>
@@ -42,7 +39,7 @@ internal sealed class RoutineValidator
 
     private int ValidateRoutine(RoutineSymbol routine)
     {
-        var typeValidator = new TypeValidator(diagnostics, symbols, routine, target);
+        var typeValidator = new TypeValidator(diagnostics, symbols, routine);
         var verbValidator = new VerbValidator(diagnostics, symbols, routine);
         var flowValidator = new FlowValidator(diagnostics, symbols, routine);
         var flags = new FlagTracker(diagnostics);

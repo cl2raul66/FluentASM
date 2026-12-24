@@ -143,7 +143,10 @@ internal static class TokenClassifier
 
         if (index > 0 && tokens[index - 1].Kind == TokenKind.Dot)
         {
-            string? receiver = index > 1 && tokens[index - 2].Kind == TokenKind.Identifier
+            // El receptor puede ser la unidad `port` (token léxico propio):
+            // port.outputIO es verbo y port.com1 es constante del catálogo.
+            string? receiver = index > 1
+                && tokens[index - 2].Kind is TokenKind.Identifier or TokenKind.Port
                 ? tokens[index - 2].Text
                 : null;
 

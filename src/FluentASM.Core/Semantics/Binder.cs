@@ -17,8 +17,8 @@ internal sealed class Binder
         "bit", "byte", "kiloBit", "megaBit", "gigaBit", "teraBit",
         "kiloByte", "megaByte", "gigaByte", "teraByte",
         "defaultValue", "port", "Port", "frf", "ipr", "Stack", "cpu",
-        // Palabras contextuales de bitExtract (from X start Y).
-        "from", "start",
+        // Palabras contextuales de bitExtract (from X control Y).
+        "from", "control",
     ];
 
     private readonly DiagnosticBag diagnostics;

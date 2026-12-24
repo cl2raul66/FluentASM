@@ -64,6 +64,7 @@ internal static class Program
         ("miembros de .data", "simbolosMiembros.fasm"),
         ("bitExtract + add(bit:N)", "bitExtractDemo.fasm"),
         ("bitExtract serie COM1", "bitExtractSerial.fasm"),
+        ("E/S por puertos (IN/OUT)", "portIoDemo.fasm"),
     ];
 
     /// <summary>
@@ -108,7 +109,7 @@ internal static class Program
             "imagen 7.3",
             "serialBareMetal.fasm",
             0x00,
-            "FA 8A 05 06 00 00 00 66 BA F8 03 EE F4 41"),
+            "FA BA F8 03 00 00 8A 05 02 00 00 00 EE F4 41"),
         (
             "imagen con entrada reordenada",
             "entradaTardia.fasm",
@@ -143,8 +144,14 @@ internal static class Program
             "imagen bitExtract serie COM1",
             "bitExtractSerial.fasm",
             0x00,
-            "FA 48 C7 C1 04 00 00 00 8B 1D 19 00 00 00 45 31 C9 C4 E2 B3 F7 C3 "
-            + "48 0F B6 C0 66 BA F8 03 EE 49 83 C1 08 48 E2 EB F4 68 6F 6C 61"),
+            "FA BA F8 03 00 00 48 C7 C1 04 00 00 00 8B 1D 15 00 00 00 45 31 C9 C4 E2 B3 F7 C3 "
+            + "48 0F B6 C0 EE 49 83 C1 08 48 E2 EF F4 68 6F 6C 61"),
+        (
+            "imagen E/S por puertos (IN/OUT, 12 variantes)",
+            "portIoDemo.fasm",
+            0x00,
+            "FA BA F8 03 00 00 66 BA F8 02 31 C0 E6 20 66 E7 20 E7 20 EE 66 EF EF "
+            + "E4 60 66 E5 60 E5 60 EC 66 ED ED F4"),
     ];
 
     /// <summary>Caso negativo de layout: <c>LOOP</c> no admite forma cercana.</summary>
@@ -159,8 +166,8 @@ internal static class Program
         ("negativo 5: copy a registro más angosto", "copyDestinoAngosto.fasm", "FASM3022", 7, 33),
         ("negativo 6: copy con fuente .data más ancha", "copyCapacidadInsuficiente.fasm", "FASM3022", 10, 33),
         ("negativo 7: copyUnsigned retirado", "copyUnsignedRetirado.fasm", "FASM3012", 7, 26),
-        ("negativo 8: OUT exige AL", "portOutRegistroNoAcumulador.fasm", "FASM4001", 7, 36),
-        ("negativo 9: IN exige acumulador", "portInRegistroNoAcumulador.fasm", "FASM4001", 7, 21),
+        ("negativo 8: puerto OUT legacy", "puertoLegacyOut.fasm", "FASM3012", 7, 21),
+        ("negativo 9: puerto IN legacy", "puertoLegacyIn.fasm", "FASM3012", 7, 21),
         ("negativo 10: flowLoop sin tupla de efectos", "bucleSinTuple.fasm", "FASM4001", 7, 21),
         ("negativo 11: flowLoop con efecto inválido", "bucleEfectoInvalido.fasm", "FASM4001", 7, 27),
         ("negativo 12: flowLoop sin cargar gpr1", "bucleSinCargar.fasm", "FASM5006", 8, 27),
@@ -170,14 +177,18 @@ internal static class Program
         ("negativo 16: miembro de .data inválido", "miembroInvalido.fasm", "FASM2021", 10, 38),
         ("negativo 17: .length sin .value", "lengthSinValue.fasm", "FASM2021", 10, 38),
         ("negativo 18: posición fuera de capacidad", "posicionFuera.fasm", "FASM3027", 10, 41),
-        ("negativo 19: puerto desconocido", "puertoDesconocido.fasm", "FASM2013", 7, 26),
+        ("negativo 19: puerto desconocido", "puertoDesconocido.fasm", "FASM2013", 8, 48),
         ("negativo 20: Port[...] retirado", "puertoLegacy.fasm", "FASM3026", 7, 21),
         ("negativo 21: loadAddress retirado", "loadAddressRetirado.fasm", "FASM3012", 10, 26),
         ("negativo 22: magnitud legacy Bit/Byte", "magnitudLegacy.fasm", "FASM3012", 7, 36),
         ("negativo 23: bitExtract con ancho inválido", "bitExtractAnchoInvalido.fasm", "FASM3024", 7, 37),
         ("negativo 24: bitExtract con operando no completo", "bitExtractOperandoInvalido.fasm", "FASM4001", 7, 21),
-        ("negativo 25: bitExtract sin BMI2 en el target", "bitExtractSinBmi2.fasm", "FASM4027", 7, 26),
-        ("negativo 26: add(bit:N) fuera de 1..127", "addInmediatoFuera.fasm", "FASM3024", 7, 30),
+        ("negativo 25: add(bit:N) fuera de 1..127", "addInmediatoFuera.fasm", "FASM3024", 7, 30),
+        ("negativo 26: puerto de 2 bytes directo en address", "portDosBytesEnAddress.fasm", "FASM4001", 8, 43),
+        ("negativo 27: address distinto de gpr2:16", "portAddressInvalido.fasm", "FASM4001", 8, 43),
+        ("negativo 28: dato fuera del acumulador", "portDatoInvalido.fasm", "FASM4001", 8, 59),
+        ("negativo 29: dirección gpr2:16 sin cargar", "portDireccionSinCargar.fasm", "FASM5006", 8, 43),
+        ("negativo 30: dirección invalidada tras flowCall", "portDireccionInvalidada.fasm", "FASM5003", 11, 43),
     ];
 
     private static int Main(string[] args)
@@ -305,10 +316,7 @@ internal static class Program
         var text = File.ReadAllText(path);
         var lexResult = Lexer.Tokenize(text, path);
         var parseResult = Parser.Parse(lexResult);
-        // El arnés valida los samples contra el target máximo (equivalente a
-        // QEMU '-cpu max'); el gateo por descriptor de CPU se prueba en los
-        // casos negativos con el target baseline por defecto.
-        var semanticResult = SemanticAnalyzer.Analyze(parseResult.Root, parseResult.Diagnostics, CpuTarget.Max);
+        var semanticResult = SemanticAnalyzer.Analyze(parseResult.Root, parseResult.Diagnostics);
         var errors = CountErrors(parseResult);
 
         Console.WriteLine($"Archivo: {path}");
@@ -1625,7 +1633,7 @@ internal static class Program
         var text = File.ReadAllText(path);
         var parseResult = Parser.Parse(Lexer.Tokenize(text, path));
         var bag = parseResult.Diagnostics;
-        var semanticResult = SemanticAnalyzer.Analyze(parseResult.Root, bag, CpuTarget.Max);
+        var semanticResult = SemanticAnalyzer.Analyze(parseResult.Root, bag);
         diagnostics = bag;
         return X64ImageBuilder.Build(parseResult.Root, semanticResult, "main", bag);
     }

@@ -1,5 +1,4 @@
 using FluentASM.Core.Diagnostics;
-using FluentASM.Core.Projects;
 using FluentASM.Core.Syntax;
 using FluentASM.Core.Syntax.Ast;
 
@@ -34,10 +33,9 @@ internal sealed class TypeValidator
     private readonly DiagnosticBag diagnostics;
     private readonly SymbolTable symbols;
     private readonly RoutineSymbol routine;
-    private readonly CpuTarget target;
 
     /// <summary>Crea un validador ligado a la rutina que se está analizando.</summary>
-    public TypeValidator(DiagnosticBag diagnostics, SymbolTable symbols, RoutineSymbol routine, CpuTarget? target = null)
+    public TypeValidator(DiagnosticBag diagnostics, SymbolTable symbols, RoutineSymbol routine)
     {
         ArgumentNullException.ThrowIfNull(diagnostics);
         ArgumentNullException.ThrowIfNull(symbols);
@@ -46,7 +44,6 @@ internal sealed class TypeValidator
         this.diagnostics = diagnostics;
         this.symbols = symbols;
         this.routine = routine;
-        this.target = target ?? CpuTarget.Baseline;
     }
 
     /// <summary>Valida una acción fluida completa del cuerpo de la rutina.</summary>
@@ -74,10 +71,15 @@ internal sealed class TypeValidator
 
         ValidateMagnitudeContexts(action);
 
-        var allowCopySource = action.Verb.Text == "copy" && action.Arguments.Count == 1;
-        foreach (var argument in action.Arguments)
+        // Un puerto del catálogo solo es fuente directa de 'copy' (carga de la
+        // dirección en un gpr) y de la cláusula 'address' de port.outputIO/inputIO.
+        bool isPortIo = IsPortIo(action);
+        bool isCopySource = action.Verb.Text == "copy" && action.Arguments.Count == 1;
+        for (var argumentIndex = 0; argumentIndex < action.Arguments.Count; argumentIndex++)
         {
-            ValidateValue(argument, allowCopySource);
+            ValidateValue(
+                action.Arguments[argumentIndex],
+                allowCopySource: isPortIo ? argumentIndex == 0 : isCopySource);
         }
 
         ValidateHigh8Low8Conflict(action);
@@ -85,9 +87,13 @@ internal sealed class TypeValidator
         ValidateSameWidthOperands(action);
         ValidateCopyOperands(action);
         ValidatePortCopy(action);
+        ValidatePortIo(action);
         ValidateAddImmediate(action);
         ValidateBitExtract(action);
     }
+
+    private static bool IsPortIo(ActionStatementSyntax action) =>
+        action.Verb.Text is "outputIO" or "inputIO";
 
     /// <summary>Comprueba que un identificador no use un nombre legacy prohibido.</summary>
     public void ValidateIdentifierName(Token token)
@@ -278,7 +284,9 @@ internal sealed class TypeValidator
                 {
                     diagnostics.Error(
                         DiagnosticIds.InvalidVerb,
-                        $"El puerto 'port.{port.Name.Text}' solo se admite en 'port.N.copy(...)' (OUT) o 'gpr.copy(port.N)' (IN).",
+                        $"El puerto 'port.{port.Name.Text}' solo se admite como fuente directa de 'copy' "
+                        + "(carga de su dirección en un registro) o en la cláusula 'address' de "
+                        + "port.outputIO/port.inputIO.",
                         port.PortKeyword.Location,
                         port.Span);
                 }
@@ -919,52 +927,202 @@ internal sealed class TypeValidator
         }
     }
 
+    /// <summary>
+    /// Valida <c>copy</c> con un puerto del catálogo (proposal-0038): las formas
+    /// antiguas <c>port.X.copy(...)</c> (OUT) y <c>gpr0:N.copy(port.X)</c> (IN)
+    /// están retiradas con <c>FASM3012</c>; la forma viva carga la dirección del
+    /// puerto en un registro (<c>gpr2.copy(port.com1)</c>, <c>gpr2:16.copy(...)</c>)
+    /// según el ancho físico del puerto.
+    /// </summary>
     private void ValidatePortCopy(ActionStatementSyntax action)
     {
-        if (action.Verb.Text != "copy")
+        if (action.Verb.Text != "copy" || action.Arguments.Count != 1)
         {
             return;
         }
 
-        var receiverIsPort = action.Receiver is NamedPortSyntax or PortOperandSyntax;
-        if (receiverIsPort && action.Arguments.Count == 1)
+        if (action.Receiver is NamedPortSyntax legacyOut)
         {
-            ValidatePortAccumulator(
-                action.Arguments[0],
-                allowedViews: [RegisterView.Low8],
-                message: "OUT solo admite el acumulador gpr0:8 (AL) como fuente.");
+            // El puerto desconocido ya se reportó con FASM2013 al validar el
+            // receptor; la forma retirada solo se sugiere para puertos reales.
+            if (PortCatalog.TryGetAddress(legacyOut.Name.Text, out _))
+            {
+                diagnostics.Error(
+                    DiagnosticIds.LegacyName,
+                    $"La escritura a puertos con 'port.{legacyOut.Name.Text}.copy(...)' está retirada; "
+                    + "usa 'port.outputIO(address <direccion> value gpr0:8|16|32)'.",
+                    legacyOut.PortKeyword.Location,
+                    legacyOut.Span);
+            }
+
             return;
         }
 
-        if (action.Arguments.Count == 1
-            && action.Arguments[0] is NamedPortSyntax or PortOperandSyntax)
+        if (action.Receiver is PortOperandSyntax)
         {
-            ValidatePortAccumulator(
-                action.Receiver,
-                allowedViews: [RegisterView.Low8, RegisterView.Low16, RegisterView.Low32],
-                message: "IN solo admite gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX) como destino.");
+            // 'Port[...]' ya se reportó como sintaxis retirada (FASM3026).
+            return;
+        }
+
+        if (action.Arguments[0] is not NamedPortSyntax port)
+        {
+            return;
+        }
+
+        // Un puerto inexistente ya se reportó con FASM2013 al validar el argumento.
+        if (!PortCatalog.TryGetEntry(port.Name.Text, out var entry))
+        {
+            return;
+        }
+
+        if (IsLegacyPortInReceiver(action.Receiver))
+        {
+            diagnostics.Error(
+                DiagnosticIds.LegacyName,
+                $"La lectura de puertos con 'gpr0:N.copy(port.{port.Name.Text})' está retirada; "
+                + "usa 'port.inputIO(address <direccion> into gpr0:8|16|32)'.",
+                SyntaxTraversal.FirstToken(action.Receiver)?.Location,
+                action.Receiver.Span);
+            return;
+        }
+
+        if (!RegisterModel.TryResolve(action.Receiver, out var reference)
+            || !reference.IsGpr
+            || reference.View is RegisterView.High8 or RegisterView.Invalid or RegisterView.Member)
+        {
+            var anchor = SyntaxTraversal.FirstToken(action.Receiver);
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                $"El puerto 'port.{port.Name.Text}' solo se puede cargar en un registro gpr "
+                + "(gprN, gprN:32, gprN:16 o gprN:8) con 'copy'; para leer o escribir el puerto "
+                + "usa port.outputIO/port.inputIO.",
+                anchor?.Location,
+                action.Receiver.Span);
+            return;
+        }
+
+        if (reference.View == RegisterView.Low8 && !entry.SupportsDirectAddress)
+        {
+            var anchor = SyntaxTraversal.FirstToken(action.Receiver);
+            diagnostics.Error(
+                DiagnosticIds.WidthMismatch,
+                $"El puerto 'port.{port.Name.Text}' ({entry.AddressHex}) es de {entry.WidthDisplay} "
+                + "y no cabe en una porción :8 sin truncar; usa gprN, gprN:16 o gprN:32 "
+                + "como destino de la carga.",
+                anchor?.Location,
+                action.Receiver.Span);
         }
     }
 
-    private void ValidatePortAccumulator(
-        ExpressionSyntax expression,
-        RegisterView[] allowedViews,
-        string message)
+    /// <summary>
+    /// Reconoce el receptor de la lectura antigua por puerto: el acumulador
+    /// <c>gpr0:8</c>, <c>gpr0:16</c> o <c>gpr0:32</c> destino de <c>copy(port.X)</c>.
+    /// </summary>
+    private static bool IsLegacyPortInReceiver(ExpressionSyntax receiver) =>
+        RegisterModel.TryResolve(receiver, out var reference)
+        && reference.IsGpr
+        && reference.Index == 0
+        && reference.View is RegisterView.Low8 or RegisterView.Low16 or RegisterView.Low32;
+
+    /// <summary>
+    /// Valida <c>port.outputIO(address &lt;direccion&gt; value &lt;dato&gt;)</c> y
+    /// <c>port.inputIO(address &lt;direccion&gt; into &lt;dato&gt;)</c>: la dirección
+    /// solo puede ser <c>gpr2:16</c> (DX) o un puerto de 1 byte del catálogo y el
+    /// dato solo puede ser el acumulador <c>gpr0:8</c>, <c>gpr0:16</c> o <c>gpr0:32</c>
+    /// (proposal-0038). Los literales ya los reporta la política de datos duros
+    /// (<c>FASM2007</c>), así que no se duplica el diagnóstico.
+    /// </summary>
+    private void ValidatePortIo(ActionStatementSyntax action)
     {
-        if (RegisterModel.TryResolve(expression, out var reference)
-            && reference.Unit == RegisterUnit.Gpr
-            && reference.Index == 0
-            && allowedViews.Contains(reference.View))
+        if (!IsPortIo(action))
         {
             return;
         }
 
-        var anchor = SyntaxTraversal.FirstToken(expression);
+        bool output = action.Verb.Text == "outputIO";
+        string clause = output ? "value" : "into";
+
+        if (action.Arguments.Count != 2)
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidArgumentCount,
+                $"{action.Verb.Text} espera dos operandos: 'address <direccion> {clause} <dato>'.",
+                action.Verb.Location,
+                action.Span);
+            return;
+        }
+
+        ValidatePortIoAddress(action.Arguments[0], output);
+        ValidatePortIoData(action.Arguments[1], output, clause);
+    }
+
+    private void ValidatePortIoAddress(ExpressionSyntax address, bool output)
+    {
+        if (address is IntegerLiteralSyntax or StringLiteralSyntax)
+        {
+            return;
+        }
+
+        if (address is NamedPortSyntax namedPort)
+        {
+            // La existencia del puerto ya la reporta ValidateValue al validar
+            // el argumento; aquí solo se comprueba el ancho físico.
+            if (PortCatalog.TryGetEntry(namedPort.Name.Text, out var entry)
+                && !entry.SupportsDirectAddress)
+            {
+                diagnostics.Error(
+                    DiagnosticIds.InvalidVerb,
+                    $"El puerto 'port.{namedPort.Name.Text}' ({entry.AddressHex}) es de {entry.WidthDisplay} "
+                    + $"y su dirección no cabe en el inmediato imm8 de {(output ? "OUT" : "IN")}; "
+                    + $"cárgalo con 'gpr2.copy(port.{namedPort.Name.Text})' y usa 'address gpr2:16'.",
+                    namedPort.PortKeyword.Location,
+                    namedPort.Span);
+            }
+
+            return;
+        }
+
+        if (RegisterModel.TryResolve(address, out var reference)
+            && reference.IsGpr
+            && reference.Index == 2
+            && reference.View == RegisterView.Low16)
+        {
+            return;
+        }
+
+        var anchor = SyntaxTraversal.FirstToken(address);
         diagnostics.Error(
             DiagnosticIds.InvalidVerb,
-            message,
+            reference.IsGpr
+                ? $"La cláusula 'address' solo admite gpr2:16 (DX); se encontró {reference.Display}."
+                : "La cláusula 'address' solo admite gpr2:16 (DX) o un puerto de 1 byte del catálogo "
+                  + "(0x00–0xFF).",
             anchor?.Location,
-            expression.Span);
+            address.Span);
+    }
+
+    private void ValidatePortIoData(ExpressionSyntax data, bool output, string clause)
+    {
+        if (data is IntegerLiteralSyntax or StringLiteralSyntax)
+        {
+            return;
+        }
+
+        if (RegisterModel.TryResolve(data, out var reference)
+            && reference.IsGpr
+            && reference.Index == 0
+            && reference.View is RegisterView.Low8 or RegisterView.Low16 or RegisterView.Low32)
+        {
+            return;
+        }
+
+        var anchor = SyntaxTraversal.FirstToken(data);
+        diagnostics.Error(
+            DiagnosticIds.InvalidVerb,
+            $"La cláusula '{clause}' de {(output ? "outputIO" : "inputIO")} solo admite el acumulador "
+            + "gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX).",
+            anchor?.Location,
+            data.Span);
     }
 
     /// <summary>
@@ -999,9 +1157,8 @@ internal sealed class TypeValidator
     }
 
     /// <summary>
-    /// Valida <c>destino.bitExtract&lt;bit:N&gt;(from origen start posicion)</c>:
-    /// N ∈ {8, 16, 32}, los tres operandos son registros completos gpr0–gpr15 y
-    /// el descriptor de CPU del target declara BMI2 (SHRX).
+    /// Valida <c>destino.bitExtract&lt;bit:N&gt;(from origen control posicion)</c>:
+    /// N ∈ {8, 16, 32} y los tres operandos son registros completos gpr0–gpr15.
     /// </summary>
     private void ValidateBitExtract(ActionStatementSyntax action)
     {
@@ -1015,7 +1172,7 @@ internal sealed class TypeValidator
             diagnostics.Error(
                 DiagnosticIds.InvalidMagnitude,
                 "bitExtract exige su ancho entre '<' '>': "
-                + "'destino.bitExtract<bit:N>(from origen start posicion)' con N en {8, 16, 32}.",
+                + "'destino.bitExtract<bit:N>(from origen control posicion)' con N en {8, 16, 32}.",
                 action.Verb.Location,
                 action.Verb.Span);
             return;
@@ -1037,7 +1194,7 @@ internal sealed class TypeValidator
         {
             diagnostics.Error(
                 DiagnosticIds.InvalidArgumentCount,
-                "bitExtract espera dos operandos: 'from <origen> start <posicion>'.",
+                "bitExtract espera dos operandos: 'from <origen> control <posicion>'.",
                 action.Verb.Location,
                 action.Span);
             return;
@@ -1055,23 +1212,10 @@ internal sealed class TypeValidator
             return;
         }
 
-        if (!TryGetFullGpr(action.Arguments[1], out var positionIndex))
+        if (!TryGetFullGpr(action.Arguments[1], out _))
         {
-            ReportBitExtractOperand(action.Arguments[1], "la posición de 'start'");
-            return;
+            ReportBitExtractOperand(action.Arguments[1], "la posición de 'control'");
         }
-
-        if (!target.HasBmi2)
-        {
-            diagnostics.Error(
-                DiagnosticIds.CpuFeatureUnsupported,
-                "bitExtract se traduce a SHRX (BMI2) y el descriptor de CPU del target no declara bmi2; "
-                + "declara 'cpu = haswell' o 'features = bmi2' en el .fproj.",
-                action.Verb.Location,
-                action.Verb.Span);
-        }
-
-        ValidateBitExtractPositionRegister(action, positionIndex);
     }
 
     private static bool TryGetFullGpr(ExpressionSyntax expression, out int index)
@@ -1097,64 +1241,6 @@ internal sealed class TypeValidator
             anchor?.Location,
             expression.Span);
     }
-
-    /// <summary>
-    /// Aviso de garantía estática (FASM4028): el codificador emite
-    /// <c>MOV DX, imm16</c> para <c>port.com1</c>/<c>port.com2</c> (dirección
-    /// superior a 0xFF) y pisa <c>gpr2</c>; si la posición del bitExtract es
-    /// gpr2 y la rutina accede a puertos, la posición puede modificarse en
-    /// tiempo de ejecución.
-    /// </summary>
-    private void ValidateBitExtractPositionRegister(ActionStatementSyntax action, int positionIndex)
-    {
-        if (positionIndex != 2 || !RoutineUsesPorts())
-        {
-            return;
-        }
-
-        var position = action.Arguments[1];
-        var anchor = SyntaxTraversal.FirstToken(position);
-        diagnostics.Warning(
-            DiagnosticIds.PortRegisterClobberWarning,
-            "La posición de bitExtract usa gpr2 (DX) y la rutina accede a puertos: el codificador "
-            + "escribe DX internamente para port.com1/port.com2 y la posición podría modificarse; "
-            + "usa otro registro como posición.",
-            anchor?.Location,
-            position.Span);
-    }
-
-    private bool RoutineUsesPorts()
-    {
-        foreach (var statement in routine.Definition.Body)
-        {
-            if (statement is not ActionStatementSyntax action)
-            {
-                continue;
-            }
-
-            if (UsesPort(action.Receiver))
-            {
-                return true;
-            }
-
-            foreach (var argument in action.Arguments)
-            {
-                if (UsesPort(argument))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    private static bool UsesPort(ExpressionSyntax expression) => expression switch
-    {
-        NamedPortSyntax or PortOperandSyntax => true,
-        RegisterPairSyntax pair => UsesPort(pair.High) || UsesPort(pair.Low),
-        _ => false,
-    };
 
     private void ValidateMagnitude(MagnitudeSyntax magnitude)
     {

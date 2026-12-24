@@ -1,10 +1,10 @@
-portOutRegistroNoAcumulador
+puertoLegacyOut
     .execute(ex -> {
         ex.routines(rt -> {
             rt.define(d -> {
                 d.id(main)
                 d.run(() -> {
-                    port.com1.copy(gpr1:8)
+                    port.com1.copy(gpr0:8)
                     ipr.flowStackJump()
                 })
             })

@@ -652,6 +652,11 @@ public sealed class Parser
             return null;
         }
 
+        if (IsPortIoStart())
+        {
+            return ParsePortIoAction();
+        }
+
         var start = Current.Span.Start;
         var receiver = ParseReceiver();
 
@@ -699,7 +704,7 @@ public sealed class Parser
         if (verb.Text == "bitExtract")
         {
             // Sin '<bit:N>' el verbo no tiene forma válida; se analiza aun así la
-            // lista 'from … start …' para conservar un AST útil y dejar el
+            // lista 'from … control …' para conservar un AST útil y dejar el
             // diagnóstico autoritativo (FASM3024) al validador de tipos.
             var widthlessArguments = ParseBitExtractArguments(verb);
             return new ActionStatementSyntax(receiver, verb, widthlessArguments, SpanFrom(start));
@@ -711,7 +716,7 @@ public sealed class Parser
 
     /// <summary>
     /// Analiza los operandos multinomios de <c>bitExtract</c>:
-    /// <c>(from origen start posicion)</c>.
+    /// <c>(from origen control posicion)</c>.
     /// </summary>
     private IReadOnlyList<ExpressionSyntax> ParseBitExtractArguments(Token verb)
     {
@@ -729,7 +734,7 @@ public sealed class Parser
         {
             Error(
                 DiagnosticIds.SyntaxUnexpectedToken,
-                $"bitExtract espera 'from <origen> start <posicion>' y se encontró {Describe(Current)}.",
+                $"bitExtract espera 'from <origen> control <posicion>' y se encontró {Describe(Current)}.",
                 Current);
         }
         else
@@ -737,11 +742,100 @@ public sealed class Parser
             arguments.Add(ParseExpression());
         }
 
-        if (!MatchContextualWord("start"))
+        if (MatchContextualWord("control"))
+        {
+            arguments.Add(ParseExpression());
+        }
+        else if (Check(TokenKind.Identifier) && Current.Text == "start")
+        {
+            // 'start' fue renombrado a 'control' (Decisión 0039): se ofrece un
+            // diagnóstico dedicado y el operando sigue analizándose para que el
+            // resto de la sentencia conserve un AST útil.
+            Error(
+                DiagnosticIds.SyntaxUnexpectedToken,
+                "'start' se renombró a 'control'; escribe 'from <origen> control <posicion>'.",
+                Current);
+            Advance();
+            arguments.Add(ParseExpression());
+        }
+        else
         {
             Error(
                 DiagnosticIds.SyntaxUnexpectedToken,
-                $"bitExtract espera 'from <origen> start <posicion>' y se encontró {Describe(Current)}.",
+                $"bitExtract espera 'from <origen> control <posicion>' y se encontró {Describe(Current)}.",
+                Current);
+        }
+
+        Expect(TokenKind.CloseParen, "')'");
+        return arguments;
+    }
+
+    /// <summary>
+    /// Detecta la forma canónica de E/S por puertos: <c>port.outputIO(...)</c> y
+    /// <c>port.inputIO(...)</c>. Tras la unidad <c>port</c>, estos verbos no
+    /// nombran un puerto del catálogo, por lo que necesitan un análisis propio.
+    /// </summary>
+    private bool IsPortIoStart() =>
+        Check(TokenKind.Port) &&
+        Peek(1).Kind == TokenKind.Dot &&
+        Peek(2).Kind == TokenKind.Identifier &&
+        (Peek(2).Text == "outputIO" || Peek(2).Text == "inputIO") &&
+        Peek(3).Kind == TokenKind.OpenParen;
+
+    /// <summary>
+    /// Analiza <c>port.outputIO(address &lt;direccion&gt; value &lt;dato&gt;)</c> y
+    /// <c>port.inputIO(address &lt;direccion&gt; into &lt;dato&gt;)</c>. El receptor
+    /// es la unidad <c>port</c> y las cláusulas multinomias quedan como dos
+    /// operandos posicionales (dirección y dato), como en <c>bitExtract</c>.
+    /// </summary>
+    private StatementSyntax? ParsePortIoAction()
+    {
+        var start = Current.Span.Start;
+        var port = Advance(); // 'port'
+        Advance(); // '.'
+        var verb = Advance(); // 'outputIO' | 'inputIO'
+        var arguments = ParsePortIoArguments(verb);
+        return new ActionStatementSyntax(
+            new IdentifierExpressionSyntax(port),
+            verb,
+            arguments,
+            SpanFrom(start));
+    }
+
+    /// <summary>
+    /// Analiza los operandos multinomios de la E/S por puertos:
+    /// <c>(address direccion value dato)</c> o <c>(address direccion into dato)</c>.
+    /// </summary>
+    private IReadOnlyList<ExpressionSyntax> ParsePortIoArguments(Token verb)
+    {
+        var arguments = new List<ExpressionSyntax>();
+        string dataClause = verb.Text == "inputIO" ? "into" : "value";
+        if (!Match(TokenKind.OpenParen))
+        {
+            Error(
+                DiagnosticIds.SyntaxUnexpectedToken,
+                $"Se esperaba '(' y se encontró {Describe(Current)}.",
+                Current);
+            return arguments;
+        }
+
+        if (!MatchContextualWord("address"))
+        {
+            Error(
+                DiagnosticIds.SyntaxUnexpectedToken,
+                $"{verb.Text} espera 'address <direccion> {dataClause} <dato>' y se encontró {Describe(Current)}.",
+                Current);
+        }
+        else
+        {
+            arguments.Add(ParseExpression());
+        }
+
+        if (!MatchContextualWord(dataClause))
+        {
+            Error(
+                DiagnosticIds.SyntaxUnexpectedToken,
+                $"{verb.Text} espera 'address <direccion> {dataClause} <dato>' y se encontró {Describe(Current)}.",
                 Current);
         }
         else
@@ -754,8 +848,9 @@ public sealed class Parser
     }
 
     /// <summary>
-    /// Consume una palabra contextual (<c>from</c>, <c>start</c>) solo si el
-    /// token actual es un identificador con exactamente ese texto.
+    /// Consume una palabra contextual (<c>from</c>, <c>control</c>, <c>address</c>,
+    /// <c>value</c>, <c>into</c>) solo si el token actual es un identificador con
+    /// exactamente ese texto.
     /// </summary>
     private bool MatchContextualWord(string word)
     {
