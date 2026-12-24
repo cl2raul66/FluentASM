@@ -1,7 +1,7 @@
 miCalculadoraCli
     .data(dt -> {
-        dt.define<Byte:8>(d -> d.id(numA).value(10))
-        dt.define<Byte:8>(d -> d.id(numB).value(20))
+        dt.define<byte:8>(d -> d.id(numA).value(10))
+        dt.define<byte:8>(d -> d.id(numB).value(20))
     })
     .execute(ex -> {
         ex.routines(rt -> {
@@ -10,8 +10,8 @@ miCalculadoraCli
                 d.id(main)
                 d.returns(gpr0)
                 d.run(() -> {
-                    gpr1.copy([numA])
-                    gpr2.copy([numB])
+                    gpr1.copy(numA.value)
+                    gpr2.copy(numB.value)
                     //Ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
                     Ipr.flowCall(c -> c.target(restar).inputs(gpr1, gpr2).output(gpr0))
                     Ipr.flowStackJump()
@@ -21,7 +21,7 @@ miCalculadoraCli
             rt.define(d -> {
                 d.id(sumar)
                 d.returns(gpr0)
-                d.run((arg1<Byte:8>, arg2<Byte:8>) -> {
+                d.run((arg1<byte:8>, arg2<byte:8>) -> {
                     gpr0.copy(arg1)
                     gpr0.add(arg2)
                     Ipr.flowStackJump()
@@ -31,7 +31,7 @@ miCalculadoraCli
             rt.define(d -> {
                 d.id(restar)
                 d.returns(gpr0)
-                d.run((arg2<Bit:64>, arg1<Bit:64>) -> {                  
+                d.run((arg2<bit:64>, arg1<bit:64>) -> {                  
                     gpr0.copy(arg2) 
                     gpr0.sub(arg1)                                       
                     Ipr.flowStackJump()

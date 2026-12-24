@@ -110,8 +110,15 @@ public static class DiagnosticIds
     /// <summary>Una parte declara <c>entryPoint</c> u <c>output</c> propios.</summary>
     public const string ProjectPartHasEntryOrOutput = "FASM2020";
 
-    /// <summary>Miembro no admitido sobre un símbolo declarado en <c>.data</c> (solo se admite <c>.length</c>).</summary>
+    /// <summary>
+    /// Miembro no admitido sobre un símbolo declarado en <c>.data</c> o forma
+    /// incorrecta de sus miembros (<c>.address</c>, <c>.value</c> y
+    /// <c>.value.length</c> como fuente directa de <c>copy</c>).
+    /// </summary>
     public const string InvalidDataMember = "FASM2021";
+
+    /// <summary>Valor no válido de las claves <c>cpu</c> o <c>features</c> del <c>.fproj</c>.</summary>
+    public const string ProjectCpuInvalid = "FASM2022";
 
     // FASM3xxx — ATM (Bit/Byte), registros, porciones y banderas.
 
@@ -139,7 +146,10 @@ public static class DiagnosticIds
     /// <summary>Ancho incompatible entre receptor, fuente y capacidad de memoria.</summary>
     public const string WidthMismatch = "FASM3022";
 
-    /// <summary>Falta la capacidad explícita <c>Byte:N</c> en un acceso a memoria por registro.</summary>
+    /// <summary>
+    /// Falta la capacidad explícita <c>Byte:N</c> en un acceso a memoria por
+    /// registro. Retirado junto con la sintaxis de corchetes (<see cref="RetiredBracketSyntax"/>).
+    /// </summary>
     public const string MemoryCapacityRequired = "FASM3023";
 
     /// <summary>Magnitud mal formada, vacía o fuera de rango.</summary>
@@ -147,6 +157,12 @@ public static class DiagnosticIds
 
     /// <summary>Receptor de retorno de rutina inválido.</summary>
     public const string InvalidReturnRegister = "FASM3025";
+
+    /// <summary>Sintaxis retirada con corchetes (<c>[operando]</c> o <c>Port[...]</c>).</summary>
+    public const string RetiredBracketSyntax = "FASM3026";
+
+    /// <summary>Posición o rango sobre un símbolo de <c>.data</c> fuera de su capacidad declarada.</summary>
+    public const string DataPositionOutOfRange = "FASM3027";
 
     /// <summary>Acceso directo inválido a <c>ipr</c> con <c>.copy</c>.</summary>
     public const string IprDirectCopy = "FASM3060";
@@ -178,6 +194,19 @@ public static class DiagnosticIds
 
     /// <summary>Copia directa memoria → memoria con <c>.copy(...)</c>.</summary>
     public const string MemoryToMemoryCopy = "FASM4026";
+
+    /// <summary>
+    /// El verbo exige una característica de ISA que el descriptor de CPU del
+    /// target no declara (por ejemplo <c>bitExtract</c> sin BMI2).
+    /// </summary>
+    public const string CpuFeatureUnsupported = "FASM4027";
+
+    /// <summary>
+    /// Aviso: la posición de <c>bitExtract</c> usa <c>gpr2</c> (DX) y la rutina
+    /// accede a puertos; el codificador escribe DX internamente para
+    /// <c>port.com1</c>/<c>port.com2</c> y la posición podría modificarse.
+    /// </summary>
+    public const string PortRegisterClobberWarning = "FASM4028";
 
     // FASM5xxx — Contratos de llamada (flowCall), pila y cierre de rutinas.
 

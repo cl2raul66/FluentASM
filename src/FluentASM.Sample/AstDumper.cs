@@ -102,10 +102,13 @@ internal static class AstDumper
                 var arguments = action.Arguments.Count == 0
                     ? string.Empty
                     : string.Join(", ", action.Arguments.Select(Describe));
+                var width = action.Width is { } actionWidth
+                    ? $"<{actionWidth.Unit.Text}:{actionWidth.Size.Text}>"
+                    : string.Empty;
                 WriteLine(
                     builder,
                     indent,
-                    $"Action {Describe(action.Receiver)}.{action.Verb.Text}({arguments})");
+                    $"Action {Describe(action.Receiver)}.{action.Verb.Text}{width}({arguments})");
                 break;
 
             case DataDefinitionStatementSyntax definition:
@@ -133,6 +136,8 @@ internal static class AstDumper
         MemberAccessSyntax member => $"{Describe(member.Receiver)}.{member.Member.Text}",
         MemoryOperandSyntax memory => DescribeMemory(memory),
         PortOperandSyntax port => $"Port[{Describe(port.Address)}]",
+        NamedPortSyntax port => $"port.{port.Name.Text}",
+        SizedAccessSyntax sized => $"{Describe(sized.Capacity)} {Describe(sized.Source)}",
         RegisterPairSyntax pair => $"({Describe(pair.High)};{Describe(pair.Low)})",
         ConditionalExpressionSyntax conditional =>
             $"{Describe(conditional.Value)} if {Describe(conditional.Condition)}",

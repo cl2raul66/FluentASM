@@ -1,6 +1,6 @@
 bucleDemoRoto
     .data(dt -> {
-        dt.define<Byte:8>(d -> d.id(limite).value(5))
+        dt.define<byte:8>(d -> d.id(limite).value(5))
     })
     .execute(ex -> {
         ex.routines(rt -> {

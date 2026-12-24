@@ -66,6 +66,8 @@ internal static class SyntaxTraversal
         MemberAccessSyntax member => FirstToken(member.Receiver) ?? member.Member,
         MemoryOperandSyntax memory => FirstToken(memory.Address.Base),
         PortOperandSyntax port => port.PortKeyword,
+        NamedPortSyntax port => port.PortKeyword,
+        SizedAccessSyntax sized => FirstToken(sized.Source) ?? sized.Capacity.Unit,
         RegisterPairSyntax pair => FirstToken(pair.High),
         ConditionalExpressionSyntax conditional => FirstToken(conditional.Value),
         _ => null,
@@ -150,6 +152,10 @@ internal static class SyntaxTraversal
 
             case PortOperandSyntax port:
                 yield return port.Address;
+                break;
+
+            case SizedAccessSyntax sized:
+                yield return sized.Source;
                 break;
 
             case RegisterPairSyntax pair:

@@ -40,6 +40,15 @@ internal static class Program
     /// <summary>Nombre del archivo de arranque que se genera junto a los samples.</summary>
     private const string BootImageName = "serialBareMetal.img";
 
+    /// <summary>Sample bare metal con <c>bitExtract</c> que escribe 'hola' por COM1.</summary>
+    private const string BitExtractSerialSample = "bitExtractSerial.fasm";
+
+    /// <summary>Nombre de la .img generada para el arranque de QEMU del sample bitExtract.</summary>
+    private const string BitExtractBootImageName = "bitExtractSerial.img";
+
+    /// <summary>Marca serie que debe emitir el kernel de <c>bitExtractSerial.fasm</c>.</summary>
+    private const string BitExtractSerialMarker = "hola";
+
     /// <summary>
     /// Segundos máximos que se espera la marca del kernel por COM1 antes de
     /// cerrar QEMU; en cuanto llega se corta la espera sin agotar el margen.
@@ -52,6 +61,9 @@ internal static class Program
         ("7.2", "bucleDemo.fasm"),
         ("7.3", "serialBareMetal.fasm"),
         ("flowLoop con tupla de efectos", "bucleLoop.fasm"),
+        ("miembros de .data", "simbolosMiembros.fasm"),
+        ("bitExtract + add(bit:N)", "bitExtractDemo.fasm"),
+        ("bitExtract serie COM1", "bitExtractSerial.fasm"),
     ];
 
     /// <summary>
@@ -68,6 +80,8 @@ internal static class Program
         ("ejecución copy 32→64 desde registro", "copyExtiende32.fasm", 0xFFFF_FFFF),
         ("ejecución copy 8→64 desde parámetro", "copyExtiendeParametro.fasm", 0xCD),
         ("ejecución flowLoop con gpr1 completo", "bucleLoop.fasm", 4),
+        ("ejecución miembros de .data", "simbolosMiembros.fasm", 0x2140588E),
+        ("ejecución bitExtract + add(bit:N)", "bitExtractDemo.fasm", 0xF7),
     ];
 
     /// <summary>
@@ -88,13 +102,13 @@ internal static class Program
             "imagen 7.2",
             "bucleDemo.fasm",
             0x00,
-            "31 C0 31 C9 48 01 C8 48 FF C1 48 3B 0D 03 00 00 00 72 F1 C3 "
+            "31 C0 31 C9 48 8B 15 0C 00 00 00 48 01 C8 48 FF C1 48 39 D1 72 F5 C3 "
             + "05 00 00 00 00 00 00 00"),
         (
             "imagen 7.3",
             "serialBareMetal.fasm",
             0x00,
-            "FA 66 8B 15 08 00 00 00 8A 05 04 00 00 00 EE F4 F8 03 41"),
+            "FA 8A 05 06 00 00 00 66 BA F8 03 EE F4 41"),
         (
             "imagen con entrada reordenada",
             "entradaTardia.fasm",
@@ -105,13 +119,32 @@ internal static class Program
             "copyExtiende.fasm",
             0x00,
             "48 0F B6 C1 66 0F B6 CA 48 0F B7 C2 8B C1 "
-            + "48 0F B6 05 0E 00 00 00 8B 05 09 00 00 00 89 03 8A C1 48 8B CA C3 "
+            + "48 0F B6 05 0C 00 00 00 8B 05 07 00 00 00 8A C1 48 8B CA C3 "
             + "AB 05 00 00 00"),
         (
             "imagen flowLoop REX.W (48 E2)",
             "bucleLoop.fasm",
             0x00,
             "31 C0 48 8B 0D 07 00 00 00 48 FF C0 48 E2 FA C3 04 00 00 00 00 00 00 00"),
+        (
+            "imagen miembros de .data",
+            "simbolosMiembros.fasm",
+            0x00,
+            "49 C7 C3 04 00 00 00 4C 8D 0D 26 00 00 00 4D 8B D1 "
+            + "4C 0F B7 05 1B 00 00 00 8B 15 15 00 00 00 48 0F B6 0D 0D 00 00 00 "
+            + "48 8B C2 4C 01 C0 4C 01 D8 48 01 C8 C3 2E 2C 40 21"),
+        (
+            "imagen bitExtract + add(bit:N) (SHRX VEX)",
+            "bitExtractDemo.fasm",
+            0x00,
+            "4C 8B 15 11 00 00 00 45 31 C9 C4 C2 B3 F7 C2 48 0F B6 C0 "
+            + "48 83 C0 08 C3 EF CD AB 90 78 56 34 12"),
+        (
+            "imagen bitExtract serie COM1",
+            "bitExtractSerial.fasm",
+            0x00,
+            "FA 48 C7 C1 04 00 00 00 8B 1D 19 00 00 00 45 31 C9 C4 E2 B3 F7 C3 "
+            + "48 0F B6 C0 66 BA F8 03 EE 49 83 C1 08 48 E2 EB F4 68 6F 6C 61"),
     ];
 
     /// <summary>Caso negativo de layout: <c>LOOP</c> no admite forma cercana.</summary>
@@ -121,12 +154,12 @@ internal static class Program
     [
         ("negativo 1: dato duro", "datoDuro.fasm", "FASM2007", 7, 31),
         ("negativo 2: nombre legacy", "nombreLegacy.fasm", "FASM3012", 7, 21),
-        ("negativo 3: capacidad ausente", "memoriaSinCapacidad.fasm", "FASM3023", 7, 22),
+        ("negativo 3: corchetes retirados", "memoriaSinCapacidad.fasm", "FASM3026", 7, 22),
         ("negativo 4: entrada invalidada", "entradaInvalidada.fasm", "FASM5003", 9, 21),
         ("negativo 5: copy a registro más angosto", "copyDestinoAngosto.fasm", "FASM3022", 7, 33),
-        ("negativo 6: copy que no cabe en memoria", "copyCapacidadInsuficiente.fasm", "FASM3022", 7, 40),
+        ("negativo 6: copy con fuente .data más ancha", "copyCapacidadInsuficiente.fasm", "FASM3022", 10, 33),
         ("negativo 7: copyUnsigned retirado", "copyUnsignedRetirado.fasm", "FASM3012", 7, 26),
-        ("negativo 8: OUT exige AL", "portOutRegistroNoAcumulador.fasm", "FASM4001", 7, 40),
+        ("negativo 8: OUT exige AL", "portOutRegistroNoAcumulador.fasm", "FASM4001", 7, 36),
         ("negativo 9: IN exige acumulador", "portInRegistroNoAcumulador.fasm", "FASM4001", 7, 21),
         ("negativo 10: flowLoop sin tupla de efectos", "bucleSinTuple.fasm", "FASM4001", 7, 21),
         ("negativo 11: flowLoop con efecto inválido", "bucleEfectoInvalido.fasm", "FASM4001", 7, 27),
@@ -134,6 +167,17 @@ internal static class Program
         ("negativo 13: flowLoop sobre gpr1 invalidado", "bucleSobreInvalidado.fasm", "FASM5003", 10, 27),
         ("negativo 14: Ipr legacy", "nombreLegacyIpr.fasm", "FASM3012", 7, 31),
         ("negativo 15: Frf legacy", "nombreLegacyFrf.fasm", "FASM3012", 7, 21),
+        ("negativo 16: miembro de .data inválido", "miembroInvalido.fasm", "FASM2021", 10, 38),
+        ("negativo 17: .length sin .value", "lengthSinValue.fasm", "FASM2021", 10, 38),
+        ("negativo 18: posición fuera de capacidad", "posicionFuera.fasm", "FASM3027", 10, 41),
+        ("negativo 19: puerto desconocido", "puertoDesconocido.fasm", "FASM2013", 7, 26),
+        ("negativo 20: Port[...] retirado", "puertoLegacy.fasm", "FASM3026", 7, 21),
+        ("negativo 21: loadAddress retirado", "loadAddressRetirado.fasm", "FASM3012", 10, 26),
+        ("negativo 22: magnitud legacy Bit/Byte", "magnitudLegacy.fasm", "FASM3012", 7, 36),
+        ("negativo 23: bitExtract con ancho inválido", "bitExtractAnchoInvalido.fasm", "FASM3024", 7, 37),
+        ("negativo 24: bitExtract con operando no completo", "bitExtractOperandoInvalido.fasm", "FASM4001", 7, 21),
+        ("negativo 25: bitExtract sin BMI2 en el target", "bitExtractSinBmi2.fasm", "FASM4027", 7, 26),
+        ("negativo 26: add(bit:N) fuera de 1..127", "addInmediatoFuera.fasm", "FASM3024", 7, 30),
     ];
 
     private static int Main(string[] args)
@@ -201,6 +245,8 @@ internal static class Program
         WriteBanner("M4 (Ejecución real)");
         var executionFailures = CheckExecution(directory);
         var (bootFailures, qemuStatus) = CheckBootImage(directory);
+        var (bitExtractBootFailures, bitExtractQemuStatus) = CheckBitExtractBoot(directory);
+        bootFailures += bitExtractBootFailures;
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 72));
@@ -213,11 +259,13 @@ internal static class Program
             && executionFailures == 0
             && bootFailures == 0)
         {
-            var qemuSummary = qemuStatus switch
+            var qemuSummary = (qemuStatus, bitExtractQemuStatus) switch
             {
-                QemuStatus.Verified => "arranque real en QEMU con 'A' por COM1",
-                QemuStatus.Skipped => "QEMU no instalado: ruta y comando impresos para probar la .img",
-                _ => "arranque real en QEMU",
+                (QemuStatus.Verified, QemuStatus.Verified) =>
+                    "arranques reales en QEMU con -cpu max ('A' y 'hola' por COM1)",
+                _ when qemuStatus is QemuStatus.Skipped || bitExtractQemuStatus is QemuStatus.Skipped =>
+                    "QEMU no instalado: rutas y comandos impresos para probar las .img",
+                _ => "arranques reales en QEMU con -cpu max",
             };
 
             Console.WriteLine(
@@ -230,7 +278,7 @@ internal static class Program
                 + "1/1 workspace publicado con mapa coherente y sin artefactos en las partes; "
                 + $"{ExecutionSamples.Length}/{ExecutionSamples.Length} rutinas ejecutadas en memoria con el gpr0 esperado; "
                 + "1/1 imagen bare metal rechazada; "
-                + $"1/1 imagen .img booteable determinista; {qemuSummary}.");
+                + $"2/2 imágenes .img booteables deterministas; {qemuSummary}.");
             return 0;
         }
 
@@ -257,7 +305,10 @@ internal static class Program
         var text = File.ReadAllText(path);
         var lexResult = Lexer.Tokenize(text, path);
         var parseResult = Parser.Parse(lexResult);
-        var semanticResult = SemanticAnalyzer.Analyze(parseResult.Root, parseResult.Diagnostics);
+        // El arnés valida los samples contra el target máximo (equivalente a
+        // QEMU '-cpu max'); el gateo por descriptor de CPU se prueba en los
+        // casos negativos con el target baseline por defecto.
+        var semanticResult = SemanticAnalyzer.Analyze(parseResult.Root, parseResult.Diagnostics, CpuTarget.Max);
         var errors = CountErrors(parseResult);
 
         Console.WriteLine($"Archivo: {path}");
@@ -1166,11 +1217,33 @@ internal static class Program
     /// tamaño, layout, integridad del kernel y determinismo, y arranca la imagen
     /// en QEMU cuando la herramienta está instalada.
     /// </summary>
-    private static (int Failures, QemuStatus Status) CheckBootImage(string directory)
-    {
-        WriteSeparator("imagen de arranque y arranque en QEMU", BareMetalSample);
+    private static (int Failures, QemuStatus Status) CheckBootImage(string directory) =>
+        CheckBootImage(directory, "imagen de arranque y arranque en QEMU", BareMetalSample, BootImageName, "A");
 
-        var image = BuildImage(Path.Combine(directory, BareMetalSample), out _);
+    /// <summary>
+    /// Arranca en QEMU la <c>.img</c> del sample <c>bitExtractSerial</c> y exige
+    /// la marca 'hola' por COM1: valida de extremo a extremo la codificación VEX
+    /// de <c>bitExtract</c> y el inmediato <c>add(bit:N)</c> contra una CPU con
+    /// BMI2 (<c>-cpu max</c>), independiente de la CPU del anfitrión.
+    /// </summary>
+    private static (int Failures, QemuStatus Status) CheckBitExtractBoot(string directory) =>
+        CheckBootImage(
+            directory,
+            "imagen bare metal con bitExtract en QEMU (-cpu max)",
+            BitExtractSerialSample,
+            BitExtractBootImageName,
+            BitExtractSerialMarker);
+
+    private static (int Failures, QemuStatus Status) CheckBootImage(
+        string directory,
+        string title,
+        string sample,
+        string bootImageName,
+        string expectedSerial)
+    {
+        WriteSeparator(title, sample);
+
+        var image = BuildImage(Path.Combine(directory, sample), out _);
         if (!image.Success)
         {
             Console.WriteLine("RESULTADO: FALLO — no se generó la imagen bare metal.");
@@ -1212,7 +1285,7 @@ internal static class Program
             return (1, QemuStatus.Failed);
         }
 
-        var bootPath = Path.Combine(directory, BootImageName);
+        var bootPath = Path.Combine(directory, bootImageName);
         try
         {
             File.WriteAllBytes(bootPath, first.Image);
@@ -1226,7 +1299,7 @@ internal static class Program
         Console.WriteLine($"  Imagen escrita: {bootPath}");
         Console.WriteLine("RESULTADO: OK — .img determinista con el kernel .x64 intacto.");
 
-        var status = RunQemu(bootPath);
+        var status = RunQemu(bootPath, expectedSerial);
         return (status == QemuStatus.Failed ? 1 : 0, status);
     }
 
@@ -1236,7 +1309,9 @@ internal static class Program
     /// la marca del kernel y cierra el proceso. Si QEMU no está instalado no se
     /// considera un fallo: se imprime la ruta de la imagen y el comando exacto.
     /// </summary>
-    private static QemuStatus RunQemu(string imagePath)
+    /// <param name="imagePath">Ruta de la <c>.img</c> booteable.</param>
+    /// <param name="expectedSerial">Marca que el kernel debe emitir por COM1.</param>
+    private static QemuStatus RunQemu(string imagePath, string expectedSerial)
     {
         var qemu = FindQemu();
         var command = FormatQemuCommand(imagePath);
@@ -1266,6 +1341,11 @@ internal static class Program
             CreateNoWindow = true,
             RedirectStandardError = true,
         };
+        foreach (var cpuArgument in QemuRuntime.CpuArguments)
+        {
+            startInfo.ArgumentList.Add(cpuArgument);
+        }
+
         startInfo.ArgumentList.Add("-drive");
         startInfo.ArgumentList.Add(BuildDriveOption(imagePath));
         startInfo.ArgumentList.Add("-serial");
@@ -1299,7 +1379,7 @@ internal static class Program
             if (TryReadSerial(serialPath, out var captured))
             {
                 serial = captured;
-                if (Array.IndexOf(captured, (byte)'A') >= 0)
+                if (ContainsSerial(captured, expectedSerial))
                 {
                     break;
                 }
@@ -1337,20 +1417,31 @@ internal static class Program
         Console.WriteLine($"  Salida serie: [{DescribeSerial(serial)}]");
         TryDelete(serialPath);
 
-        if (Array.IndexOf(serial, (byte)'A') >= 0)
+        if (ContainsSerial(serial, expectedSerial))
         {
-            Console.WriteLine("RESULTADO: OK — QEMU arrancó la .img y el kernel emitió 'A' por COM1.");
+            Console.WriteLine($"RESULTADO: OK — QEMU arrancó la .img y el kernel emitió '{expectedSerial}' por COM1.");
             return QemuStatus.Verified;
         }
 
         Console.WriteLine(
-            $"RESULTADO: FALLO — QEMU no emitió 'A' por COM1 en {QemuTimeoutSeconds} segundo(s).");
+            $"RESULTADO: FALLO — QEMU no emitió '{expectedSerial}' por COM1 en {QemuTimeoutSeconds} segundo(s).");
         if (stderr.Length > 0)
         {
             Console.WriteLine($"  stderr de QEMU: {stderr.Trim()}");
         }
 
         return QemuStatus.Failed;
+    }
+
+    /// <summary>Indica si la captura serie contiene la marca esperada.</summary>
+    private static bool ContainsSerial(byte[] serial, string expectedSerial)
+    {
+        if (serial.Length < expectedSerial.Length)
+        {
+            return false;
+        }
+
+        return Encoding.UTF8.GetString(serial).Contains(expectedSerial, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -1440,7 +1531,8 @@ internal static class Program
     }
 
     private static string FormatQemuCommand(string imagePath) =>
-        $"qemu-system-x86_64 -drive {BuildDriveOption(imagePath)} -serial stdio -display none -no-reboot";
+        $"qemu-system-x86_64 {QemuRuntime.CpuCommandLine} "
+        + $"-drive {BuildDriveOption(imagePath)} -serial stdio -display none -no-reboot";
 
     private static string BuildDriveOption(string imagePath)
     {
@@ -1533,7 +1625,7 @@ internal static class Program
         var text = File.ReadAllText(path);
         var parseResult = Parser.Parse(Lexer.Tokenize(text, path));
         var bag = parseResult.Diagnostics;
-        var semanticResult = SemanticAnalyzer.Analyze(parseResult.Root, bag);
+        var semanticResult = SemanticAnalyzer.Analyze(parseResult.Root, bag, CpuTarget.Max);
         diagnostics = bag;
         return X64ImageBuilder.Build(parseResult.Root, semanticResult, "main", bag);
     }

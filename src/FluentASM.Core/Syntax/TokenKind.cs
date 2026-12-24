@@ -6,7 +6,7 @@ namespace FluentASM.Core.Syntax;
 /// <remarks>
 /// El lenguaje es sensible a mayúsculas y minúsculas. Las palabras contextuales
 /// (<c>defaultValue</c>, <c>if</c>, <c>not</c>, <c>and</c>, <c>or</c>, <c>equal</c>,
-/// <c>unequal</c>, <c>Port</c>) y las magnitudes (<c>Bit</c>, <c>Byte</c>, <c>Kilo*</c>…)
+/// <c>unequal</c>, <c>Port</c>) y las magnitudes (<c>bit</c>, <c>byte</c>, <c>kilo*</c>…)
 /// tienen su propia categoría para que el parser las reconozca por contexto.
 /// </remarks>
 public enum TokenKind
@@ -23,7 +23,7 @@ public enum TokenKind
     /// <summary>Literal de cadena entre comillas dobles (solo válido en <c>.data</c>).</summary>
     String,
 
-    /// <summary>Unidad de medida física (<c>Bit</c>, <c>Byte</c>, <c>KiloByte</c>…).</summary>
+    /// <summary>Unidad de medida física (<c>bit</c>, <c>byte</c>, <c>kiloByte</c>…).</summary>
     Magnitude,
 
     /// <summary>Valor de estado base limpio: <c>defaultValue</c>.</summary>

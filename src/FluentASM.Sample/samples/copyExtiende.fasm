@@ -1,7 +1,7 @@
 copyExtiende
     .data(dt -> {
-        dt.define<Byte:1>(d -> d.id(x).value(0xAB))
-        dt.define<Byte:4>(d -> d.id(y).value(5))
+        dt.define<byte:1>(d -> d.id(x).value(0xAB))
+        dt.define<byte:4>(d -> d.id(y).value(5))
     })
     .execute(ex -> {
         ex.routines(rt -> {
@@ -13,9 +13,8 @@ copyExtiende
                     gpr1:16.copy(gpr2:8)
                     gpr0.copy(gpr2:16)
                     gpr0.copy(gpr1:32)
-                    gpr0.copy([x])
-                    gpr0.copy([y])
-                    Byte:8 [gpr3].copy(gpr0:32)
+                    gpr0.copy(x.value)
+                    gpr0.copy(y.value)
                     gpr0:8.copy(gpr1:8)
                     gpr1.copy(gpr2)
                     ipr.flowStackJump()

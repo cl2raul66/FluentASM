@@ -315,7 +315,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             }
         }
 
-        // 2. Identifier o palabra contextual simple: gpr0, Frf, Ipr, Stack, Cpu, Port, Bit, Byte, etc.
+        // 2. Identifier o palabra contextual simple: gpr0, frf, ipr, Stack, cpu, port, bit, byte, etc.
         if (token.Kind == TokenKind.Identifier ||
             token.Kind == TokenKind.Magnitude ||
             token.Kind == TokenKind.Port ||
@@ -442,7 +442,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 }
             }
 
-            // Cpu
+            // cpu
             if (receiverRef.Unit == RegisterUnit.Cpu)
             {
                 var cpuHover = GetCpuMemberHover(member, range);
@@ -451,7 +451,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                     return cpuHover;
                 }
 
-                var verbHover = GetVerbForReceiverHover("Cpu", -1, member, range);
+                var verbHover = GetVerbForReceiverHover("cpu", -1, member, range);
                 if (verbHover != null)
                 {
                     return verbHover;
@@ -581,7 +581,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         if (FlagCatalog.TryGetFlags(member, out var flags) && flags != FlagSet.None)
         {
             string desc = FlagCatalog.Describe(flags);
-            string markdown = $"**Frf.{member}**\n\n---\n- **Categoría:** Banderas (Frf)\n- **Significado:** {GetPhysicalMeaning(member)}\n- **Bits evaluados:** {desc}\n- **Actualizada por:** {GetWhoUpdates(member)}";
+            string markdown = $"**frf.{member}**\n\n---\n- **Categoría:** Banderas (frf)\n- **Significado:** {GetPhysicalMeaning(member)}\n- **Bits evaluados:** {desc}\n- **Actualizada por:** {GetWhoUpdates(member)}";
 
             return new Hover(MarkupContent.Markdown(markdown), range);
         }
@@ -595,7 +595,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 .FirstOrDefault();
 
             string desc = FlagCatalog.Describe(aliasFlags);
-            string markdown = $"**Frf.{member}** (alias legible)\n\n---\n- **Categoría:** Banderas (Frf)\n- **Forma canónica:** {canonical ?? "Frf." + member}\n- **Bits evaluados:** {desc}";
+            string markdown = $"**frf.{member}** (alias legible)\n\n---\n- **Categoría:** Banderas (frf)\n- **Forma canónica:** {canonical ?? "frf." + member}\n- **Bits evaluados:** {desc}";
 
             return new Hover(MarkupContent.Markdown(markdown), range);
         }
@@ -621,8 +621,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         {
             ["push"] = "Apila un operando en la pila (PUSH). Receptor: Stack. Argumento: Register | Memory | Port.",
             ["pop"] = "Desapila hacia un registro o Frf (POP). Receptor: Register | Frf. Argumento: Stack.",
-            ["reserve"] = "Reserva espacio en la pila (SUB RSP). Receptor: Stack. Argumento: Byte:N.",
-            ["release"] = "Libera espacio en la pila (ADD RSP). Receptor: Stack. Argumento: Byte:N.",
+            ["reserve"] = "Reserva espacio en la pila (SUB RSP). Receptor: Stack. Argumento: byte:N.",
+            ["release"] = "Libera espacio en la pila (ADD RSP). Receptor: Stack. Argumento: byte:N.",
         };
 
         if (members.TryGetValue(member, out var desc))
@@ -646,7 +646,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
         if (members.TryGetValue(member, out var desc))
         {
-            string markdown = $"**Cpu.{member}**\n\n---\n- **Categoría:** Control de máquina\n- **Descripción:** {desc}";
+            string markdown = $"**cpu.{member}**\n\n---\n- **Categoría:** Control de máquina\n- **Descripción:** {desc}";
 
             return new Hover(MarkupContent.Markdown(markdown), range);
         }
@@ -670,7 +670,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             "Frf" => ReceiverShape.Frf,
             "Ipr" => ReceiverShape.Ipr,
             "Stack" => ReceiverShape.Stack,
-            "Cpu" => ReceiverShape.Cpu,
+            "cpu" => ReceiverShape.Cpu,
             _ => ReceiverShape.None
         };
 
@@ -857,7 +857,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
     private static string GetWhoUpdates(string name) => name switch
     {
-        "carry" => "add, sub, compare, shift*, rotate*, *Bit, Frf.carry(...)",
+        "carry" => "add, sub, compare, shift*, rotate*, *bit, frf.carry(...)",
         "parity" => "Operaciones ALU estándar",
         "adjust" => "add, sub, compare",
         "zero" => "Casi toda la ALU, compare, test",

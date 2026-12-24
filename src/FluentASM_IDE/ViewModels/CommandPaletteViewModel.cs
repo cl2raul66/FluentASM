@@ -680,7 +680,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         AllCommands.Add(new CommandPaletteItem
         {
             Command = ".data(dt -> { ... })",
-            Description = "Declaración de datos con dt.define y capacidad explícita Byte:N",
+            Description = "Declaración de datos con dt.define y capacidad explícita byte:N",
             Shortcut = "",
             Category = "Ayuda y Referencia",
             Icon = FluentIconKind.Database,

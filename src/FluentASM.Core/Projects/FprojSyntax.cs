@@ -28,6 +28,12 @@ public static class FprojSyntax
     /// <summary>Clave del papel del proyecto dentro de una publicación (opcional).</summary>
     public const string KindKey = "kind";
 
+    /// <summary>Clave del preset de CPU del target (opcional; por defecto <c>baseline</c>).</summary>
+    public const string CpuKey = "cpu";
+
+    /// <summary>Clave de características de ISA explícitas, separadas por comas (opcional).</summary>
+    public const string FeaturesKey = "features";
+
     /// <summary>Proyecto que declara la entrada y produce el artefacto público.</summary>
     public const string KindApplication = "application";
 
@@ -38,7 +44,7 @@ public static class FprojSyntax
     public const string CommentToken = "//";
 
     /// <summary>Lista de claves válidas, para mensajes de diagnóstico.</summary>
-    public const string ValidKeys = "name, architecture, entryPoint, source, output, kind";
+    public const string ValidKeys = "name, architecture, entryPoint, source, output, kind, cpu, features";
 
     /// <summary>Rutina de entrada usada cuando el <c>.fproj</c> no la declara.</summary>
     public const string DefaultEntryPoint = "main";

@@ -1,0 +1,13 @@
+magnitudLegacy
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    gpr0.shiftLeft(Byte:3)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

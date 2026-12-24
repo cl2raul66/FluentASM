@@ -1,6 +1,6 @@
 copyExtiendeByte
     .data(dt -> {
-        dt.define<Byte:1>(d -> d.id(x).value(0xAB))
+        dt.define<byte:1>(d -> d.id(x).value(0xAB))
     })
     .execute(ex -> {
         ex.routines(rt -> {
@@ -10,7 +10,7 @@ copyExtiendeByte
                 d.run(() -> {
                     gpr0.copy(defaultValue)
                     gpr0.decrement()
-                    gpr0.copy([x])
+                    gpr0.copy(x.value)
                     ipr.flowStackJump()
                 })
             })

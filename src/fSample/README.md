@@ -23,19 +23,19 @@ FluentASM bare metal en QEMU
 10 + 20 = 30
 ```
 
-Después la CPU queda detenida con `Cpu.halt()`; la consola permanece abierta
+Después la CPU queda detenida con `cpu.halt()`; la consola permanece abierta
 porque el IDE lanza QEMU con `cmd.exe /k`.
 
 ## Qué demuestra
 
 - Datos iniciales en `.data`, incluida una cadena ASCII terminada en NUL.
 - Una rutina (`imprimirCadena`) con entrada declarada y contrato `Ipr.flowCall`.
-- Bucle con puntero, direccionamiento indirecto `Byte:1 [gpr3]` y salto
+- Bucle con puntero, lectura de bytes desde `.data` y salto
   condicional sobre `Frf.zero`.
 - Llamada a `sumar` con entradas y salida verificadas por el compilador.
 - Aritmética, división y conservación del resto con `Stack.push` / `pop`.
 - Salida de caracteres por el puerto serie COM1 (`0x03F8`).
-- Cierre limpio con `Cpu.halt()`.
+- Cierre limpio con `cpu.halt()`.
 
 ## Desde la CLI
 
@@ -45,4 +45,4 @@ fluentasm boot-image src/fSample/fSample.fproj --qemu
 ```
 
 El IDE genera la `.img` derivada de `fSample.x64` y la ejecuta con
-`-serial mon:stdio -display none -no-reboot`.
+`-cpu max -serial mon:stdio -display none -no-reboot`.

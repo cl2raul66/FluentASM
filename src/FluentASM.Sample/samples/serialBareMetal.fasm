@@ -1,7 +1,6 @@
 serialBareMetal
     .data(dt -> {
-        dt.define<Byte:2>(d -> d.id(puertoCom1).value(0xF8, 0x03)) // 0x03F8 little-endian
-        dt.define<Byte:1>(d -> d.id(letra).value("A"))
+        dt.define<byte:1>(d -> d.id(letra).value("A"))
     })
     .execute(ex -> {
         ex.routines(rt -> {
@@ -10,10 +9,9 @@ serialBareMetal
                 d.id(main)
                 d.run(() -> {
                     frf.interrupt(0)                    // desactiva interrupciones al iniciar
-                    gpr2:16.copy([puertoCom1])       // gpr2:16 (DX) = 0x03F8
-                    gpr0:8.copy([letra])             // gpr0:8 (AL) = 'A'
-                    Port[gpr2:16].copy(gpr0:8)    // OUT DX, AL
-                    Cpu.halt()                          // detiene la CPU limpiamente
+                    gpr0:8.copy(letra.value)            // gpr0:8 (AL) = 'A'
+                    port.com1.copy(gpr0:8)              // OUT DX, AL con DX = 0x03F8
+                    cpu.halt()                          // detiene la CPU limpiamente
                 })
             })
 

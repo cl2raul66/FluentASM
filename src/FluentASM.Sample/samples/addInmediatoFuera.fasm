@@ -1,0 +1,13 @@
+addInmediatoFuera
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    gpr0.add(bit:200)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

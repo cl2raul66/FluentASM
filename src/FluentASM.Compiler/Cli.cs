@@ -623,7 +623,8 @@ internal static class Cli
         var file = imagePath.Contains(',') || imagePath.Contains(' ')
             ? $"\"{imagePath}\""
             : imagePath;
-        return $"qemu-system-x86_64 -drive format=raw,file={file},if=ide -serial stdio -display none -no-reboot";
+        return $"qemu-system-x86_64 {QemuRuntime.CpuCommandLine} "
+            + $"-drive format=raw,file={file},if=ide -serial stdio -display none -no-reboot";
     }
 
     private static int UsageError(string message, TextWriter error)

@@ -15,7 +15,7 @@ bucleSobreInvalidado
             rt.define(d -> {
                 d.id(eco)
                 d.returns(gpr0)
-                d.run((arg1<Byte:8>) -> {
+                d.run((arg1<byte:8>) -> {
                     gpr0.copy(arg1)
                     ipr.flowStackJump()
                 })

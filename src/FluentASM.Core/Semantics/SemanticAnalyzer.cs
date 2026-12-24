@@ -1,4 +1,5 @@
 using FluentASM.Core.Diagnostics;
+using FluentASM.Core.Projects;
 using FluentASM.Core.Syntax.Ast;
 
 namespace FluentASM.Core.Semantics;
@@ -16,14 +17,21 @@ public static class SemanticAnalyzer
     /// </summary>
     /// <param name="root">Raíz producida por el parser de M1.</param>
     /// <param name="diagnostics">Bolsa compartida opcional; si se omite se crea una nueva.</param>
-    public static SemanticResult Analyze(CompilationUnitSyntax root, DiagnosticBag? diagnostics = null)
+    /// <param name="target">
+    /// Descriptor de CPU del target (características de ISA declaradas). Si se
+    /// omite se asume <see cref="CpuTarget.Baseline"/>: x86-64 base sin BMI2.
+    /// </param>
+    public static SemanticResult Analyze(
+        CompilationUnitSyntax root,
+        DiagnosticBag? diagnostics = null,
+        CpuTarget? target = null)
     {
         ArgumentNullException.ThrowIfNull(root);
 
         var bag = diagnostics ?? new DiagnosticBag();
         var binder = new Binder(bag);
         var symbols = binder.Bind(root);
-        var validator = new RoutineValidator(bag, symbols);
+        var validator = new RoutineValidator(bag, symbols, target ?? CpuTarget.Baseline);
         var contractsVerified = validator.Validate(root);
         return new SemanticResult(symbols, bag, contractsVerified);
     }

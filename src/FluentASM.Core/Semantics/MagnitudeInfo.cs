@@ -4,10 +4,10 @@ using FluentASM.Core.Syntax.Ast;
 namespace FluentASM.Core.Semantics;
 
 /// <summary>
-/// Medida física resuelta del modelo ATM (<c>Bit:N</c>, <c>Byte:N</c> y sus
+/// Medida física resuelta del modelo ATM (<c>bit:N</c>, <c>byte:N</c> y sus
 /// múltiplos binarios) con el total de bits ya calculado.
 /// </summary>
-/// <param name="Kind">Unidad declarada (<c>Bit</c>, <c>KiloByte</c>, ...).</param>
+/// <param name="Kind">Unidad declarada (<c>bit</c>, <c>kiloByte</c>, ...).</param>
 /// <param name="Size">Cantidad declarada antes del prefijo binario.</param>
 /// <param name="Bits">Total de bits que representa la medida.</param>
 public readonly record struct MagnitudeInfo(MagnitudeKind Kind, long Size, long Bits)
@@ -39,8 +39,8 @@ public readonly record struct MagnitudeInfo(MagnitudeKind Kind, long Size, long 
         _ => 0,
     };
 
-    /// <summary>Representación canónica de la medida.</summary>
-    public string Display => $"{Kind}:{Size}";
+    /// <summary>Representación canónica de la medida (<c>byte:8</c>, <c>bit:64</c>…).</summary>
+    public string Display => $"{MagnitudeNames.Canonical(Kind)}:{Size}";
 
     /// <summary>
     /// Resuelve una magnitud sintáctica a su medida física, rechazando tamaños

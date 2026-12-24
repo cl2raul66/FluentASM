@@ -179,8 +179,8 @@ internal static class ContextualCompletionProvider
 
             if (frame.Kind == TokenKind.OpenAngle)
             {
-                // Una vez escrito `Bit:` o `Byte:` el cursor está en el tamaño;
-                // volver a ofrecer unidades produciría `Byte:Byte:N`.
+                // Una vez escrito `bit:` o `byte:` el cursor está en el tamaño;
+                // volver a ofrecer unidades produciría `byte:byte:N`.
                 if (HasColonBetween(tokens, frame.TokenIndex, offset))
                 {
                     return CompletionAnalysis.None;
@@ -418,21 +418,21 @@ internal static class ContextualCompletionProvider
         {
             switch (receiver)
             {
-                case "Frf":
+                case "frf":
                     return scope.IsInBody
-                        ? CompletionAnalysis.Member(prefix, scope, receiver, "Frf", "Frf", section, path)
+                        ? CompletionAnalysis.Member(prefix, scope, receiver, "frf", "frf", section, path)
                         : null;
-                case "Ipr":
+                case "ipr":
                     return scope.IsInBody
-                        ? CompletionAnalysis.Member(prefix, scope, receiver, "Ipr", "Ipr", section, path)
+                        ? CompletionAnalysis.Member(prefix, scope, receiver, "ipr", "ipr", section, path)
                         : null;
                 case "Stack":
                     return scope.IsInBody
                         ? CompletionAnalysis.Member(prefix, scope, receiver, "Stack", "Stack", section, path)
                         : null;
-                case "Cpu":
+                case "cpu":
                     return scope.IsInBody
-                        ? CompletionAnalysis.Member(prefix, scope, receiver, "Cpu", "Cpu", section, path)
+                        ? CompletionAnalysis.Member(prefix, scope, receiver, "cpu", "cpu", section, path)
                         : null;
                 case "dt" when section.Kind == SectionKind.Data &&
                     scope.Definition is null &&
@@ -564,7 +564,7 @@ internal static class ContextualCompletionProvider
             return path with { Bits = checked((int)parameter.Magnitude.Bits) };
         }
 
-        // Un acceso por registro sin Byte:N es rechazado por Core.
+        // Un acceso por registro sin byte:N es rechazado por Core.
         return null;
     }
 
@@ -601,7 +601,7 @@ internal static class ContextualCompletionProvider
         IReadOnlyList<DelimiterFrame> delimiters) =>
         scope.Definition is not null &&
         scope.IsInBody &&
-        HasMethodCall(tokens, delimiters, "flowCall", "Ipr");
+        HasMethodCall(tokens, delimiters, "flowCall", "ipr");
 
     private static bool HasMethodCall(
         IReadOnlyList<Token> tokens,
@@ -722,13 +722,13 @@ internal static class ContextualCompletionProvider
         {
             case "target" when receiver == "c" && flowCall:
                 return CompletionAnalysis.FlowTarget(prefix, scope, "flowCall · target");
-            case "flowCall" when receiver == "Ipr":
+            case "flowCall" when receiver == "ipr":
                 return HasFlowContractStart(tokens, openerIndex, prefix.EndOffset)
                     ? CompletionAnalysis.FlowContract(prefix, scope, "Ipr · flowCall · contrato")
                     : CompletionAnalysis.FlowCall(prefix, scope, "Ipr · flowCall");
-            case "flowJump" when receiver == "Ipr":
+            case "flowJump" when receiver == "ipr":
                 return CompletionAnalysis.FlowTargetLabel(prefix, scope, "Ipr · flowJump");
-            case "flowLoop" when receiver == "Ipr":
+            case "flowLoop" when receiver == "ipr":
                 return CompletionAnalysis.Argument(
                     prefix,
                     scope,
@@ -802,9 +802,9 @@ internal static class ContextualCompletionProvider
                 "copy" => "Operando · copy",
                 "loadAddress" => "Dirección · loadAddress",
                 _ when receiver == "Stack" => "Pila · " + method,
-                _ when receiver == "Frf" => "Bandera · " + method,
-                _ when receiver == "Ipr" => "Ipr · " + method,
-                _ when receiver == "Cpu" => "Cpu · " + method,
+                _ when receiver == "frf" => "Bandera · " + method,
+                _ when receiver == "ipr" => "ipr · " + method,
+                _ when receiver == "cpu" => "cpu · " + method,
                 _ => "Argumento · " + method,
             };
             return CompletionAnalysis.Argument(
@@ -977,10 +977,10 @@ internal static class ContextualCompletionProvider
             "Memory" => CreateMemoryMemberCandidates(analysis),
             "Port" => CreateVerbCandidates(ReceiverShape.Port),
             "Pair" => CreatePairCandidates(analysis),
-            "Frf" => CreateFrfCandidates(),
-            "Ipr" => CreateIprCandidates(),
+            "frf" => CreateFrfCandidates(),
+            "ipr" => CreateIprCandidates(),
             "Stack" => CreateStackCandidates(),
-            "Cpu" => CreateCpuCandidates(),
+            "cpu" => CreateCpuCandidates(),
             "Directive" => CreateDirectiveMemberCandidates(snapshot, analysis),
             _ => Array.Empty<Candidate>(),
         };
@@ -1404,8 +1404,10 @@ internal static class ContextualCompletionProvider
         {
             bool allowed = magnitudeKind switch
             {
-                MagnitudeUnitKind.Bit => magnitude.Name.Contains("Bit", StringComparison.Ordinal),
-                MagnitudeUnitKind.Byte => magnitude.Name.Contains("Byte", StringComparison.Ordinal),
+                // Los nombres canónicos son bit/byte/kiloBit…/kiloByte…: la
+                // clasificación distingue 'bit' de 'byte' sin mayúsculas.
+                MagnitudeUnitKind.Bit => magnitude.Name.Contains("bit", StringComparison.OrdinalIgnoreCase),
+                MagnitudeUnitKind.Byte => magnitude.Name.Contains("byte", StringComparison.OrdinalIgnoreCase),
                 _ => true,
             };
 
@@ -1673,7 +1675,7 @@ internal static class ContextualCompletionProvider
         DocumentSnapshot snapshot,
         CompletionAnalysis analysis)
     {
-        if (analysis.Receiver == "Frf" && IsFlagStateVerb(analysis.Method))
+        if (analysis.Receiver == "frf" && IsFlagStateVerb(analysis.Method))
         {
             return CreateFlagStateArgumentCandidates();
         }
@@ -1785,16 +1787,16 @@ internal static class ContextualCompletionProvider
         }
 
         long bytes = bits / 8;
-        string label = $"Byte:{bytes} [gpr6]";
+        string label = $"byte:{bytes} [gpr6]";
         return new[]
         {
             new Candidate(
                 label,
                 CompletionItemKind.Field,
                 "Origen de bloque: gpr6",
-                MarkupContent.Markdown("Origen canónico de `copyBlock`: `Byte:N [gpr6]`."),
+                MarkupContent.Markdown("Origen canónico de `copyBlock`: `byte:N [gpr6]`."),
                 label,
-                "Byte:" + bytes,
+                "byte:" + bytes,
                 "Memoria",
                 "00_copyBlock",
                 new FluentItemMetadata(
@@ -2150,15 +2152,15 @@ internal static class ContextualCompletionProvider
             candidates.Add(CreateParameterCandidate(parameter));
         }
 
-        if (LspCatalog.TryGetItem("Frf", out LspCompletionItem frf))
+        if (LspCatalog.TryGetItem("frf", out LspCompletionItem frf))
         {
             candidates.Add(FromCatalog(
                 frf,
-                "Frf",
-                "Frf",
-                "Frf",
+                "frf",
+                "frf",
+                "frf",
                 "Registros",
-                "02_Frf",
+                "02_frf",
                 frf.Metadata?.Category ?? "Registros"));
         }
 
@@ -2934,7 +2936,7 @@ internal static class ContextualCompletionProvider
             return MagnitudeUnitKind.Any;
         }
 
-        // La capacidad de un símbolo de `.data` es siempre Byte:N.
+        // La capacidad de un símbolo de `.data` es siempre byte:N.
         return MagnitudeUnitKind.Byte;
     }
 
@@ -3470,7 +3472,7 @@ internal static class ContextualCompletionProvider
         }
 
         // Los constructores de datos aceptan una magnitud genérica:
-        // `dt.define<Byte:8>(...)`.
+        // `dt.define<byte:8>(...)`.
         if (tokens[methodIndex].Kind != TokenKind.CloseAngle)
         {
             return -1;
@@ -3526,16 +3528,16 @@ internal static class ContextualCompletionProvider
 
         switch (receiver)
         {
-            case "Frf":
+            case "frf":
                 shape = ReceiverShape.Frf;
                 return path.Members.Count == 0;
-            case "Ipr":
+            case "ipr":
                 shape = ReceiverShape.Ipr;
                 return path.Members.Count == 0;
             case "Stack":
                 shape = ReceiverShape.Stack;
                 return path.Members.Count == 0;
-            case "Cpu":
+            case "cpu":
                 shape = ReceiverShape.Cpu;
                 return path.Members.Count == 0;
             default:

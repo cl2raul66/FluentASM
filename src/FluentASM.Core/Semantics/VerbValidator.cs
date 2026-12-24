@@ -32,7 +32,8 @@ internal sealed class VerbValidator
     {
         ArgumentNullException.ThrowIfNull(action);
 
-        if (RegisterModel.TryGetLegacySuggestion(action.Verb.Text, out _)
+        if (action.Verb.Text == "loadAddress"
+            || RegisterModel.TryGetLegacySuggestion(action.Verb.Text, out _)
             || FindLegacyReceiver(action.Receiver) is not null)
         {
             return;
@@ -135,18 +136,6 @@ internal sealed class VerbValidator
         var verb = action.Verb.Text;
         switch (verb)
         {
-            case "loadAddress":
-                if (action.Arguments[0] is not IdentifierExpressionSyntax address
-                    || !symbols.TryGetData(address.Identifier.Text, out _))
-                {
-                    Error(
-                        DiagnosticIds.InvalidVerb,
-                        "loadAddress requiere el identificador de un símbolo de .data.",
-                        action.Arguments[0]);
-                }
-
-                break;
-
             case "push":
                 if (VerbCatalog.ShapeOf(action.Arguments[0], symbols, routine)
                     is not (ReceiverShape.Register or ReceiverShape.Frf))

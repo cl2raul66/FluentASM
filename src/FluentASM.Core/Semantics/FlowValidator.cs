@@ -13,16 +13,17 @@ internal sealed class FlowValidator
 {
     private static readonly HashSet<string> WriteOnlyReceivers = new(StringComparer.Ordinal)
     {
-        "copy", "loadAddress", "pop",
+        "copy", "pop",
     };
 
     private static readonly HashSet<string> WritesReceiver = new(StringComparer.Ordinal)
     {
-        "copy", "loadAddress", "exchange", "conditionalCopy",
+        "copy", "exchange", "conditionalCopy",
         "add", "sub", "addWithCarry", "subWithBorrow", "increment", "decrement", "negate",
         "multiply", "and", "or", "xor", "not",
         "shiftLeft", "shiftRightLogical",
         "rotateLeft", "rotateRight", "testBit", "setBit", "clearBit", "toggleBit",
+        "bitExtract",
         "pop",
     };
 
@@ -120,7 +121,7 @@ internal sealed class FlowValidator
         }
 
         ReportNotClosed(
-            "La rutina debe cerrar cada camino con ipr.flowStackJump() o Cpu.halt(); "
+            "La rutina debe cerrar cada camino con ipr.flowStackJump() o cpu.halt(); "
             + $"la última instrucción es '{last.Verb.Text}'.");
     }
 
@@ -139,7 +140,7 @@ internal sealed class FlowValidator
         }
 
         return (receiver.Identifier.Text == "ipr" && action.Verb.Text == "flowStackJump")
-            || (receiver.Identifier.Text == "Cpu" && action.Verb.Text == "halt")
+            || (receiver.Identifier.Text == "cpu" && action.Verb.Text == "halt")
             || (receiver.Identifier.Text == "ipr"
                 && action.Verb.Text == "flowJump"
                 && action.Arguments.Count == 1
@@ -416,6 +417,11 @@ internal sealed class FlowValidator
                 CollectRegisters(port.Address, references);
                 break;
 
+            case SizedAccessSyntax sized:
+                CollectRegisters(sized.Source, references);
+                break;
+
+            case NamedPortSyntax:
             case LambdaExpressionSyntax:
                 break;
 

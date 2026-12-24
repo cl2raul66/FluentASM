@@ -108,6 +108,8 @@ public static class FprojReader
         FieldValue? entryPoint = null;
         FieldValue? output = null;
         FieldValue? kindValue = null;
+        FieldValue? cpuValue = null;
+        FieldValue? featuresValue = null;
         var sources = new List<FieldValue>();
 
         var lines = text.Split('\n');
@@ -175,6 +177,14 @@ public static class FprojReader
                     AssignSingle(bag, key, value, valueLocation, ref kindValue);
                     break;
 
+                case FprojSyntax.CpuKey:
+                    AssignSingle(bag, key, value, valueLocation, ref cpuValue);
+                    break;
+
+                case FprojSyntax.FeaturesKey:
+                    AssignSingle(bag, key, value, valueLocation, ref featuresValue);
+                    break;
+
                 case FprojSyntax.SourceKey:
                     if (sources.Exists(source => string.Equals(source.Value, value, StringComparison.Ordinal)))
                     {
@@ -233,6 +243,8 @@ public static class FprojReader
                 declaredArchitecture.Location);
         }
 
+        var cpuTarget = ResolveCpuTarget(bag, cpuValue, featuresValue);
+
         // No se reporta la ausencia de 'source' si ya hay errores de sintaxis:
         // una línea mal formada suele ser el origen real del problema.
         if (sources.Count == 0 && !bag.HasErrors)
@@ -264,6 +276,7 @@ public static class FprojReader
             Name = projectName.Value,
             Architecture = architecture,
             Kind = kind,
+            CpuTarget = cpuTarget,
             EntryPoint = entryPoint?.Value ?? FprojSyntax.DefaultEntryPoint,
             OutputFileName = outputFileName,
             ProjectFilePath = fullPath,
@@ -271,6 +284,54 @@ public static class FprojReader
         };
 
         return FprojReadResult.Succeeded(project, bag);
+    }
+
+    /// <summary>
+    /// Resuelve el descriptor de CPU del target combinando el preset <c>cpu</c>
+    /// (opcional; por defecto <c>baseline</c>) con la lista explícita <c>features</c>.
+    /// </summary>
+    private static CpuTarget ResolveCpuTarget(
+        DiagnosticBag diagnostics,
+        FieldValue? cpuValue,
+        FieldValue? featuresValue)
+    {
+        var target = CpuTarget.Baseline;
+
+        if (cpuValue is { } declaredCpu
+            && !CpuTarget.TryParsePreset(declaredCpu.Value, out target))
+        {
+            diagnostics.Error(
+                DiagnosticIds.ProjectCpuInvalid,
+                $"Preset de CPU '{declaredCpu.Value}' no soportado. "
+                + $"Solo se admiten: {CpuTarget.SupportedPresets}.",
+                declaredCpu.Location);
+            target = CpuTarget.Baseline;
+        }
+
+        if (featuresValue is not { } declaredFeatures)
+        {
+            return target;
+        }
+
+        var features = CpuFeature.None;
+        var valid = true;
+        foreach (var raw in declaredFeatures.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!CpuTarget.TryParseFeature(raw, out var feature))
+            {
+                diagnostics.Error(
+                    DiagnosticIds.ProjectCpuInvalid,
+                    $"Característica de CPU '{raw}' no soportada. "
+                    + $"Solo se admiten: {CpuTarget.SupportedFeatures}.",
+                    declaredFeatures.Location);
+                valid = false;
+                continue;
+            }
+
+            features |= feature;
+        }
+
+        return valid ? CpuTarget.Combine(target, features) : target;
     }
 
     private static void AssignSingle(

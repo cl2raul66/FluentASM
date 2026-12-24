@@ -42,7 +42,7 @@ public static class LspCatalog
         {
             // La primera proyección canónica conserva la etiqueta. Así el
             // registro `Frf.adjust` no queda sustituido por su alias y las
-            // magnitudes `Bit`/`Byte` no se mezclan con palabras contextuales.
+            // magnitudes `bit`/`byte` no se mezclan con palabras contextuales.
             // Las proyecciones por categoría siguen disponibles para resolver
             // una ambigüedad explícita.
             lookup.TryAdd(item.Label, item);
@@ -204,11 +204,11 @@ public static class LspCatalog
         var doc = flag.PhysicalMeaning;
         var meta = new FluentItemMetadata(
             Category: "Registros",
-            Signature: "Frf." + flag.Name + ": Bit",
+            Signature: "frf." + flag.Name + ": bit",
             Description: flag.PhysicalMeaning,
             Inputs: "ALU status",
             Modifies: "Lectura",
-            Returns: "Bit (0 o 1)",
+            Returns: "bit (0 o 1)",
             FlagsAffected: "Lectura");
 
         items.Add(new LspCompletionItem(
@@ -231,7 +231,7 @@ public static class LspCatalog
             Description: "Alias legible para `" + alias.CanonicalForm + "`." + "\n\nBits evaluados: " + alias.BitsEvaluated,
             Inputs: "ALU status",
             Modifies: "Lectura",
-            Returns: "Bit (0 o 1)",
+            Returns: "bit (0 o 1)",
             FlagsAffected: "Lectura");
 
         items.Add(new LspCompletionItem(

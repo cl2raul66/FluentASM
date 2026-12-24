@@ -85,13 +85,16 @@ public static class VerbCatalog
             case RegisterPairSyntax:
                 return ReceiverShape.Pair;
 
-            case RegisterSliceSyntax:
-                return ReceiverShape.Register;
+            case RegisterSliceSyntax slice:
+                return symbols.TryGetData(slice.Register.Text, out _)
+                    ? ReceiverShape.None
+                    : ReceiverShape.Register;
 
             case MemoryOperandSyntax:
                 return ReceiverShape.Memory;
 
             case PortOperandSyntax:
+            case NamedPortSyntax:
                 return ReceiverShape.Port;
 
             case IdentifierExpressionSyntax identifier:
@@ -140,7 +143,6 @@ public static class VerbCatalog
         {
             // 5.1 Transferencia y memoria.
             ["copy"] = new("copy", ReceiverShape.Register | ReceiverShape.Memory | ReceiverShape.Port, 1, 1, FlagEffect.Preserve),
-            ["loadAddress"] = new("loadAddress", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),
             ["exchange"] = new("exchange", ReceiverShape.Register | ReceiverShape.Memory, 1, 1, FlagEffect.Preserve),
             ["conditionalCopy"] = new("conditionalCopy", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),
             ["copyBlock"] = new("copyBlock", ReceiverShape.Memory, 1, 1, FlagEffect.Preserve),
@@ -186,6 +188,13 @@ public static class VerbCatalog
             ["setBit"] = BitFlag("setBit"),
             ["clearBit"] = BitFlag("clearBit"),
             ["toggleBit"] = BitFlag("toggleBit"),
+            ["bitExtract"] = new(
+                "bitExtract",
+                ReceiverShape.Register,
+                2,
+                2,
+                // SHRX+MOVZX: el contrato de Fase 1 declara que frf no cambia.
+                FlagEffect.Preserve),
 
             // 5.4 Pila.
             ["push"] = new("push", ReceiverShape.Stack, 1, 1, FlagEffect.Preserve),

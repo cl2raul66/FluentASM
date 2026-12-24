@@ -21,7 +21,7 @@ public enum RegisterUnit
     /// <summary>Pila <c>Stack</c> (sobre <c>gpr4</c>).</summary>
     Stack,
 
-    /// <summary>Unidad de control de la máquina <c>Cpu</c>.</summary>
+    /// <summary>Unidad de control de la máquina <c>cpu</c>.</summary>
     Cpu,
 }
 
@@ -93,7 +93,7 @@ public readonly record struct RegisterReference(
         RegisterUnit.Frf => Member is null ? "frf" : $"frf.{Member}",
         RegisterUnit.Ipr => Member is null ? "ipr" : $"ipr.{Member}",
         RegisterUnit.Stack => "Stack",
-        RegisterUnit.Cpu => "Cpu",
+        RegisterUnit.Cpu => "cpu",
         _ => "<desconocido>",
     };
 }
@@ -203,7 +203,7 @@ public static class RegisterModel
             "frf" => RegisterUnit.Frf,
             "ipr" => RegisterUnit.Ipr,
             "Stack" => RegisterUnit.Stack,
-            "Cpu" => RegisterUnit.Cpu,
+            "cpu" => RegisterUnit.Cpu,
             _ => RegisterUnit.None,
         };
 
@@ -353,15 +353,16 @@ public static class RegisterModel
             ["Mov"] = "copy",
             ["Movzx"] = "copy",
             ["copyUnsigned"] = "copy",
-            ["Lea"] = "loadAddress",
+            ["Lea"] = "copy(símbolo.address)",
             ["Xchg"] = "exchange",
             ["Jmp"] = "flowJump",
             ["Call"] = "flowCall",
             ["Ret"] = "flowStackJump",
             ["Push"] = "Stack.push",
             ["Pop"] = "pop(Stack)",
-            ["Nop"] = "Cpu.noOperation",
-            ["Hlt"] = "Cpu.halt",
+            ["Nop"] = "cpu.noOperation",
+            ["Hlt"] = "cpu.halt",
+            ["Cpu"] = "cpu",
             ["Alu"] = "destino.verbo(fuente)",
             [".alu"] = "destino.verbo(fuente)",
         };

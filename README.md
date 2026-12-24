@@ -15,8 +15,8 @@ Este programa, disponible en `src/miCalculadoraCli/`, suma `10 + 20` y devuelve 
 
 miCalculadoraCli
     .data(dt -> {
-        dt.define<Byte:8>(d -> d.id(numA).value(10))
-        dt.define<Byte:8>(d -> d.id(numB).value(20))
+        dt.define<byte:8>(d -> d.id(numA).value(10))
+        dt.define<byte:8>(d -> d.id(numB).value(20))
     })
     .execute(ex -> {
         ex.routines(rt -> {
@@ -25,8 +25,8 @@ miCalculadoraCli
                 d.id(main)
                 d.returns(gpr0)
                 d.run(() -> {
-                    gpr1.copy([numA])
-                    gpr2.copy([numB])
+                    gpr1.copy(numA.value)
+                    gpr2.copy(numB.value)
                     ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
                     ipr.flowStackJump()
                 })
@@ -35,7 +35,7 @@ miCalculadoraCli
             rt.define(d -> {
                 d.id(sumar)
                 d.returns(gpr0)
-                d.run((arg1<Byte:8>, arg2<Byte:8>) -> {
+                d.run((arg1<byte:8>, arg2<byte:8>) -> {
                     gpr0.copy(arg1)
                     gpr0.add(arg2)
                     ipr.flowStackJump()
@@ -104,7 +104,7 @@ Para salir de QEMU pulsa `Ctrl+A` y luego `x`. Si `qemu-system-x86_64` no está 
 ## Qué lo hace diferente
 
 - **Sintaxis fluida y legible:** estructura *type-state* (`Proyecto` → `.data(...)` → `.execute(...)` → `.initialize()`) y bloques `{}` con una acción por línea.
-- **Un único modelo físico:** todo se mide en `Bit:N` y `Byte:N`; no hay tipos abstractos como `int`, `float`, `string` o `struct`.
+- **Un único modelo físico:** todo se mide en `bit:N` y `byte:N`; no hay tipos abstractos como `int`, `float`, `string` o `struct`.
 - **Sin código oculto:** sin máquina virtual ni *runtime*. El compilador valida anchos, banderas y contratos antes de emitir los bytes.
 - **Bare metal x64:** genera imágenes planas ejecutables en QEMU, con la base preparada para incorporar más arquitecturas.
 
@@ -116,7 +116,7 @@ Para salir de QEMU pulsa `Ctrl+A` y luego `x`. Si `qemu-system-x86_64` no está 
 ## Documentación
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) — requisitos, flujo de contribución, estructura del repositorio, versionado, roadmap y decisiones de diseño.
-- [FLUENT_SYNTAX.md](FLUENT_SYNTAX.md) — sintaxis común, modelo `Bit` / `Byte` y contratos de llamada.
+- [FLUENT_SYNTAX.md](FLUENT_SYNTAX.md) — sintaxis común, modelo `bit` / `byte` y contratos de llamada.
 - [FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md) — registros, direccionamiento y catálogo de instrucciones x64.
 - [src/FluentASM_IDE/README.md](src/FluentASM_IDE/README.md) — IDE WinUI 3: requisitos, comandos, menú contextual del Explorador, estructura y validación.
 - [src/FluentASM.Lsp/README.md](src/FluentASM.Lsp/README.md) — servicio de lenguaje: contratos, estructura y transporte.

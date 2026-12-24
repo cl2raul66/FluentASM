@@ -14,9 +14,11 @@ internal sealed class Binder
 {
     private static readonly string[] ReservedIdentifiers =
     [
-        "Bit", "Byte", "KiloBit", "MegaBit", "GigaBit", "TeraBit",
-        "KiloByte", "MegaByte", "GigaByte", "TeraByte",
-        "defaultValue", "Port", "frf", "ipr", "Stack", "Cpu",
+        "bit", "byte", "kiloBit", "megaBit", "gigaBit", "teraBit",
+        "kiloByte", "megaByte", "gigaByte", "teraByte",
+        "defaultValue", "port", "Port", "frf", "ipr", "Stack", "cpu",
+        // Palabras contextuales de bitExtract (from X start Y).
+        "from", "start",
     ];
 
     private readonly DiagnosticBag diagnostics;
@@ -100,7 +102,7 @@ internal sealed class Binder
             {
                 diagnostics.Error(
                     DiagnosticIds.ByteContextExpected,
-                    $"La capacidad de '{name}' debe expresarse en Byte:N (se encontró {capacity.Display}).",
+                    $"La capacidad de '{name}' debe expresarse en byte:N (se encontró {capacity.Display}).",
                     definition.Capacity.Unit.Location,
                     definition.Capacity.Span);
                 continue;
@@ -252,7 +254,7 @@ internal sealed class Binder
             {
                 diagnostics.Error(
                     DiagnosticIds.ParameterWithoutMagnitude,
-                    $"El parámetro '{parameterName}' debe declarar su capacidad física, por ejemplo '{parameterName}<Byte:8>'.",
+                    $"El parámetro '{parameterName}' debe declarar su capacidad física, por ejemplo '{parameterName}<byte:8>'.",
                     null,
                     parameter.Span);
                 continue;

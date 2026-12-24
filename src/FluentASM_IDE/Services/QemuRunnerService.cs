@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using FluentASM.Core.Execution;
 using FluentASM_IDE.Models;
 
 namespace FluentASM_IDE.Services;
@@ -26,7 +27,8 @@ public sealed class QemuRunnerService : IQemuRunnerService
 {
     private const string QemuExecutable = "qemu-system-x86_64.exe";
 
-    private const string QemuArguments = "-serial mon:stdio -display none -no-reboot";
+    private const string QemuArguments =
+        QemuRuntime.CpuCommandLine + " -serial mon:stdio -display none -no-reboot";
 
     /// <inheritdoc />
     public QemuLaunchResult Launch(string imagePath)

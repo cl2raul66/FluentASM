@@ -1,7 +1,7 @@
 # Referencia de sintaxis de FluentASM — x64 (Fase 1: *Bare Metal*)
 
 > **Documento específico de arquitectura x64.** Define los registros físicos, modos de direccionamiento, convención de llamadas, reglas de codificación y el **Catálogo Mínimo Viable** para programar en x64 *bare metal* durante la Fase 1.
-> Para la sintaxis común, estructura `Proyecto.data(...).execute(...).initialize()`, modelo `Bit`/`Byte` y reglas de flujo, véase [FLUENT_SYNTAX.md](FLUENT_SYNTAX.md).
+> Para la sintaxis común, estructura `Proyecto.data(...).execute(...).initialize()`, modelo `bit`/`byte` y reglas de flujo, véase [FLUENT_SYNTAX.md](FLUENT_SYNTAX.md).
 
 
 ## 1. Alcance en Fase 1
@@ -35,9 +35,9 @@ gpr0:8..15        // bits 15..8 (Ah); solo gpr0–gpr3
 
 | Canónico | Ref. hardware (solo verificación) | Porciones válidas | Rol en Fase 1 |
 |---|---|---|---|
-| `gpr0` | `RAX` | `gprN`, `:64`, `:32`, `:16`, `:8`, `:8..15` | Retorno principal; acumulador en `multiply`/`divide` y en E/S `Port` (AL/AX/EAX); volátil |
+| `gpr0` | `RAX` | `gprN`, `:64`, `:32`, `:16`, `:8`, `:8..15` | Retorno principal; acumulador en `multiply`/`divide` y en E/S por puerto (AL/AX/EAX); volátil |
 | `gpr1` | `RCX` | `gprN`, `:64`, `:32`, `:16`, `:8`, `:8..15` | Entrada 1; contador de `flowLoop` (completo, 64 bits, con `REX.W`) y de `copyBlock`; conteo de desplazamientos/rotaciones con `gpr1:8`; volátil |
-| `gpr2` | `RDX` | `gprN`, `:64`, `:32`, `:16`, `:8`, `:8..15` | Entrada 2; mitad alta/resto en `multiply`/`divide`; puerto en `Port[gpr2:16]` (DX); volátil |
+| `gpr2` | `RDX` | `gprN`, `:64`, `:32`, `:16`, `:8`, `:8..15` | Entrada 2; mitad alta/resto en `multiply`/`divide`; volátil (el codificador usa DX internamente para `port.com1`/`port.com2`) |
 | `gpr3` | `RBX` | `gprN`, `:64`, `:32`, `:16`, `:8`, `:8..15` | Preservado por el llamado (*callee-saved*) |
 | `gpr4` | `RSP` | `gprN`, `:64`, `:32`, `:16`, `:8` | Puntero de pila (`Stack`); **no** usable como índice SIB |
 | `gpr5` | `RBP` | `gprN`, `:64`, `:32`, `:16`, `:8` | Puntero de marco; base sin desplazamiento emite `disp8 = 0`; preservado (*callee-saved*) |
@@ -67,7 +67,7 @@ gpr0:8..15        // bits 15..8 (Ah); solo gpr0–gpr3
 **Restricciones de hardware (verificadas por el compilador):**
 - `gpr4`–`gpr15` **no** tienen `:8..15` (`FASM3015`).
 - `gpr4:8`–`gpr7:8` (`SPL`, `BPL`, `SIL`, `DIL`) exigen prefijo `REX` (`0x40`). Una misma instrucción no puede mezclar `:8..15` (`gpr0`–`gpr3`) con operandos que exijan `REX` (`gpr8`–`gpr15`, `gpr4:8`–`gpr7:8` o un operando de 64 bits) (`FASM3002`).
-- `gpr4` (RSP) no puede usarse como índice en direccionamiento `[base + índice*escala]` (`FASM4003`).
+- `gpr4` (RSP) no puede usarse como índice en direccionamiento indexado (`FASM4003`).
 - `gpr5` (RBP) y `gpr13` usados como base sin desplazamiento emiten automáticamente `disp8 = 0`; `gpr12` como base exige el byte SIB correspondiente, gestionado por el codificador.
 
 
@@ -75,9 +75,9 @@ gpr0:8..15        // bits 15..8 (Ah); solo gpr0–gpr3
 
 `frf` representa el registro de banderas de 64 bits (`RFLAGS`) con acceso semántico a cada bit:
 
-| Miembro | Bit | Significado físico | Quién lo actualiza |
+| Miembro | bit | Significado físico | Quién lo actualiza |
 |---|---|---|---|
-| `frf.carry` | 0 | Acarreo / préstamo sin signo (`CF`) | `add`, `sub`, `compare`, `shift*`, `rotate*`, `*Bit`, `frf.carry(...)` |
+| `frf.carry` | 0 | Acarreo / préstamo sin signo (`CF`) | `add`, `sub`, `compare`, `shift*`, `rotate*`, `*bit`, `frf.carry(...)` |
 | `frf.parity` | 2 | Paridad par del byte bajo (`PF`) | Operaciones ALU estándar |
 | `frf.adjust` | 4 | Acarreo auxiliar BCD (`AF`) | `add`, `sub`, `compare` |
 | `frf.zero` | 6 | Resultado igual a cero (`ZF`) | Casi toda la ALU, `compare`, `test` |
@@ -100,31 +100,32 @@ frf.interrupt(1)    // STI — IF = 1 (habilita interrupciones)
 > **Nota:** Solo `frf.carry`, `frf.direction` y `frf.interrupt` admiten escritura directa, porque son las únicas banderas con instrucción x64 para fijar su estado. `frf.sign` no se expone como miembro legible; las operaciones ALU y `negate` siguen actualizando físicamente `SF` y `OF` en `RFLAGS`, pero no hay saltos condicionales con signo (ver §5.5).
 
 
-### 2.4 Puntero de Instrucción (`ipr`), Pila (`Stack`) y Máquina (`Cpu`, `Port`)
+### 2.4 Puntero de Instrucción (`ipr`), Pila (`Stack`), Máquina (`cpu`) y Puertos (`port`)
 
 - **`ipr`:** Puntero de instrucción (`RIP`). No se lee ni escribe con `.copy(...)` (`FASM3060`). Solo cambia mediante `ipr.flow*` y se puede obtener su dirección actual con `gpr0.copy(ipr.current)` (`LEA RAX, [RIP]`).
 - **`Stack`:** Unidad virtual sobre `gpr4` (RSP) y la pila de memoria. Crece hacia abajo. Debe estar alineada a **16 bytes** en el momento de ejecutar `ipr.flowCall(...)`.
-- **`Cpu`:** Unidad física para instrucciones sin receptor de registro (`Cpu.noOperation()`, `Cpu.pause()`, `Cpu.halt()`).
-- **`Port[...]`:** Espacio de direcciones de E/S hardware de 16 bits (`Port[0x03F8]` o `Port[gpr2:16]`), esencial para periféricos y consola serie en *bare metal*.
+- **`cpu`:** Unidad física para instrucciones sin receptor de registro (`cpu.noOperation()`, `cpu.pause()`, `cpu.halt()`).
+- **`port`:** Puertos de E/S hardware de 16 bits con catálogo fijo en el núcleo: `port.com1` (`0x03F8`) y `port.com2` (`0x02F8`). No se declaran en `.data`. La salida se escribe `port.com1.copy(gpr0:8)` (`OUT` con `AL`) y la entrada `gpr0:8.copy(port.com1)` (`IN` con `AL`/`AX`/`EAX`). Un puerto fuera del catálogo como `port.com3` produce `FASM2013`; la forma retirada `Port[...]` produce `FASM3026`.
 
 
 ## 3. Modos de Direccionamiento x64
 
 | Modo | Sintaxis FluentASM | Significado |
 |---|---|---|
-| Símbolo de `.data` (tamaño conocido) | `[numA]` | Contenido de `numA` (RIP-relativo) |
-| Indirecto por registro | `Byte:8 [gpr3]` | 8 bytes en la dirección que contiene `gpr3` |
-| Base + desplazamiento | `Byte:8 [gpr5 - 16]` | 8 bytes en `gpr5 - 16` |
-| Base + índice × escala | `Byte:4 [gpr3 + gpr1*4]` | Elemento de 4 bytes en arreglo |
-| Base + índice × escala + desp. | `Byte:8 [gpr3 + gpr1*8 + 16]` | Campo en arreglo de estructuras |
-| Símbolo + índice | `Byte:8 [tabla + gpr1*8]` | Tabla RIP-relativa indexada |
-| Dirección efectiva | `gpr0.loadAddress(tabla)` | Carga la dirección del símbolo (`LEA`), no su contenido |
+| Contenido de símbolo de `.data` | `numA.value` | Contenido completo de `numA` (RIP-relativo); requiere capacidad de 1, 2, 4 u 8 bytes |
+| Posición de símbolo de `.data` | `signos:0.value` | 1 byte en la posición 0 de `signos` (RIP-relativo) |
+| Rango de símbolo de `.data` | `signos:0..1.value` | 2 bytes en posiciones inclusivas 0..1 de `signos` |
+| Fuente dimensionada de `.data` | `byte:1 signos:0.value` | Lee 1 byte desde el inicio indicado y lo usa en el destino |
+| Valor de registro dimensionado | `byte:8 gpr3` | 8 bytes del valor de `gpr3` (no desreferencia `gpr3`) |
+| Capacidad declarada | `numA.value.length` | Constante de compilación con los bytes declarados en `.data` |
+| Dirección efectiva | `gpr0.copy(numA.address)` | Carga la dirección del símbolo (`LEA` RIP-relativo), no su contenido |
+| Memoria directa/indirecta con corchetes | `[numA]`, `byte:8 [gpr3]`, `[gpr5 - 16]`, `[gpr3 + gpr1*4]` | **Retirado** (`FASM3026`); la escritura a memoria/pila con corchetes queda fuera de alcance |
 
 **Reglas:**
-1. La escala solo puede ser `1`, `2`, `4` u `8` (`FASM4004`).
-2. Todo acceso por registro o expresión exige capacidad explícita (`Byte:1`, `Byte:2`, `Byte:4`, `Byte:8`) (`FASM3023`). Un símbolo declarado en `.data` ya conoce su capacidad (`[numA]`).
-3. No existe copia directa memoria → memoria con `.copy(...)` (`FASM4026`); debe pasar por un `gpr` o usar `copyBlock`.
-4. Todo direccionamiento a símbolos es **relativo a `ipr`** (código independiente de posición, PIC).
+1. Las posiciones `símbolo:pos` seleccionan 1 byte; los rangos `símbolo:a..b` son inclusivos (como `gpr0:8..15`). Posición o rango fuera de la capacidad declarada producen `FASM3027`.
+2. `.value` completo, una posición o un rango deben ocupar 1, 2, 4 u 8 bytes; en caso contrario usa `byte:N` o selecciona otra posición/rango. `byte:N` indica cuántos bytes se leen del origen y se usan en el destino (`byte:1`, `byte:2`, `byte:4`, `byte:8`).
+3. `.address`, `.value`, `.value.length` y las posiciones solo son válidos como fuente directa de `copy`; no se usan como receptor ni en otros verbos. Los registros solo tienen valor: no admiten `.value`/`.address`.
+4. No existe copia directa memoria → memoria con `.copy(...)` (`FASM4026`); debe pasar por un `gpr`. Todo direccionamiento a símbolos es **relativo a `ipr`** (código independiente de posición, PIC).
 
 
 ## 4. Convención de Llamadas x64 *Bare Metal* (Fase 1)
@@ -133,7 +134,7 @@ frf.interrupt(1)    // STI — IF = 1 (habilita interrupciones)
 
 | Rol | Registro | Notas |
 |---|---|---|
-| Entrada 1 (`arg1`) | `gpr1` | Alias directo en `d.run((arg1<Byte:8>, ...) -> ...)` |
+| Entrada 1 (`arg1`) | `gpr1` | Alias directo en `d.run((arg1<byte:8>, ...) -> ...)` |
 | Entrada 2 (`arg2`) | `gpr2` | Alias directo |
 | Entrada 3 (`arg3`) | `gpr8` | Alias directo |
 | Entrada 4 (`arg4`) | `gpr9` | Alias directo |
@@ -148,7 +149,7 @@ frf.interrupt(1)    // STI — IF = 1 (habilita interrupciones)
   1. El compilador verifica que `gpr1` y `gpr2` tengan datos válidos de ancho compatible antes de la llamada.
   2. El compilador verifica que `.output(gpr0)` coincida con `d.returns(gpr0)` de `sumar`.
   3. Al regresar de `flowCall`, `gpr1` y `gpr2` quedan **invalidados lógicamente** en el análisis del compilador (no se genera ninguna instrucción extra); intentar leerlos sin volver a cargarlos produce error `FASM5003`.
-- Toda rutina termina explícitamente con `ipr.flowStackJump()` (`RET`) o `Cpu.halt()` (`HLT`).
+- Toda rutina termina explícitamente con `ipr.flowStackJump()` (`RET`) o `cpu.halt()` (`HLT`).
 
 
 ## 5. Catálogo Mínimo Viable x64 (Fase 1)
@@ -160,22 +161,25 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 | Verbo | Sintaxis | Instrucción x64 | Flags | Notas |
 |---|---|---|---|---|
 | `copy` | `gpr0.copy(gpr1)` | `MOV r64, r/m64` (`48 89 /r` / `48 8B /r`) | — | Copia con el ancho de la porción (`:32`/`:16`/`:8`/`:8..15`); si la fuente es más angosta que el destino, rellena con ceros |
-| `copy` | `gpr0.copy([numA])` | `MOV r64, [rip+d32]` (`48 8B 05 ...`) | — | Carga desde símbolo de `.data` con la capacidad del símbolo como ancho de fuente |
-| `copy` | `Byte:8 [gpr3].copy(gpr0)` | `MOV [r64], r64` (`48 89 /r`) | — | Almacena en memoria: la capacidad del destino manda y la fuente debe caber (`FASM3022` si no); si la fuente es más angosta solo se escriben sus bytes, sin rellenar |
+| `copy` | `gpr0.copy(numA.value)` | `MOV r64, [rip+d32]` (`48 8B 05 ...`) | — | Carga desde símbolo de `.data` con la capacidad del símbolo como ancho de fuente |
+| `copy` | `gpr0.copy(signos:0..1.value)` / `gpr0.copy(byte:1 signos:0.value)` | `MOV r64, [rip+d32]` / `MOVZX` | — | Posición/rango inclusivo o fuente dimensionada `byte:N` (cuántos bytes se leen del origen) |
+| `copy` | `gpr0.copy(numA.value.length)` | `MOV r32/r64, imm` (`B8+rd` / `C7 /0`) | — | Capacidad declarada del símbolo como constante; no trunca (`FASM3022` si no cabe) |
+| `copy` | `gpr0.copy(numA.address)` | `LEA r64, [rip+d32]` (`48 8D 05 ...`) | — | Dirección RIP-relativa del símbolo; sustituye al retirado `loadAddress` |
+| `copy` | `gpr0.copy(byte:8 gpr3)` | `MOV r64, r64` (`48 8B /r`) | — | Lee 8 bytes del valor del registro `gpr3` (no lo desreferencia); `byte:1`/`2`/`4` seleccionan `:8`/`:16`/`:32` |
 | `copy(defaultValue)` | `gpr0.copy(defaultValue)` | `XOR r32, r32` (`31 C0+rd`) | ● `ZF=1,CF=0,OF=0` | Estado limpio a cero sin literal duro |
-| `copy` | `gpr0.copy(Byte:1 [gpr3])` / `gpr0.copy(gpr1:8)` | `MOVZX r64, r/m8` (`48 0F B6 /r`) o `r/m16` (`48 0F B7 /r`) | — | Fuente más angosta que el destino: extensión con ceros (8→16/32/64 y 16→32/64) |
-| `copy` | `gpr0.copy(gpr1:32)` / `gpr0.copy([y])` (`Byte:4`) | `MOV r32, r/m32` (`8B /r`) | — | 32→64: la arquitectura x64 ya pone a cero los 32 bits superiores |
-| `loadAddress` | `gpr0.loadAddress(tabla)` | `LEA r64, [rip+d32]` (`48 8D 05 ...`) | — | Calcula la dirección efectiva |
-| `exchange` | `gpr0.exchange(gpr1)` | `XCHG r/m64, r64` (`48 87 /r`) | — | Intercambia valores (con memoria es atómico) |
+| `copy` | `gpr0.copy(byte:1 signos:0.value)` / `gpr0.copy(gpr1:8)` | `MOVZX r64, r/m8` (`48 0F B6 /r`) o `r/m16` (`48 0F B7 /r`) | — | Fuente más angosta que el destino: extensión con ceros (8→16/32/64 y 16→32/64) |
+| `copy` | `gpr0.copy(gpr1:32)` / `gpr0.copy(y.value)` (`byte:4`) | `MOV r32, r/m32` (`8B /r`) | — | 32→64: la arquitectura x64 ya pone a cero los 32 bits superiores |
+| `exchange` | `gpr0.exchange(gpr1)` | `XCHG r/m64, r64` (`48 87 /r`) | — | Intercambia valores (la forma con memoria con corchetes está retirada) |
 | `conditionalCopy` | `gpr0.conditionalCopy(gpr1 if frf.equal)` | `CMOVcc r64, r/m64` (`48 0F 4x /r`) | — | Copia solo si la condición es cierta |
-| `copyBlock` | `Byte:N [gpr7].copyBlock(Byte:N [gpr6])` | `MOV ECX, N; REP MOVSB` (`F3 A4`) | — | Copia `N` bytes; usa implícitamente `gpr1`, `gpr6`, `gpr7` y `frf.direction` |
-| `fillBlock` | `Byte:N [gpr7].fillBlock(gpr0:8)` | `MOV ECX, N; REP STOSB` (`F3 AA`) | — | Rellena `N` bytes; usa `gpr1`, `gpr7`, `gpr0:8` y `frf.direction` |
+| `copyBlock` | *(retirado en Fase 1)* | `MOV ECX, N; REP MOVSB` (`F3 A4`) | — | Su sintaxis con corchetes está retirada (`FASM3026`); la escritura a memoria queda fuera de alcance |
+| `fillBlock` | *(retirado en Fase 1)* | `MOV ECX, N; REP STOSB` (`F3 AA`) | — | Su sintaxis con corchetes está retirada (`FASM3026`); la escritura a memoria queda fuera de alcance |
 
 ### 5.2 Aritmética Entera
 
 | Verbo | Sintaxis | Instrucción x64 | Flags | Notas |
 |---|---|---|---|---|
 | `add` | `gpr0.add(gpr1)` | `ADD r/m64, r64` (`48 01 /r`) | ● `CF,OF,SF,ZF,AF,PF` | Suma |
+| `add` | `gpr0.add(bit:8)` | `ADD r64, imm8` (`48 83 /0 ib`) | ● `CF,OF,SF,ZF,AF,PF` | Forma inmediata: suma la constante de compilación `bit:N` con `1 ≤ N ≤ 127` (`FASM3024` fuera de rango); es cantidad, no ancho |
 | `sub` | `gpr0.sub(gpr1)` | `SUB r/m64, r64` (`48 29 /r`) | ● `CF,OF,SF,ZF,AF,PF` | Resta |
 | `addWithCarry` | `gpr0.addWithCarry(gpr1)` | `ADC r/m64, r64` (`48 11 /r`) | ● `CF,OF,SF,ZF,AF,PF` | Suma incluyendo `frf.carry` |
 | `subWithBorrow` | `gpr0.subWithBorrow(gpr1)` | `SBB r/m64, r64` (`48 19 /r`) | ● `CF,OF,SF,ZF,AF,PF` | Resta incluyendo préstamo `frf.carry` |
@@ -197,14 +201,23 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 | `xor` | `gpr0.xor(gpr1)` | `XOR r/m64, r64` (`48 31 /r`) | ● `CF=0,OF=0,SF,ZF,PF` (`? AF`) | XOR bit a bit |
 | `not` | `gpr0.not()` | `NOT r/m64` (`48 F7 /2`) | — | Invierte todos los bits (`~x`) |
 | `test` | `gpr0.test(gpr1)` | `TEST r/m64, r64` (`48 85 /r`) | ● `CF=0,OF=0,SF,ZF,PF` (`? AF`) | AND sin escribir destino |
-| `shiftLeft` | `gpr0.shiftLeft(Bit:3)` | `SHL r/m64, imm8` (`48 C1 /4 ib`) | ● `CF,OF,SF,ZF,PF` | Acepta `Bit:N` o `gpr1:8` (`D3 /4`) |
-| `shiftRightLogical` | `gpr0.shiftRightLogical(Bit:3)` | `SHR r/m64, imm8` (`48 C1 /5 ib`) | ● `CF,OF,SF,ZF,PF` | Rellena con ceros (acepta `gpr1:8`) |
-| `rotateLeft` | `gpr0.rotateLeft(Bit:1)` | `ROL r/m64, 1/imm8` (`48 D1`/`C1 /0`) | ● `CF,OF` | Rotación izquierda |
-| `rotateRight` | `gpr0.rotateRight(Bit:1)` | `ROR r/m64, 1/imm8` (`48 D1`/`C1 /1`) | ● `CF,OF` | Rotación derecha |
-| `testBit` | `gpr0.testBit(Bit:7)` | `BT r/m64, imm8` (`48 0F BA /4 ib`) | ● `CF` | Copia el bit a `frf.carry` |
-| `setBit` | `gpr0.setBit(Bit:7)` | `BTS r/m64, imm8` (`48 0F BA /5 ib`) | ● `CF` | Lee el bit a `CF` y lo pone en `1` |
-| `clearBit` | `gpr0.clearBit(Bit:7)` | `BTR r/m64, imm8` (`48 0F BA /6 ib`) | ● `CF` | Lee el bit a `CF` y lo pone en `0` |
-| `toggleBit` | `gpr0.toggleBit(Bit:7)` | `BTC r/m64, imm8` (`48 0F BA /7 ib`) | ● `CF` | Lee el bit a `CF` y lo invierte |
+| `shiftLeft` | `gpr0.shiftLeft(bit:3)` | `SHL r/m64, imm8` (`48 C1 /4 ib`) | ● `CF,OF,SF,ZF,PF` | Acepta `bit:N` o `gpr1:8` (`D3 /4`) |
+| `shiftRightLogical` | `gpr0.shiftRightLogical(bit:3)` | `SHR r/m64, imm8` (`48 C1 /5 ib`) | ● `CF,OF,SF,ZF,PF` | Rellena con ceros (acepta `gpr1:8`) |
+| `rotateLeft` | `gpr0.rotateLeft(bit:1)` | `ROL r/m64, 1/imm8` (`48 D1`/`C1 /0`) | ● `CF,OF` | Rotación izquierda |
+| `rotateRight` | `gpr0.rotateRight(bit:1)` | `ROR r/m64, 1/imm8` (`48 D1`/`C1 /1`) | ● `CF,OF` | Rotación derecha |
+| `testBit` | `gpr0.testBit(bit:7)` | `BT r/m64, imm8` (`48 0F BA /4 ib`) | ● `CF` | Copia el bit a `frf.carry` |
+| `setBit` | `gpr0.setBit(bit:7)` | `BTS r/m64, imm8` (`48 0F BA /5 ib`) | ● `CF` | Lee el bit a `CF` y lo pone en `1` |
+| `clearBit` | `gpr0.clearBit(bit:7)` | `BTR r/m64, imm8` (`48 0F BA /6 ib`) | ● `CF` | Lee el bit a `CF` y lo pone en `0` |
+| `toggleBit` | `gpr0.toggleBit(bit:7)` | `BTC r/m64, imm8` (`48 0F BA /7 ib`) | ● `CF` | Lee el bit a `CF` y lo invierte |
+| `bitExtract` | `gpr0.bitExtract<bit:8>(from gpr3 start gpr9)` | `SHRX` + `MOVZX` (VEX `C4 ... F7 /r` + `48 0F B6 /r`) | — | Extrae un campo de `N ∈ {8, 16, 32}` bits de `gpr3` empezando en la posición dinámica de `gpr9` (mod 64); requiere BMI2 en el target (`FASM4027`) |
+
+> **`bitExtract` — extracción de bits con posición dinámica.** `destino.bitExtract<bit:N>(from origen start posicion)` copia al destino un campo de `N` bits del origen empezando en la posición (en bits) que indica el registro `posicion`; el destino recibe los `N` bits extraídos y **ceros en el resto**, y `origen`/`posicion` no cambian. Los tres operandos deben ser registros completos `gpr0`–`gpr15` (`FASM4001` si llevan porción `:`); `N` solo puede ser `bit:8`, `bit:16` o `bit:32` (`FASM3024` en otro caso). La CPU usa los 6 bits bajos de la posición (envuelve mod 64): un campo que cruce el bit 63 se rellena con ceros, y esa posición dinámica es responsabilidad del programador (Seguridad Tipo 1, no proable estáticamente).
+>
+> La codificación es una secuencia fija de dos instrucciones: `SHRX destino, origen, posicion` (`VEX.LZ.F2.0F38.W1 F7 /r`, BMI2) seguida del zero-extend unificado del destino (`MOVZX r64, r8` para `bit:8`, `MOVZX r64, r16` para `bit:16` o `MOV r32, r32` para `bit:32`, que ya pone a cero los 32 bits altos). `frf` no cambia.
+>
+> **Gateo por descriptor de CPU:** el verbo exige BMI2 en el target. El `.fproj` declara el nivel de características con `cpu = baseline | haswell | max` (preset) y/o `features = bmi1,bmi2,avx2` (lista explícita); un preset o característica desconocida produce `FASM2022`. Sin BMI2 declarado, `bitExtract` se rechaza con `FASM4027` **sin que el compilador emule la instrucción**: la autoridad es la especificación de la arquitectura, y QEMU se lanza con `-cpu max` como entorno de pruebas (ver `proposal-0037-bitExtract.md`).
+>
+> **Aviso `gpr2` (`FASM4028`, advertencia):** el codificador emite `MOV DX, imm16` para `port.com1`/`port.com2` (dirección superior a `0xFF`) y pisa `gpr2`; si la posición del `bitExtract` es `gpr2` y la rutina accede a puertos, se emite una advertencia porque la posición podría modificarse en tiempo de ejecución. Use otro registro como posición.
 
 ### 5.4 Pila (`Stack`)
 
@@ -214,8 +227,8 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 | `pop(Stack)` | `gpr0.pop(Stack)` | `POP r64` (`58+rd`) | `gpr0 = [gpr4]; gpr4 += 8` |
 | `Stack.push(frf)` | `Stack.push(frf)` | `PUSHFQ` (`9C`) | Guarda banderas de 64 bits en la pila |
 | `frf.pop(Stack)` | `frf.pop(Stack)` | `POPFQ` (`9D`) | Restaura banderas de 64 bits desde la pila |
-| `Stack.reserve` | `Stack.reserve(Byte:16)` | `SUB RSP, imm` (`48 83 /5 ib`) | Reserva espacio alineado |
-| `Stack.release` | `Stack.release(Byte:16)` | `ADD RSP, imm` (`48 83 /0 ib`) | Libera espacio reservado |
+| `Stack.reserve` | `Stack.reserve(byte:16)` | `SUB RSP, imm` (`48 83 /5 ib`) | Reserva espacio alineado |
+| `Stack.release` | `Stack.release(byte:16)` | `ADD RSP, imm` (`48 83 /0 ib`) | Libera espacio reservado |
 
 ### 5.5 Control de Flujo (`ipr`) y las 16 Condiciones (`frf`)
 
@@ -246,15 +259,15 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 | `frf.carry or frf.zero` | `frf.belowOrEqual` | `JBE` (`76` / `0F 86`) | `CF = 1 o ZF = 1` |
 | `not frf.carry and not frf.zero` | `frf.above` | `JA` (`77` / `0F 87`) | `CF = 0 y ZF = 0` |
 
-### 5.6 Control *Bare Metal* y Puertos (`Cpu`, `Port`)
+### 5.6 Control *Bare Metal* y Puertos (`cpu`, `port`)
 
 | Verbo | Sintaxis | Instrucción x64 | Notas |
 |---|---|---|---|
-| `Cpu.noOperation()` | `Cpu.noOperation()` | `NOP` (`90`) | No altera estado |
-| `Cpu.pause()` | `Cpu.pause()` | `PAUSE` (`F3 90`) | Espera eficiente en bucles |
-| `Cpu.halt()` | `Cpu.halt()` | `HLT` (`F4`) | Detiene la CPU hasta interrupción |
-| `Port[...].copy` | `Port[0x03F8].copy(gpr0:8)` | `OUT imm8, AL` / `OUT DX, AL` (`E6`/`EE`) | Solo acepta `gpr0:8` (`AL`); x86 fija el acumulador como operando de salida. Puertos `> 0xFF` usan `gpr2:16` (`DX`). Otros registros se rechazan con `FASM4001`, no se ignoran silenciosamente |
-| `copy(Port[...])` | `gpr0:8.copy(Port[gpr2:16])` | `IN AL, imm8` / `IN AL, DX` (`E4`/`EC`) | Solo acepta `gpr0:8` (`AL`), `gpr0:16` (`AX`) o `gpr0:32` (`EAX`); x86 fija el acumulador como destino. Otros registros y `gpr0` de 64 bits se rechazan con `FASM4001` |
+| `cpu.noOperation()` | `cpu.noOperation()` | `NOP` (`90`) | No altera estado |
+| `cpu.pause()` | `cpu.pause()` | `PAUSE` (`F3 90`) | Espera eficiente en bucles |
+| `cpu.halt()` | `cpu.halt()` | `HLT` (`F4`) | Detiene la CPU hasta interrupción |
+| `port.N.copy` | `port.com1.copy(gpr0:8)` | `OUT DX, AL` / `OUT imm8, AL` (`EE`/`E6`) | Catálogo fijo: `port.com1` (`0x03F8`) y `port.com2` (`0x02F8`). Solo acepta `gpr0:8` (`AL`); x86 fija el acumulador como operando de salida. El codificador gestiona DX internamente para puertos `> 0xFF`. Otros registros se rechazan con `FASM4001` |
+| `copy(port.N)` | `gpr0:8.copy(port.com1)` | `IN AL, DX` / `IN AL, imm8` (`EC`/`E4`) | Solo acepta `gpr0:8` (`AL`), `gpr0:16` (`AX`) o `gpr0:32` (`EAX`); x86 fija el acumulador como destino. Otros registros y `gpr0` de 64 bits se rechazan con `FASM4001` |
 
 
 ## 6. Reglas de Codificación y Salida `.x64` (Fase 1)
@@ -278,8 +291,8 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 ```fasm
 miCalculadoraCli
     .data(dt -> {
-        dt.define<Byte:8>(d -> d.id(numA).value(10))
-        dt.define<Byte:8>(d -> d.id(numB).value(20))
+        dt.define<byte:8>(d -> d.id(numA).value(10))
+        dt.define<byte:8>(d -> d.id(numB).value(20))
     })
     .execute(ex -> {
         ex.routines(rt -> {
@@ -288,8 +301,8 @@ miCalculadoraCli
                 d.id(main)
                 d.returns(gpr0)
                 d.run(() -> {
-                    gpr1.copy([numA])
-                    gpr2.copy([numB])
+                    gpr1.copy(numA.value)
+                    gpr2.copy(numB.value)
                     ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
                     ipr.flowStackJump()
                 })
@@ -298,7 +311,7 @@ miCalculadoraCli
             rt.define(d -> {
                 d.id(sumar)
                 d.returns(gpr0)
-                d.run((arg1<Byte:8>, arg2<Byte:8>) -> {
+                d.run((arg1<byte:8>, arg2<byte:8>) -> {
                     gpr0.copy(arg1)
                     gpr0.add(arg2)
                     ipr.flowStackJump()
@@ -315,7 +328,7 @@ miCalculadoraCli
 ```fasm
 bucleDemo
     .data(dt -> {
-        dt.define<Byte:8>(d -> d.id(limite).value(5))
+        dt.define<byte:8>(d -> d.id(limite).value(5))
     })
     .execute(ex -> {
         ex.routines(rt -> {
@@ -326,10 +339,11 @@ bucleDemo
                 d.run(() -> {
                     gpr0.copy(defaultValue)       // acumulador = 0
                     gpr1.copy(defaultValue)       // contador = 0
+                    gpr2.copy(limite.value)       // límite = 5
                 @ciclo:
                     gpr0.add(gpr1)
                     gpr1.increment()
-                    gpr1.compare([limite])
+                    gpr1.compare(gpr2)
                     ipr.flowJump(@ciclo if frf.below)
                     ipr.flowStackJump()           // devuelve 0+1+2+3+4 = 10 en gpr0
                 })
@@ -345,8 +359,7 @@ bucleDemo
 ```fasm
 serialBareMetal
     .data(dt -> {
-        dt.define<Byte:2>(d -> d.id(puertoCom1).value(0xF8, 0x03)) // 0x03F8 little-endian
-        dt.define<Byte:1>(d -> d.id(letra).value("A"))
+        dt.define<byte:1>(d -> d.id(letra).value("A"))
     })
     .execute(ex -> {
         ex.routines(rt -> {
@@ -355,10 +368,9 @@ serialBareMetal
                 d.id(main)
                 d.run(() -> {
                     frf.interrupt(0)                    // desactiva interrupciones al iniciar
-                    gpr2:16.copy([puertoCom1])          // gpr2:16 (DX) = 0x03F8
-                    gpr0:8.copy([letra])                // gpr0:8 (AL) = 'A'
-                    Port[gpr2:16].copy(gpr0:8)          // OUT DX, AL
-                    Cpu.halt()                          // detiene la CPU limpiamente
+                    gpr0:8.copy(letra.value)            // gpr0:8 (AL) = 'A'
+                    port.com1.copy(gpr0:8)              // OUT DX, AL con DX = 0x03F8
+                    cpu.halt()                          // detiene la CPU limpiamente
                 })
             })
 
@@ -374,12 +386,14 @@ serialBareMetal
 gpr2.copy(defaultValue)              // RDX = 0 (parte alta del dividendo)
 (gpr2;gpr0).divide(gpr3)             // gpr2:gpr0 / gpr3 -> gpr0 = cociente, gpr2 = resto
 Stack.push(gpr2)                     // guarda el resto
-gpr0.add([asciiCero])
-Port[0x03F8].copy(gpr0:8)            // imprime el dígito del cociente
+gpr3.copy(asciiCero.value)
+gpr0.add(gpr3)
+port.com1.copy(gpr0:8)               // imprime el dígito del cociente
 gpr2.pop(Stack)
 gpr0.copy(gpr2)
-gpr0.add([asciiCero])
-Port[0x03F8].copy(gpr0:8)            // imprime el dígito del resto
+gpr3.copy(asciiCero.value)
+gpr0.add(gpr3)
+port.com1.copy(gpr0:8)               // imprime el dígito del resto
 ```
 
 ### 7.5 Bucle con contador completo (`flowLoop`)
@@ -387,7 +401,7 @@ Port[0x03F8].copy(gpr0:8)            // imprime el dígito del resto
 ```fasm
 bucleLoop
     .data(dt -> {
-        dt.define<Byte:8>(d -> d.id(limite).value(4))
+        dt.define<byte:8>(d -> d.id(limite).value(4))
     })
     .execute(ex -> {
         ex.routines(rt -> {
@@ -397,7 +411,7 @@ bucleLoop
                 d.returns(gpr0)
                 d.run(() -> {
                     gpr0.copy(defaultValue)       // acumulador = 0
-                    gpr1.copy([limite])           // contador completo = 4
+                    gpr1.copy(limite.value)       // contador completo = 4
                 @ciclo:
                     gpr0.increment()
                     (ipr; gpr1.decrement).flowLoop(@ciclo)
@@ -412,27 +426,63 @@ bucleLoop
 
 `(ipr; gpr1.decrement).flowLoop(@ciclo)` emite `48 E2 FA` (`REX.W` + `LOOP rel8`): decrementa `gpr1` completo y salta mientras no sea cero, sin tocar `frf`. `gpr1` debe cargarse antes del bucle (`FASM5006`) y un contador invalidado por `ipr.flowCall(...)` exige recarga (`FASM5003`).
 
+### 7.6 Extracción de bits con `bitExtract` y suma de constante (`add(bit:N)`)
+
+```fasm
+bitExtractDemo
+    .data(dt -> {
+        dt.define<byte:8>(d -> d.id(valor).value(0x1234567890ABCDEF))
+    })
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.returns(gpr0)
+                d.run(() -> {
+                    gpr10.copy(valor.value)                       // 0x1234567890ABCDEF
+                    gpr9.copy(defaultValue)                       // posición = 0
+                    gpr0.bitExtract<bit:8>(from gpr10 start gpr9) // byte bajo = 0xEF, ceros arriba
+                    gpr0.add(bit:8)                               // 0xEF + 8 = 0xF7
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()
+```
+
+`gpr0.bitExtract<bit:8>(from gpr10 start gpr9)` emite `C4 C2 B3 F7 C2` (`SHRX rax, r10, r9`, VEX) seguido de `48 0F B6 C0` (`MOVZX rax, al`): `gpr0` recibe el byte en la posición dinámica de `gpr9` con ceros en los 56 bits altos, y `gpr10` conserva el texto. `gpr0.add(bit:8)` emite `48 83 C0 08` (`ADD rax, imm8`): la forma inmediata cierra el hueco de sumar una constante de compilación sin `.data` (los literales en `.execute` son `FASM2007` y `increment()` solo suma 1).
+
+La variante *bare metal* `bitExtractSerial` recorre `"hola"` byte a byte por COM1 (`gpr9.add(bit:8)` avanza la posición 8 bits por vuelta) sin destruir `gpr3` ni gastar un registro de copia de trabajo; requiere un target con BMI2 (`cpu = haswell`/`max` o `features = bmi2` en el `.fproj`) y se valida en QEMU con `-cpu max`.
+
 
 ## 8. Diagnósticos x64 (Fase 1)
 
 | Código | Situación |
 |---|---|
 | `FASM2007` | Dato literal prohibido escrito dentro de `.execute(...)` |
+| `FASM2013` | Puerto fuera del catálogo fijo (`port.com1`, `port.com2`) o símbolo desconocido |
+| `FASM2021` | Miembro inválido de un símbolo de `.data` (solo `.value`, `.value.length`, `.address`, o antiguo `.length` con sugerencia a `.value.length`) |
+| `FASM2022` | Valor no válido de las claves `cpu` o `features` del `.fproj` (preset o característica de CPU desconocida) |
 | `FASM3002` | Conflicto entre `gpr0:8..15`–`gpr3:8..15` y un operando que exige prefijo `REX` (`gpr8`–`gpr15`, `gpr4:8`–`gpr7:8`, operandos de 64 bits) |
-| `FASM3012` | Uso de nombre legacy prohibido (`GprN`, `Ipr`, `Frf`, `Rax`, `Eax`, `RIP`, `rFlags`, `Mov`, `Ret`, etc.) con sugerencia al nombre canónico |
+| `FASM3012` | Uso de nombre o verbo legacy prohibido (`GprN`, `Ipr`, `Frf`, `Rax`, `Eax`, `RIP`, `rFlags`, `Mov`, `Ret`, `loadAddress`, etc.) con sugerencia al nombre canónico |
 | `FASM3013` | Índice de `gpr` fuera de rango (`gpr0`–`gpr15`) |
-| `FASM3014` | Porción inválida (`gpr0:12`, `gpr0:4`), sintaxis antigua con punto (`gpr0.low32`, `gpr0.low8`, ...) o `:` aplicado a una unidad que no es `gprN` |
+| `FASM3014` | Porción inválida (`gpr0:12`, `gpr0:4`), sintaxis antigua con punto (`gpr0.low32`, `gpr0.low8`, ...), miembro de registro (`.value`/`.address`) o `:` aplicado a una unidad que no es `gprN` ni símbolo de `.data` |
 | `FASM3015` | Porción `:8..15` usada en `gpr4`–`gpr15` |
-| `FASM3020` / `FASM3021` | Mezcla inválida de `Bit` y `Byte` según el contexto |
+| `FASM3020` / `FASM3021` | Mezcla inválida de `bit` y `byte` según el contexto |
 | `FASM3022` | Ancho incompatible entre receptor y fuente, o fuente que no cabe en la capacidad de memoria del destino; en `copy`, la fuente más angosta que un registro se extiende con ceros y nunca se trunca |
-| `FASM3023` | Falta capacidad explícita `Byte:N` en acceso a memoria por registro |
+| `FASM3024` | Magnitud mal formada o fuera de rango: `add(bit:N)` con `N` fuera de `1..127`, o `bitExtract<bit:N>` con `N` distinto de `8`, `16` o `32` |
+| `FASM3026` | Sintaxis de corchetes `[...]` o `Port[...]` retirada; usar `.value`/`.address`/posición o `port.com1`/`port.com2` |
+| `FASM3027` | Posición o rango de un símbolo de `.data` fuera de su capacidad declarada |
 | `FASM3060` | Acceso directo inválido a `ipr` con `.copy` |
-| `FASM4001` | Verbo no aplicable al receptor, par `(gpr2;gpr0)` ausente/invertido en `multiply`/`divide`, o argumento de verbo inválido |
+| `FASM4001` | Verbo no aplicable al receptor, par `(gpr2;gpr0)` ausente/invertido en `multiply`/`divide`, miembro de `.data` fuera de `copy`, o argumento de verbo inválido |
 | `FASM4002` | Escala de direccionamiento inválida (solo 1, 2, 4 u 8) |
 | `FASM4003` | `gpr4` usado como índice en direccionamiento SIB |
 | `FASM4012` | Lectura de bandera en `frf` dejada indefinida por la instrucción previa |
 | `FASM4022` | `LOOP` de `flowLoop` fuera de `rel8` (`-128..127`), o referencia relativa que no cabe en su hueco |
 | `FASM4026` | Copia directa memoria → memoria con `.copy` |
+| `FASM4027` | El verbo exige una característica de ISA que el descriptor de CPU del target no declara (`bitExtract` sin BMI2); declarar `cpu = haswell`/`max` o `features = bmi2` en el `.fproj` |
+| `FASM4028` | **Advertencia:** la posición de `bitExtract` usa `gpr2` (DX) y la rutina accede a puertos; el codificador escribe DX internamente para `port.com1`/`port.com2` y la posición podría modificarse |
 | `FASM5002` / `FASM5003` | Contrato de `ipr.flowCall` incompleto, lectura de entrada invalidada o pila desalineada |
 | `FASM5006` | Contador `gpr1` de `flowLoop` usado antes de ser cargado |
 

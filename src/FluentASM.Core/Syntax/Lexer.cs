@@ -225,6 +225,20 @@ public sealed class Lexer
             kind = TokenKind.Magnitude;
             magnitude = parsedMagnitude;
         }
+        else if (MagnitudeNames.TryGetLegacySuggestion(word, out var canonicalMagnitude)
+            && MagnitudeNames.TryParse(canonicalMagnitude, out var legacyMagnitude))
+        {
+            // La forma legacy (Bit, Byte, KiloByte...) está prohibida: se reporta
+            // una sola vez aquí y el token se conserva como magnitud canónica para
+            // que el resto del análisis continúe con el nombre correcto.
+            diagnostics.Error(
+                DiagnosticIds.LegacyName,
+                $"'{word}' es un nombre legacy prohibido; usa '{canonicalMagnitude}'.",
+                Location(startLine, startColumn),
+                new TextSpan(start, word.Length));
+            kind = TokenKind.Magnitude;
+            magnitude = legacyMagnitude;
+        }
         else
         {
             kind = word switch
@@ -236,7 +250,7 @@ public sealed class Lexer
                 "or" => TokenKind.Or,
                 "equal" => TokenKind.Equal,
                 "unequal" => TokenKind.Unequal,
-                "Port" => TokenKind.Port,
+                "Port" or "port" => TokenKind.Port,
                 _ => TokenKind.Identifier,
             };
         }

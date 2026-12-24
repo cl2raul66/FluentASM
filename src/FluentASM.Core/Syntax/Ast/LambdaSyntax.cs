@@ -4,7 +4,7 @@ namespace FluentASM.Core.Syntax.Ast;
 
 /// <summary>
 /// Parámetro de una lambda: un identificador simple (<c>dt</c>, <c>_</c>) o
-/// uno tipado con magnitud (<c>arg1&lt;Byte:8&gt;</c>).
+/// uno tipado con magnitud (<c>arg1&lt;byte:8&gt;</c>).
 /// </summary>
 public sealed record LambdaParameterSyntax(
     Token Name,

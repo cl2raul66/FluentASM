@@ -1,6 +1,6 @@
 bucleDemo
     .data(dt -> {
-        dt.define<Byte:8>(d -> d.id(limite).value(5))
+        dt.define<byte:8>(d -> d.id(limite).value(5))
     })
     .execute(ex -> {
         ex.routines(rt -> {
@@ -11,10 +11,11 @@ bucleDemo
                 d.run(() -> {
                     gpr0.copy(defaultValue)       // acumulador = 0
                     gpr1.copy(defaultValue)       // contador = 0
+                    gpr2.copy(limite.value)       // límite = 5
                 @ciclo:
                     gpr0.add(gpr1)
                     gpr1.increment()
-                    gpr1.compare([limite])
+                    gpr1.compare(gpr2)
                     ipr.flowJump(@ciclo if frf.below)
                     ipr.flowStackJump()           // devuelve 0+1+2+3+4 = 10 en gpr0
                 })

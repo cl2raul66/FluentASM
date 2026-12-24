@@ -26,7 +26,7 @@ public enum HighlightTokenKind
     /// <summary>Directiva de configuración (<c>define</c>, <c>id</c>, <c>routines</c>, ...).</summary>
     Directive,
 
-    /// <summary>Magnitud física (<c>Bit</c>, <c>Byte</c>, <c>KiloByte</c>).</summary>
+    /// <summary>Magnitud física (<c>bit</c>, <c>byte</c>, <c>kiloByte</c>).</summary>
     Magnitude,
 
     /// <summary>Literal entero decimal, hexadecimal o binario.</summary>
