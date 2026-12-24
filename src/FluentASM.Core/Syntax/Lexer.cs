@@ -14,7 +14,7 @@ namespace FluentASM.Core.Syntax;
 /// <para>
 /// Los literales enteros admiten separadores <c>_</c> entre dígitos, prefijos
 /// <c>0x</c>/<c>0b</c> y signo negativo cuando el <c>-</c> está pegado al número
-/// (por ejemplo, un desplazamiento <c>[Gpr5 -16]</c>). Los literales de cadena
+/// (por ejemplo, un desplazamiento <c>[gpr5 - 16]</c>). Los literales de cadena
 /// admiten los escapes <c>\n</c>, <c>\t</c>, <c>\r</c>, <c>\0</c>, <c>\\</c>,
 /// <c>\"</c> y <c>\xNN</c>.
 /// </para>
@@ -145,10 +145,17 @@ public sealed class Lexer
         switch (Current)
         {
             case '.':
-                AddSymbol(TokenKind.Dot, startLine, startColumn, 1);
+                AddSymbol(
+                    Peek(1) == '.' ? TokenKind.DotDot : TokenKind.Dot,
+                    startLine,
+                    startColumn,
+                    Peek(1) == '.' ? 2 : 1);
                 return;
             case ':':
                 AddSymbol(TokenKind.Colon, startLine, startColumn, 1);
+                return;
+            case ';':
+                AddSymbol(TokenKind.Semicolon, startLine, startColumn, 1);
                 return;
             case ',':
                 AddSymbol(TokenKind.Comma, startLine, startColumn, 1);
@@ -218,6 +225,20 @@ public sealed class Lexer
             kind = TokenKind.Magnitude;
             magnitude = parsedMagnitude;
         }
+        else if (MagnitudeNames.TryGetLegacySuggestion(word, out var canonicalMagnitude)
+            && MagnitudeNames.TryParse(canonicalMagnitude, out var legacyMagnitude))
+        {
+            // La forma legacy (Bit, Byte, KiloByte...) está prohibida: se reporta
+            // una sola vez aquí y el token se conserva como magnitud canónica para
+            // que el resto del análisis continúe con el nombre correcto.
+            diagnostics.Error(
+                DiagnosticIds.LegacyName,
+                $"'{word}' es un nombre legacy prohibido; usa '{canonicalMagnitude}'.",
+                Location(startLine, startColumn),
+                new TextSpan(start, word.Length));
+            kind = TokenKind.Magnitude;
+            magnitude = legacyMagnitude;
+        }
         else
         {
             kind = word switch
@@ -229,7 +250,7 @@ public sealed class Lexer
                 "or" => TokenKind.Or,
                 "equal" => TokenKind.Equal,
                 "unequal" => TokenKind.Unequal,
-                "Port" => TokenKind.Port,
+                "Port" or "port" => TokenKind.Port,
                 _ => TokenKind.Identifier,
             };
         }

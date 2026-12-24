@@ -6,12 +6,12 @@ namespace FluentASM.Core.Syntax;
 /// <remarks>
 /// El lenguaje es sensible a mayúsculas y minúsculas. Las palabras contextuales
 /// (<c>defaultValue</c>, <c>if</c>, <c>not</c>, <c>and</c>, <c>or</c>, <c>equal</c>,
-/// <c>unequal</c>, <c>Port</c>) y las magnitudes (<c>Bit</c>, <c>Byte</c>, <c>Kilo*</c>…)
+/// <c>unequal</c>, <c>Port</c>) y las magnitudes (<c>bit</c>, <c>byte</c>, <c>kilo*</c>…)
 /// tienen su propia categoría para que el parser las reconozca por contexto.
 /// </remarks>
 public enum TokenKind
 {
-    /// <summary>Identificador de usuario, registro o unidad (<c>Gpr0</c>, <c>sumar</c>).</summary>
+    /// <summary>Identificador de usuario, registro o unidad (<c>gpr0</c>, <c>sumar</c>).</summary>
     Identifier,
 
     /// <summary>Etiqueta local con prefijo <c>@</c> (<c>@bucle</c>).</summary>
@@ -23,7 +23,7 @@ public enum TokenKind
     /// <summary>Literal de cadena entre comillas dobles (solo válido en <c>.data</c>).</summary>
     String,
 
-    /// <summary>Unidad de medida física (<c>Bit</c>, <c>Byte</c>, <c>KiloByte</c>…).</summary>
+    /// <summary>Unidad de medida física (<c>bit</c>, <c>byte</c>, <c>kiloByte</c>…).</summary>
     Magnitude,
 
     /// <summary>Valor de estado base limpio: <c>defaultValue</c>.</summary>
@@ -53,11 +53,17 @@ public enum TokenKind
     /// <summary>Punto de navegación <c>.</c>.</summary>
     Dot,
 
-    /// <summary>Calificador de magnitud <c>:</c>.</summary>
+    /// <summary>Calificador de magnitud o porción <c>:</c>.</summary>
     Colon,
+
+    /// <summary>Separador de tuplas de receptor <c>;</c>.</summary>
+    Semicolon,
 
     /// <summary>Separador de listas homogéneas <c>,</c>.</summary>
     Comma,
+
+    /// <summary>Rango inclusivo de bits <c>..</c>.</summary>
+    DotDot,
 
     /// <summary>Paréntesis de apertura <c>(</c>.</summary>
     OpenParen,

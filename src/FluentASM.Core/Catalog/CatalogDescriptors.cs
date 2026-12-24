@@ -6,7 +6,7 @@ using CoreSyntax = FluentASM.Core.Syntax;
 
 namespace FluentASM.Core.Catalog;
 
-/// <summary>Vista o ventana aplicada sobre un registro.</summary>
+/// <summary>Porción aplicada sobre un registro.</summary>
 public sealed record RegisterViewDescriptor(
     string Suffix,
     string Name,
@@ -14,14 +14,14 @@ public sealed record RegisterViewDescriptor(
     string Effect)
 {
     public static readonly RegisterViewDescriptor Full = new("", "Completo (64 bits)", 64, "Reemplaza los 64 bits");
-    public static readonly RegisterViewDescriptor Low32 = new(".low32", "32 bits bajos", 32, "Zero-extend: pone a cero bits 32-63");
-    public static readonly RegisterViewDescriptor Low16 = new(".low16", "16 bits bajos", 16, "Merge: conserva bits 16-63");
-    public static readonly RegisterViewDescriptor Low8 = new(".low8", "8 bits bajos", 8, "Merge: conserva bits 8-63");
-    public static readonly RegisterViewDescriptor High8 = new(".high8", "Bits 8-15", 8, "Merge: solo existe en Gpr0-Gpr3");
-    public static readonly RegisterViewDescriptor Member = new(".member", "Miembro semantico", 1, "Miembro de Frf/Ipr");
+    public static readonly RegisterViewDescriptor Low32 = new(":32", "32 bits bajos", 32, "Zero-extend: pone a cero bits 32-63");
+    public static readonly RegisterViewDescriptor Low16 = new(":16", "16 bits bajos", 16, "Merge: conserva bits 16-63");
+    public static readonly RegisterViewDescriptor Low8 = new(":8", "8 bits bajos", 8, "Merge: conserva bits 8-63");
+    public static readonly RegisterViewDescriptor High8 = new(":8..15", "Bits 8..15", 8, "Merge: solo existe en gpr0-gpr3");
+    public static readonly RegisterViewDescriptor Member = new(".member", "Miembro semantico", 1, "Miembro de frf/ipr");
 }
 
-/// <summary>Descriptor de un registro de proposito general <c>GprN</c>.</summary>
+/// <summary>Descriptor de un registro de proposito general <c>gprN</c>.</summary>
 public sealed record GprDescriptor(
     string Name,
     int Index,
@@ -34,7 +34,7 @@ public sealed record GprDescriptor(
     public ImmutableArray<string> ViewNames => ValidViews.Select(v => v.Suffix).ToImmutableArray();
 }
 
-/// <summary>Descriptor de una unidad fisica no-GPR (Frf, Ipr, Stack, Cpu, Port).</summary>
+/// <summary>Descriptor de una unidad fisica no-GPR (frf, ipr, Stack, Cpu, Port).</summary>
 public sealed record UnitDescriptor(
     string Name,
     string Description,
@@ -45,7 +45,7 @@ public sealed record UnitDescriptor(
     public bool IsGpr => Unit == CoreSemantics.RegisterUnit.Gpr;
 }
 
-/// <summary>Descriptor de una bandera fisica de <c>Frf</c>.</summary>
+/// <summary>Descriptor de una bandera fisica de <c>frf</c>.</summary>
 public sealed record FlagDescriptor(
     string Name,
     CoreSemantics.FlagSet Flag,
@@ -53,7 +53,7 @@ public sealed record FlagDescriptor(
     string PhysicalMeaning,
     string WhoUpdates)
 {
-    public string CanonicalName => $"Frf.{Name}";
+    public string CanonicalName => $"frf.{Name}";
 }
 
 /// <summary>Alias legible para una condicion de salto.</summary>

@@ -5,7 +5,7 @@ using FluentASM.Core.Syntax.Ast;
 namespace FluentASM.Core.Semantics;
 
 /// <summary>
-/// Valida los contratos de <c>Ipr.flowCall(...)</c>, la invalidación lógica de
+/// Valida los contratos de <c>ipr.flowCall(...)</c>, la invalidación lógica de
 /// las entradas, el balance de pila y el cierre explícito de cada rutina
 /// (<c>FLUENT_SYNTAX.md</c> §6 y <c>FLUENT_SYNTAX_X64.md</c> §4).
 /// </summary>
@@ -13,16 +13,17 @@ internal sealed class FlowValidator
 {
     private static readonly HashSet<string> WriteOnlyReceivers = new(StringComparer.Ordinal)
     {
-        "copy", "copyUnsigned", "copySigned", "loadAddress", "pop",
+        "copy", "pop",
     };
 
     private static readonly HashSet<string> WritesReceiver = new(StringComparer.Ordinal)
     {
-        "copy", "copyUnsigned", "copySigned", "loadAddress", "exchange", "conditionalCopy",
+        "copy", "exchange", "conditionalCopy",
         "add", "sub", "addWithCarry", "subWithBorrow", "increment", "decrement", "negate",
         "multiply", "and", "or", "xor", "not",
-        "shiftLeft", "shiftRightLogical", "shiftRightArithmetic",
+        "shiftLeft", "shiftRightLogical",
         "rotateLeft", "rotateRight", "testBit", "setBit", "clearBit", "toggleBit",
+        "bitExtract",
         "pop",
     };
 
@@ -62,6 +63,11 @@ internal sealed class FlowValidator
         ArgumentNullException.ThrowIfNull(action);
 
         CheckInvalidatedReads(action);
+
+        if (action.Verb.Text == "flowLoop")
+        {
+            ValidateFlowLoopCounter(action);
+        }
 
         if (action.Verb.Text == "flowCall")
         {
@@ -115,7 +121,7 @@ internal sealed class FlowValidator
         }
 
         ReportNotClosed(
-            "La rutina debe cerrar cada camino con Ipr.flowStackJump() o Cpu.halt(); "
+            "La rutina debe cerrar cada camino con ipr.flowStackJump() o cpu.halt(); "
             + $"la última instrucción es '{last.Verb.Text}'.");
     }
 
@@ -133,9 +139,9 @@ internal sealed class FlowValidator
             return false;
         }
 
-        return (receiver.Identifier.Text == "Ipr" && action.Verb.Text == "flowStackJump")
-            || (receiver.Identifier.Text == "Cpu" && action.Verb.Text == "halt")
-            || (receiver.Identifier.Text == "Ipr"
+        return (receiver.Identifier.Text == "ipr" && action.Verb.Text == "flowStackJump")
+            || (receiver.Identifier.Text == "cpu" && action.Verb.Text == "halt")
+            || (receiver.Identifier.Text == "ipr"
                 && action.Verb.Text == "flowJump"
                 && action.Arguments.Count == 1
                 && action.Arguments[0] is LabelReferenceSyntax or IdentifierExpressionSyntax);
@@ -149,7 +155,7 @@ internal sealed class FlowValidator
         {
             Report(
                 DiagnosticIds.CallContractMismatch,
-                "Ipr.flowCall exige 'c -> c.target(rutina).inputs(...).output(...)' o el nombre de una rutina.",
+                "ipr.flowCall exige 'c -> c.target(rutina).inputs(...).output(...)' o el nombre de una rutina.",
                 action.Arguments[0]);
             return new CallOutcome(Found: false, Valid: false, inputs, OutputIndex: -1);
         }
@@ -158,7 +164,7 @@ internal sealed class FlowValidator
         {
             Report(
                 DiagnosticIds.CallContractMismatch,
-                "El contrato de Ipr.flowCall debe declarar .target(rutina).",
+                "El contrato de ipr.flowCall debe declarar .target(rutina).",
                 action.Arguments[0]);
             return new CallOutcome(Found: false, Valid: false, inputs, OutputIndex: -1);
         }
@@ -237,7 +243,7 @@ internal sealed class FlowValidator
         {
             Report(
                 DiagnosticIds.CallContractMismatch,
-                $"La entrada {index + 1} de '{target.DisplayName}' debe ser un registro Gpr.",
+                $"La entrada {index + 1} de '{target.DisplayName}' debe ser un registro gpr.",
                 expression);
             return false;
         }
@@ -249,7 +255,7 @@ internal sealed class FlowValidator
         {
             Report(
                 DiagnosticIds.CallContractMismatch,
-                $"La entrada {index + 1} de '{target.DisplayName}' corresponde a Gpr{parameter.RegisterIndex}, "
+                $"La entrada {index + 1} de '{target.DisplayName}' corresponde a gpr{parameter.RegisterIndex}, "
                 + $"no a {reference.Display}.",
                 expression);
             valid = false;
@@ -335,7 +341,14 @@ internal sealed class FlowValidator
     {
         var references = new List<RegisterReference>();
 
-        if (action.Verb.Text == "flowCall")
+        if (TryGetFlowLoopCounter(action, out var counter))
+        {
+            if (RegisterModel.TryResolve(counter, out var counterReference) && counterReference.IsGpr)
+            {
+                references.Add(counterReference);
+            }
+        }
+        else if (action.Verb.Text == "flowCall")
         {
             if (TryReadContract(action.Arguments[0], out var contract) && contract.Inputs is { } inputs)
             {
@@ -371,7 +384,7 @@ internal sealed class FlowValidator
             {
                 diagnostics.Error(
                     DiagnosticIds.InvalidatedInputRead,
-                    $"'{reference.Display}' quedó invalidado lógicamente tras Ipr.flowCall(...) y se lee antes de recargarlo.",
+                    $"'{reference.Display}' quedó invalidado lógicamente tras ipr.flowCall(...) y se lee antes de recargarlo.",
                     reference.Token?.Location,
                     reference.Token?.Span);
             }
@@ -404,6 +417,11 @@ internal sealed class FlowValidator
                 CollectRegisters(port.Address, references);
                 break;
 
+            case SizedAccessSyntax sized:
+                CollectRegisters(sized.Source, references);
+                break;
+
+            case NamedPortSyntax:
             case LambdaExpressionSyntax:
                 break;
 
@@ -430,16 +448,21 @@ internal sealed class FlowValidator
 
         switch (verb)
         {
-            case "multiplyWide":
-            case "signExtend":
+            case "multiply":
             case "divide":
-            case "divideSigned":
                 Load(0);
                 Load(2);
                 break;
 
             case "flowLoop":
-                Load(1);
+                if (TryGetFlowLoopCounter(action, out _))
+                {
+                    // flowLoop lee y modifica gpr1 (decremento completo de 64 bits):
+                    // el contador queda escrito tras el bucle, pero no se limpia una
+                    // invalidación previa; si venía invalidado debe recargarse.
+                    loaded.Add(1);
+                }
+
                 break;
 
             case "copyBlock":
@@ -452,6 +475,65 @@ internal sealed class FlowValidator
             default:
                 break;
         }
+    }
+
+    /// <summary>
+    /// Valida que <c>gpr1</c> esté cargado antes de <c>flowLoop</c>. Si venía
+    /// invalidado tras <c>ipr.flowCall(...)</c>, <see cref="CheckInvalidatedReads"/>
+    /// ya emite <c>FASM5003</c> y no se duplica el diagnóstico.
+    /// </summary>
+    private void ValidateFlowLoopCounter(ActionStatementSyntax action)
+    {
+        if (!TryGetFlowLoopCounter(action, out var counter)
+            || !RegisterModel.TryResolve(counter, out var reference))
+        {
+            return;
+        }
+
+        if (invalidated.Contains(reference.Index))
+        {
+            return;
+        }
+
+        if (!loaded.Contains(reference.Index))
+        {
+            var token = SyntaxTraversal.FirstToken(counter);
+            diagnostics.Error(
+                DiagnosticIds.CallInputNotLoaded,
+                $"El contador '{reference.Display}' de flowLoop se usa antes de ser cargado; "
+                + "inicialízalo antes del bucle.",
+                token?.Location,
+                counter.Span);
+        }
+    }
+
+    /// <summary>
+    /// Obtiene el contador de la tupla canónica <c>(ipr; gpr1.decrement)</c>
+    /// cuando el receptor de <c>flowLoop</c> tiene esa forma.
+    /// </summary>
+    private static bool TryGetFlowLoopCounter(ActionStatementSyntax action, out ExpressionSyntax counter)
+    {
+        counter = null!;
+        if (action.Verb.Text != "flowLoop"
+            || action.Receiver is not RegisterPairSyntax
+            {
+                High: IdentifierExpressionSyntax { Identifier.Text: "ipr" },
+                Low: MemberAccessSyntax { Receiver: var candidate, Member.Text: "decrement" },
+            })
+        {
+            return false;
+        }
+
+        if (!RegisterModel.TryResolve(candidate, out var reference)
+            || !reference.IsGpr
+            || reference.Index != 1
+            || reference.View != RegisterView.Full)
+        {
+            return false;
+        }
+
+        counter = candidate;
+        return true;
     }
 
     private void Load(int registerIndex)
@@ -487,7 +569,7 @@ internal sealed class FlowValidator
                 {
                     diagnostics.Error(
                         DiagnosticIds.StackNotAligned,
-                        $"Stack debe estar alineada a 16 bytes antes de Ipr.flowCall(...); "
+                        $"Stack debe estar alineada a 16 bytes antes de ipr.flowCall(...); "
                         + $"el desplazamiento actual es {stackDepth} byte(s).",
                         action.Verb.Location,
                         action.Span);
@@ -500,7 +582,7 @@ internal sealed class FlowValidator
                 {
                     diagnostics.Error(
                         DiagnosticIds.StackImbalance,
-                        $"Ipr.flowStackJump() requiere Stack equilibrada; hay {stackDepth} byte(s) pendientes.",
+                        $"ipr.flowStackJump() requiere Stack equilibrada; hay {stackDepth} byte(s) pendientes.",
                         action.Verb.Location,
                         action.Span);
                     reportedImbalance = true;

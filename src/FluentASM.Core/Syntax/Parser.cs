@@ -671,13 +671,101 @@ public sealed class Parser
         {
             var capacity = ParseMagnitude();
             Expect(TokenKind.CloseAngle, "'>'");
+
+            if (verb.Text == "bitExtract")
+            {
+                var extractArguments = ParseBitExtractArguments(verb);
+                return new ActionStatementSyntax(receiver, verb, extractArguments, SpanFrom(start))
+                {
+                    Width = capacity,
+                };
+            }
+
+            if (verb.Text != "define")
+            {
+                Error(
+                    DiagnosticIds.SyntaxUnexpectedToken,
+                    $"El calificador <Magnitud> solo se admite en 'define' y 'bitExtract'; se encontró '{verb.Text}'.",
+                    verb);
+                var fallbackArguments = ParseArgumentList();
+                return new ActionStatementSyntax(receiver, verb, fallbackArguments, SpanFrom(start));
+            }
+
             var arguments = ParseArgumentList();
             var definition = BuildDataDefinition(verb, capacity, arguments, start);
             return new DataDefinitionStatementSyntax(definition, SpanFrom(start));
         }
 
+        if (verb.Text == "bitExtract")
+        {
+            // Sin '<bit:N>' el verbo no tiene forma válida; se analiza aun así la
+            // lista 'from … start …' para conservar un AST útil y dejar el
+            // diagnóstico autoritativo (FASM3024) al validador de tipos.
+            var widthlessArguments = ParseBitExtractArguments(verb);
+            return new ActionStatementSyntax(receiver, verb, widthlessArguments, SpanFrom(start));
+        }
+
         var callArguments = ParseArgumentList();
         return new ActionStatementSyntax(receiver, verb, callArguments, SpanFrom(start));
+    }
+
+    /// <summary>
+    /// Analiza los operandos multinomios de <c>bitExtract</c>:
+    /// <c>(from origen start posicion)</c>.
+    /// </summary>
+    private IReadOnlyList<ExpressionSyntax> ParseBitExtractArguments(Token verb)
+    {
+        var arguments = new List<ExpressionSyntax>();
+        if (!Match(TokenKind.OpenParen))
+        {
+            Error(
+                DiagnosticIds.SyntaxUnexpectedToken,
+                $"Se esperaba '(' y se encontró {Describe(Current)}.",
+                Current);
+            return arguments;
+        }
+
+        if (!MatchContextualWord("from"))
+        {
+            Error(
+                DiagnosticIds.SyntaxUnexpectedToken,
+                $"bitExtract espera 'from <origen> start <posicion>' y se encontró {Describe(Current)}.",
+                Current);
+        }
+        else
+        {
+            arguments.Add(ParseExpression());
+        }
+
+        if (!MatchContextualWord("start"))
+        {
+            Error(
+                DiagnosticIds.SyntaxUnexpectedToken,
+                $"bitExtract espera 'from <origen> start <posicion>' y se encontró {Describe(Current)}.",
+                Current);
+        }
+        else
+        {
+            arguments.Add(ParseExpression());
+        }
+
+        Expect(TokenKind.CloseParen, "')'");
+        return arguments;
+    }
+
+    /// <summary>
+    /// Consume una palabra contextual (<c>from</c>, <c>start</c>) solo si el
+    /// token actual es un identificador con exactamente ese texto.
+    /// </summary>
+    private bool MatchContextualWord(string word)
+    {
+        if (!Check(TokenKind.Identifier) || !string.Equals(Current.Text, word, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        Advance();
+        return true;
     }
 
     private ExpressionSyntax ParseReceiver()
@@ -688,7 +776,7 @@ public sealed class Parser
         {
             Advance();
             var high = ParseChainExpression();
-            Expect(TokenKind.Colon, "':'");
+            Expect(TokenKind.Semicolon, "';'");
             var low = ParseChainExpression();
             Expect(TokenKind.CloseParen, "')'");
             return new RegisterPairSyntax(high, low, SpanFrom(start));
@@ -743,6 +831,19 @@ public sealed class Parser
         var identifier = Advance();
         ExpressionSyntax expression = new IdentifierExpressionSyntax(identifier);
 
+        if (Check(TokenKind.Colon))
+        {
+            Advance(); // ':'
+            var sliceStart = Expect(TokenKind.Integer, "un número de bits");
+            Token? sliceEnd = null;
+            if (Match(TokenKind.DotDot))
+            {
+                sliceEnd = Expect(TokenKind.Integer, "un número de bits");
+            }
+
+            expression = new RegisterSliceSyntax(identifier, sliceStart, sliceEnd, SpanFrom(start));
+        }
+
         while (Check(TokenKind.Dot) && IsIdentifierLike(Peek(1).Kind))
         {
             if (stopAtCall && StartsPostfixArguments(Peek(2).Kind))
@@ -786,7 +887,15 @@ public sealed class Parser
     private IReadOnlyList<ExpressionSyntax> ParseArgumentList()
     {
         var arguments = new List<ExpressionSyntax>();
-        Expect(TokenKind.OpenParen, "'('");
+        if (!Match(TokenKind.OpenParen))
+        {
+            Error(
+                DiagnosticIds.SyntaxUnexpectedToken,
+                $"Se esperaba '(' y se encontró {Describe(Current)}.",
+                Current);
+            return arguments;
+        }
+
         if (Match(TokenKind.CloseParen))
         {
             return arguments;
@@ -798,6 +907,11 @@ public sealed class Parser
             arguments.Add(ParseArgument());
             if (index == before)
             {
+                if (IsClosingToken(Current))
+                {
+                    break;
+                }
+
                 Advance();
             }
 
@@ -857,9 +971,18 @@ public sealed class Parser
         if (Check(TokenKind.Magnitude))
         {
             var magnitude = ParseMagnitude();
-            return Check(TokenKind.OpenBracket)
-                ? ParseMemoryOperand(start, magnitude)
-                : magnitude;
+            if (Check(TokenKind.OpenBracket))
+            {
+                return ParseMemoryOperand(start, magnitude);
+            }
+
+            if (IsIdentifierLike(Current.Kind) || Check(TokenKind.Underscore))
+            {
+                var source = ParseChainExpression();
+                return new SizedAccessSyntax(magnitude, source, SpanFrom(start));
+            }
+
+            return magnitude;
         }
 
         if (Check(TokenKind.Port))
@@ -876,7 +999,7 @@ public sealed class Parser
         {
             Advance();
             var first = ParseExpression();
-            if (Match(TokenKind.Colon))
+            if (Match(TokenKind.Semicolon))
             {
                 var second = ParseExpression();
                 Expect(TokenKind.CloseParen, "')'");
@@ -905,18 +1028,22 @@ public sealed class Parser
         return new ErrorExpressionSyntax("operando no reconocido", anchor.Span);
     }
 
-    private PortOperandSyntax ParsePortOperand()
+    private ExpressionSyntax ParsePortOperand()
     {
         var start = Current.Span.Start;
         var port = Advance();
-        Expect(TokenKind.OpenBracket, "'['");
+        if (!Match(TokenKind.Dot))
+        {
+            Expect(TokenKind.OpenBracket, "'['");
+            ExpressionSyntax legacyAddress = Check(TokenKind.Integer)
+                ? new IntegerLiteralSyntax(Advance())
+                : ParseChainExpression();
+            Expect(TokenKind.CloseBracket, "']'");
+            return new PortOperandSyntax(port, legacyAddress, SpanFrom(start));
+        }
 
-        ExpressionSyntax address = Check(TokenKind.Integer)
-            ? new IntegerLiteralSyntax(Advance())
-            : ParseChainExpression();
-
-        Expect(TokenKind.CloseBracket, "']'");
-        return new PortOperandSyntax(port, address, SpanFrom(start));
+        var name = ExpectIdentifier("el nombre de un puerto tras '.'");
+        return new NamedPortSyntax(port, name, SpanFrom(start));
     }
 
     private MemoryOperandSyntax ParseMemoryOperand(int start, MagnitudeSyntax? capacity)
@@ -1043,14 +1170,9 @@ public sealed class Parser
         {
             Error(
                 DiagnosticIds.SyntaxInvalidStatement,
-                $"Se esperaba una magnitud (Bit, Byte, KiloByte...) y se encontró {Describe(Current)}.",
+                $"Se esperaba una magnitud (bit, byte, kiloByte...) y se encontró {Describe(Current)}.",
                 Current);
             var anchor = Current;
-            if (!IsAtEnd)
-            {
-                Advance();
-            }
-
             return new MagnitudeSyntax(
                 Missing(TokenKind.Magnitude, anchor),
                 Missing(TokenKind.Integer, anchor),
@@ -1117,7 +1239,7 @@ public sealed class Parser
         {
             Error(
                 DiagnosticIds.SyntaxInvalidCondition,
-                $"Se esperaba una bandera de Frf y se encontró {Describe(Current)}.",
+                $"Se esperaba una bandera de frf y se encontró {Describe(Current)}.",
                 Current);
             var anchor = Current;
             if (!IsClosingToken(anchor))

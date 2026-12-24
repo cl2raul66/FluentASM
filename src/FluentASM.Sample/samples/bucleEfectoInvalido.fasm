@@ -1,0 +1,14 @@
+bucleEfectoInvalido
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    (ipr; gpr2.increment).flowLoop(@fin)
+                @fin:
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

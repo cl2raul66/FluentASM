@@ -1,0 +1,26 @@
+simbolosMiembros
+    .data(dt -> {
+        dt.define<byte:4>(d -> d.id(signos).value(".,@!"))
+    })
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.returns(gpr0)
+                d.run(() -> {
+                    gpr11.copy(signos.value.length)         // capacidad declarada = 4
+                    gpr9.copy(signos.address)               // dirección RIP-relativa de signos
+                    gpr10.copy(byte:8 gpr9)                 // 8 bytes del valor de gpr9
+                    gpr8.copy(byte:2 signos:0..1.value)     // rango inclusivo ".," = 0x2C2E
+                    gpr2.copy(signos.value)                 // contenido completo ".,@!" = 0x21402C2E
+                    gpr1.copy(byte:1 signos:0.value)        // posición 0: '.' = 0x2E
+                    gpr0.copy(gpr2)
+                    gpr0.add(gpr8)
+                    gpr0.add(gpr11)
+                    gpr0.add(gpr1)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

@@ -110,21 +110,31 @@ public static class DiagnosticIds
     /// <summary>Una parte declara <c>entryPoint</c> u <c>output</c> propios.</summary>
     public const string ProjectPartHasEntryOrOutput = "FASM2020";
 
-    // FASM3xxx — ATM (Bit/Byte), registros, vistas y banderas.
+    /// <summary>
+    /// Miembro no admitido sobre un símbolo declarado en <c>.data</c> o forma
+    /// incorrecta de sus miembros (<c>.address</c>, <c>.value</c> y
+    /// <c>.value.length</c> como fuente directa de <c>copy</c>).
+    /// </summary>
+    public const string InvalidDataMember = "FASM2021";
 
-    /// <summary>Conflicto entre <c>.high8</c> y <c>.low8</c> con prefijo <c>REX</c> en la misma instrucción.</summary>
+    /// <summary>Valor no válido de las claves <c>cpu</c> o <c>features</c> del <c>.fproj</c>.</summary>
+    public const string ProjectCpuInvalid = "FASM2022";
+
+    // FASM3xxx — ATM (Bit/Byte), registros, porciones y banderas.
+
+    /// <summary>Conflicto entre <c>gprN:8..15</c> y <c>gprM:8</c> con prefijo <c>REX</c> en la misma instrucción.</summary>
     public const string High8Low8Conflict = "FASM3002";
 
     /// <summary>Nombre legacy prohibido, con sugerencia al nombre canónico.</summary>
     public const string LegacyName = "FASM3012";
 
-    /// <summary>Índice de <c>Gpr</c> fuera del rango 0–15.</summary>
+    /// <summary>Índice de <c>gpr</c> fuera del rango 0–15.</summary>
     public const string GprIndexOutOfRange = "FASM3013";
 
-    /// <summary>Vista de registro desconocida.</summary>
+    /// <summary>Porción de registro desconocida.</summary>
     public const string InvalidRegisterView = "FASM3014";
 
-    /// <summary><c>.high8</c> usado en un registro que no lo posee (<c>Gpr4</c>–<c>Gpr15</c>).</summary>
+    /// <summary>Porción <c>:8..15</c> usada en un registro que no la posee (<c>gpr4</c>–<c>gpr15</c>).</summary>
     public const string High8NotAvailable = "FASM3015";
 
     /// <summary>Se esperaba una magnitud en bytes y se recibió una en bits (o viceversa).</summary>
@@ -136,7 +146,10 @@ public static class DiagnosticIds
     /// <summary>Ancho incompatible entre receptor, fuente y capacidad de memoria.</summary>
     public const string WidthMismatch = "FASM3022";
 
-    /// <summary>Falta la capacidad explícita <c>Byte:N</c> en un acceso a memoria por registro.</summary>
+    /// <summary>
+    /// Falta la capacidad explícita <c>Byte:N</c> en un acceso a memoria por
+    /// registro. Retirado junto con la sintaxis de corchetes (<see cref="RetiredBracketSyntax"/>).
+    /// </summary>
     public const string MemoryCapacityRequired = "FASM3023";
 
     /// <summary>Magnitud mal formada, vacía o fuera de rango.</summary>
@@ -145,7 +158,13 @@ public static class DiagnosticIds
     /// <summary>Receptor de retorno de rutina inválido.</summary>
     public const string InvalidReturnRegister = "FASM3025";
 
-    /// <summary>Acceso directo inválido a <c>Ipr</c> con <c>.copy</c>.</summary>
+    /// <summary>Sintaxis retirada con corchetes (<c>[operando]</c> o <c>Port[...]</c>).</summary>
+    public const string RetiredBracketSyntax = "FASM3026";
+
+    /// <summary>Posición o rango sobre un símbolo de <c>.data</c> fuera de su capacidad declarada.</summary>
+    public const string DataPositionOutOfRange = "FASM3027";
+
+    /// <summary>Acceso directo inválido a <c>ipr</c> con <c>.copy</c>.</summary>
     public const string IprDirectCopy = "FASM3060";
 
     // FASM4xxx — Operandos, direccionamiento, verbos y flujo.
@@ -156,18 +175,18 @@ public static class DiagnosticIds
     /// <summary>Escala de direccionamiento inválida (solo 1, 2, 4 u 8).</summary>
     public const string InvalidScale = "FASM4002";
 
-    /// <summary><c>Gpr4</c> usado como índice en direccionamiento SIB.</summary>
+    /// <summary><c>gpr4</c> usado como índice en direccionamiento SIB.</summary>
     public const string Gpr4AsIndex = "FASM4003";
 
     /// <summary>Número de argumentos incorrecto para el verbo.</summary>
     public const string InvalidArgumentCount = "FASM4005";
 
-    /// <summary>Lectura de una bandera de <c>Frf</c> dejada indefinida por la instrucción previa.</summary>
+    /// <summary>Lectura de una bandera de <c>frf</c> dejada indefinida por la instrucción previa.</summary>
     public const string UndefinedFlag = "FASM4012";
 
     /// <summary>Referencia relativa (<c>rel8</c>/<c>rel32</c>) cuyo destino no cabe en su hueco.</summary>
     /// <remarks>
-    /// Se emite en el layout de M3 cuando <c>Ipr.flowLoop(@etiqueta)</c> no cabe en
+    /// Se emite en el layout de M3 cuando <c>(ipr; gpr1.decrement).flowLoop(@etiqueta)</c> no cabe en
     /// <c>rel8</c> (la instrucción <c>LOOP</c> no tiene forma cercana) o cuando una
     /// relocalización excede el ancho de su campo.
     /// </remarks>
@@ -176,27 +195,40 @@ public static class DiagnosticIds
     /// <summary>Copia directa memoria → memoria con <c>.copy(...)</c>.</summary>
     public const string MemoryToMemoryCopy = "FASM4026";
 
+    /// <summary>
+    /// El verbo exige una característica de ISA que el descriptor de CPU del
+    /// target no declara (por ejemplo <c>bitExtract</c> sin BMI2).
+    /// </summary>
+    public const string CpuFeatureUnsupported = "FASM4027";
+
+    /// <summary>
+    /// Aviso: la posición de <c>bitExtract</c> usa <c>gpr2</c> (DX) y la rutina
+    /// accede a puertos; el codificador escribe DX internamente para
+    /// <c>port.com1</c>/<c>port.com2</c> y la posición podría modificarse.
+    /// </summary>
+    public const string PortRegisterClobberWarning = "FASM4028";
+
     // FASM5xxx — Contratos de llamada (flowCall), pila y cierre de rutinas.
 
-    /// <summary>El destino de <c>Ipr.flowCall(...)</c> no existe.</summary>
+    /// <summary>El destino de <c>ipr.flowCall(...)</c> no existe.</summary>
     public const string CallTargetNotFound = "FASM5001";
 
-    /// <summary>Contrato de <c>Ipr.flowCall(...)</c> desajustado con la rutina destino.</summary>
+    /// <summary>Contrato de <c>ipr.flowCall(...)</c> desajustado con la rutina destino.</summary>
     public const string CallContractMismatch = "FASM5002";
 
-    /// <summary>Lectura de un registro invalidado lógicamente tras <c>Ipr.flowCall(...)</c>.</summary>
+    /// <summary>Lectura de un registro invalidado lógicamente tras <c>ipr.flowCall(...)</c>.</summary>
     public const string InvalidatedInputRead = "FASM5003";
 
     /// <summary>Balance de pila incorrecto (<c>push</c>/<c>pop</c>/<c>reserve</c>/<c>release</c>).</summary>
     public const string StackImbalance = "FASM5004";
 
-    /// <summary>La rutina no cierra explícitamente con <c>Ipr.flowStackJump()</c> o <c>Cpu.halt()</c>.</summary>
+    /// <summary>La rutina no cierra explícitamente con <c>ipr.flowStackJump()</c> o <c>Cpu.halt()</c>.</summary>
     public const string RoutineNotClosed = "FASM5005";
 
-    /// <summary>Entrada de <c>Ipr.flowCall(...)</c> usada antes de ser cargada.</summary>
+    /// <summary>Entrada de <c>ipr.flowCall(...)</c> usada antes de ser cargada.</summary>
     public const string CallInputNotLoaded = "FASM5006";
 
-    /// <summary>Pila desalineada a 16 bytes en el momento de <c>Ipr.flowCall(...)</c>.</summary>
+    /// <summary>Pila desalineada a 16 bytes en el momento de <c>ipr.flowCall(...)</c>.</summary>
     public const string StackNotAligned = "FASM5007";
 }
 

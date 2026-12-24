@@ -12,6 +12,12 @@ public sealed record FluentProject
     public required Architecture Architecture { get; init; }
 
     /// <summary>
+    /// Descriptor de CPU del target (preset <c>cpu</c> y lista <c>features</c> del
+    /// <c>.fproj</c>). Los proyectos que no lo declaran asumen <see cref="CpuTarget.Baseline"/>.
+    /// </summary>
+    public CpuTarget CpuTarget { get; init; } = CpuTarget.Baseline;
+
+    /// <summary>
     /// Papel dentro de una publicación multi-proyecto. Los <c>.fproj</c>
     /// existentes sin <c>kind</c> se resuelven como <see cref="ProjectKind.Application"/>.
     /// </summary>
@@ -42,5 +48,3 @@ public sealed record FluentProject
     /// <summary>Ruta absoluta de la imagen que generará el compilador.</summary>
     public string OutputPath => Path.Combine(ProjectDirectory, OutputFileName);
 }
-
-

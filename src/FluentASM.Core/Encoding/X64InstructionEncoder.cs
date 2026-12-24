@@ -6,7 +6,7 @@ using FluentASM.Core.Syntax.Ast;
 namespace FluentASM.Core.Encoding;
 
 /// <summary>
-/// Registro x64 codificable: número físico (0–15), tamaño en bytes de la vista
+/// Registro x64 codificable: número físico (0–15), tamaño en bytes de la porción
 /// y marca de acceso a los registros altos de 8 bits (<c>AH</c>–<c>BH</c>).
 /// </summary>
 internal readonly record struct X64Register(int Number, int Size, bool High8 = false)
@@ -17,7 +17,7 @@ internal readonly record struct X64Register(int Number, int Size, bool High8 = f
     /// <summary>Bit de extensión REX (R/X/B) del registro.</summary>
     public int Extension => High8 ? 0 : Number >> 3;
 
-    /// <summary>Indica si la vista de 8 bits exige prefijo REX (<c>Gpr4</c>–<c>Gpr7</c>).</summary>
+    /// <summary>Indica si la porción de 8 bits exige prefijo REX (<c>gpr4</c>–<c>gpr7</c>).</summary>
     public bool RequiresRex => !High8 && Size == 1 && Number is >= 4 and <= 7;
 
     /// <summary>Convierte una referencia semántica a un registro codificable.</summary>
@@ -33,7 +33,10 @@ internal readonly record struct X64Register(int Number, int Size, bool High8 = f
             _ => 0,
         };
 
-        if (!reference.IsGpr || reference.Index is < 0 or > 15 || size == 0)
+        if (!reference.IsGpr
+            || reference.Index is < 0 or > 15
+            || size == 0
+            || (reference.View == RegisterView.High8 && reference.Index > 3))
         {
             register = default;
             return false;
@@ -162,18 +165,6 @@ internal sealed class X64InstructionEncoder
                     EncodeCopy();
                     break;
 
-                case "copyUnsigned":
-                    EncodeExtend(signed: false);
-                    break;
-
-                case "copySigned":
-                    EncodeExtend(signed: true);
-                    break;
-
-                case "loadAddress":
-                    EncodeLoadAddress();
-                    break;
-
                 case "exchange":
                     EncodeExchange();
                     break;
@@ -191,7 +182,15 @@ internal sealed class X64InstructionEncoder
                     break;
 
                 case "add":
-                    EncodeBinary(0x01, 0x03, "add");
+                    if (action.Arguments.Count == 1 && action.Arguments[0] is MagnitudeSyntax)
+                    {
+                        EncodeAddImmediate();
+                    }
+                    else
+                    {
+                        EncodeBinary(0x01, 0x03, "add");
+                    }
+
                     break;
 
                 case "addWithCarry":
@@ -243,23 +242,11 @@ internal sealed class X64InstructionEncoder
                     break;
 
                 case "multiply":
-                    EncodeMultiply();
-                    break;
-
-                case "multiplyWide":
                     EncodeImplicitProduct(0xF7, 4, "mul");
                     break;
 
                 case "divide":
                     EncodeImplicitProduct(0xF7, 6, "div");
-                    break;
-
-                case "divideSigned":
-                    EncodeImplicitProduct(0xF7, 7, "idiv");
-                    break;
-
-                case "signExtend":
-                    EncodeSignExtend();
                     break;
 
                 case "shiftLeft":
@@ -268,10 +255,6 @@ internal sealed class X64InstructionEncoder
 
                 case "shiftRightLogical":
                     EncodeShift(5, "shr");
-                    break;
-
-                case "shiftRightArithmetic":
-                    EncodeShift(7, "sar");
                     break;
 
                 case "rotateLeft":
@@ -296,6 +279,10 @@ internal sealed class X64InstructionEncoder
 
                 case "toggleBit":
                     EncodeBitOperation(7, "btc");
+                    break;
+
+                case "bitExtract":
+                    EncodeBitExtract();
                     break;
 
                 case "push":
@@ -382,13 +369,13 @@ internal sealed class X64InstructionEncoder
                 return;
             }
 
-            if (action.Receiver is PortOperandSyntax port)
+            if (action.Receiver is NamedPortSyntax port)
             {
                 EncodePortOut(port, argument);
                 return;
             }
 
-            if (argument is PortOperandSyntax inPort)
+            if (argument is NamedPortSyntax inPort)
             {
                 EncodePortIn(inPort);
                 return;
@@ -396,7 +383,7 @@ internal sealed class X64InstructionEncoder
 
             if (argument is MemberAccessSyntax
                 {
-                    Receiver: IdentifierExpressionSyntax { Identifier.Text: "Ipr" },
+                    Receiver: IdentifierExpressionSyntax { Identifier.Text: "ipr" },
                     Member.Text: "current",
                 })
             {
@@ -404,19 +391,78 @@ internal sealed class X64InstructionEncoder
                 return;
             }
 
+            if (TryGetDataLength(argument, out var dataLength))
+            {
+                EncodeCopyDataLength(dataLength);
+                return;
+            }
+
+            if (DataAccess.TryResolveAddressSource(argument, host.symbols, out var addressSymbol))
+            {
+                EncodeCopyAddress(addressSymbol);
+                return;
+            }
+
             if (TryResolveRegister(action.Receiver, out _, out var destination))
             {
-                if (!TryMakeRmOperand(argument, out var source) || source.Memory is null && source.Register is null)
+                X64RmOperand source;
+                int sourceSize;
+                long? dataSourceBits = null;
+
+                if (TryGetDataValueSource(argument, out var dataAddress, out var dataSize, out var dataBits))
                 {
-                    Report(DiagnosticIds.InvalidVerb, "'copy' requiere un registro o un operando de memoria como fuente.");
+                    source = new X64RmOperand(null, dataAddress);
+                    sourceSize = dataSize;
+                    dataSourceBits = dataBits;
+                }
+                else
+                {
+                    if (!TryMakeRmOperand(argument, out source)
+                        || source.Memory is null && source.Register is null)
+                    {
+                        Report(DiagnosticIds.InvalidVerb, "'copy' requiere un registro o un operando de memoria como fuente.");
+                        return;
+                    }
+
+                    sourceSize = source.Register?.Size
+                        ?? (argument is MemoryOperandSyntax sourceMemory
+                            ? OperandSize(sourceMemory, destination.Size)
+                            : destination.Size);
+                }
+
+                var destinationSize = destination.Size;
+
+                if (dataSourceBits is { } dataBitsValue
+                    && dataBitsValue > destinationSize * 8L)
+                {
+                    ReportWidthMismatch(destinationSize * 8L, dataBitsValue, memoryDestination: false);
                     return;
                 }
 
-                var size = destination.Size;
+                if (argument is MemoryOperandSyntax memorySource
+                    && MemoryWidthBits(memorySource) is { } sourceBits
+                    && sourceBits > destinationSize * 8L)
+                {
+                    ReportWidthMismatch(destinationSize * 8L, sourceBits, memoryDestination: false);
+                    return;
+                }
+
+                if (sourceSize > destinationSize)
+                {
+                    Report(DiagnosticIds.WidthMismatch, "'copy' no trunca: la fuente es más ancha que el registro destino.");
+                    return;
+                }
+
+                if (sourceSize < destinationSize)
+                {
+                    EncodeCopyExtension(argument, destination, source, sourceSize, destinationSize);
+                    return;
+                }
+
                 var instruction = EmitRm(
-                    [size == 1 ? (byte)0x8A : (byte)0x8B],
-                    size,
-                    w: size == 8,
+                    [sourceSize == 1 ? (byte)0x8A : (byte)0x8B],
+                    sourceSize,
+                    w: sourceSize == 8,
                     destination,
                     source,
                     $"mov {Describe(action.Receiver)}, {Describe(argument)}");
@@ -433,7 +479,13 @@ internal sealed class X64InstructionEncoder
                     return;
                 }
 
-                var size = OperandSize(memory, sourceRegister.Size);
+                if (MemoryWidthBits(memory) is { } capacityBits && sourceRegister.Size * 8L > capacityBits)
+                {
+                    ReportWidthMismatch(capacityBits, sourceRegister.Size * 8L, memoryDestination: true);
+                    return;
+                }
+
+                var size = sourceRegister.Size;
                 var instruction = EmitRm(
                     [ByteOpcode(0x89, size)],
                     size,
@@ -463,48 +515,247 @@ internal sealed class X64InstructionEncoder
             output.Add(EmitRm([0x31], 4, w: false, zero, new X64RmOperand(zero, null), text));
         }
 
-        private void EncodeExtend(bool signed)
+        private bool TryGetDataLength(ExpressionSyntax expression, out DataSymbol data) =>
+            DataAccess.TryResolveLengthSource(expression, host.symbols, out data);
+
+        private bool TryGetDataValueSource(
+            ExpressionSyntax expression,
+            out X64Address address,
+            out int size,
+            out long widthBits)
         {
-            if (action.Arguments.Count != 1
-                || !TryResolveRegister(action.Receiver, out _, out var destination))
+            address = default;
+            size = 0;
+            widthBits = 0;
+
+            if (!DataAccess.TryResolveValueSource(expression, host.symbols, out var source))
             {
-                Report(
-                    DiagnosticIds.InvalidVerb,
-                    $"'{(signed ? "copySigned" : "copyUnsigned")}' exige un registro destino y un operando de origen.");
+                return false;
+            }
+
+            if (!DataAccess.IsScalarBytes(source.SizeBytes))
+            {
+                return false;
+            }
+
+            address = new X64Address(
+                RipRelative: true,
+                Symbol: source.Symbol.Name,
+                Base: null,
+                Index: null,
+                Scale: 1,
+                Displacement: source.Start);
+            size = (int)source.SizeBytes;
+            widthBits = source.SizeBytes * 8;
+            return true;
+        }
+
+        private void EncodeCopyDataLength(DataSymbol data)
+        {
+            var value = data.ByteSize;
+
+            if (TryResolveRegister(action.Receiver, out _, out var destination))
+            {
+                if (!FitsImmediate(value, destination.Size))
+                {
+                    ReportWidthMismatch(
+                        destination.Size * 8L,
+                        RequiredBits(value),
+                        memoryDestination: false,
+                        constantLengthOf: data.Name);
+                    return;
+                }
+
+                EmitMoveImmediate(destination, value, $"mov {Describe(action.Receiver)}, 0x{value:X}");
                 return;
             }
 
-            var argument = action.Arguments[0];
-            if (!TryMakeRmOperand(argument, out var source))
+            if (action.Receiver is MemoryOperandSyntax memory)
             {
-                Report(DiagnosticIds.InvalidVerb, "La fuente de extensión debe ser un registro o memoria.");
+                var address = ResolveAddress(memory);
+                if (address is null)
+                {
+                    return;
+                }
+
+                var widthBits = MemoryWidthBits(memory);
+                if (widthBits is null || widthBits <= 0 || widthBits % 8 != 0)
+                {
+                    Report(
+                        DiagnosticIds.InvalidVerb,
+                        "'copy' de '.value.length' exige un destino de memoria con capacidad escalar byte:1, byte:2, byte:4 o byte:8.");
+                    return;
+                }
+
+                var size = (int)(widthBits.Value / 8);
+                if (!DataAccess.IsScalarBytes(size))
+                {
+                    Report(
+                        DiagnosticIds.InvalidVerb,
+                        "'copy' de '.value.length' exige un destino de memoria con capacidad escalar byte:1, byte:2, byte:4 o byte:8.");
+                    return;
+                }
+
+                if (!FitsImmediate(value, size))
+                {
+                    ReportWidthMismatch(
+                        widthBits.Value,
+                        RequiredBits(value),
+                        memoryDestination: true,
+                        constantLengthOf: data.Name);
+                    return;
+                }
+
+                if (size == 8 && value > int.MaxValue)
+                {
+                    Report(
+                        DiagnosticIds.InvalidVerb,
+                        $"La constante '{data.Name}.value.length' ({value}) no cabe en la forma inmediata x64 de 32 bits con extensión de signo para memoria; usa un registro intermedio.");
+                    return;
+                }
+
+                EmitMoveImmediateToMemory(address.Value, size, value, $"mov {Describe(action.Receiver)}, 0x{value:X}");
                 return;
             }
 
-            if (destination.Size == 1)
+            Report(
+                DiagnosticIds.InvalidVerb,
+                "'copy' de '.value.length' exige un registro o una memoria escalar como destino.");
+        }
+
+        private void EmitMoveImmediate(X64Register destination, long value, string text)
+        {
+            var builder = new InstructionBuilder();
+            var rexBase = (byte)(0x40 | (destination.Extension & 1));
+
+            switch (destination.Size)
             {
-                Report(DiagnosticIds.InvalidVerb, "La extensión con signo o sin signo exige un destino de 16, 32 o 64 bits.");
-                return;
+                case 8:
+                    if (value is >= 0 and <= int.MaxValue)
+                    {
+                        builder.Add((byte)(rexBase | 0x08));
+                        builder.Add(0xC7);
+                        builder.Add((byte)(0xC0 | destination.Code));
+                        builder.AddImmediate(value, 4);
+                    }
+                    else
+                    {
+                        builder.Add((byte)(rexBase | 0x08));
+                        builder.Add((byte)(0xB8 + destination.Code));
+                        builder.AddImmediate(value, 8);
+                    }
+
+                    break;
+
+                case 4:
+                    if (destination.Extension != 0)
+                    {
+                        builder.Add(rexBase);
+                    }
+
+                    builder.Add((byte)(0xB8 + destination.Code));
+                    builder.AddImmediate(value, 4);
+                    break;
+
+                case 2:
+                    builder.Add(0x66);
+                    if (destination.Extension != 0)
+                    {
+                        builder.Add(rexBase);
+                    }
+
+                    builder.Add((byte)(0xB8 + destination.Code));
+                    builder.AddImmediate(value, 2);
+                    break;
+
+                case 1:
+                    if (!destination.High8 && (destination.RequiresRex || destination.Extension != 0))
+                    {
+                        builder.Add(rexBase);
+                    }
+
+                    builder.Add((byte)(0xB0 + destination.Code));
+                    builder.AddImmediate(value, 1);
+                    break;
+
+                default:
+                    Report(DiagnosticIds.InvalidVerb, "El registro destino no admite carga inmediata en Fase 1.");
+                    return;
             }
 
-            var sourceSize = source.Register?.Size ?? OperandSize((MemoryOperandSyntax)argument, 1);
-            var destinationSize = destination.Size;
-            var verb = signed ? (sourceSize == 4 ? "movsxd" : "movsx") : "movzx";
+            output.Add(builder.Build(text));
+        }
 
-            if (!signed && sourceSize == 4)
+        private void EmitMoveImmediateToMemory(X64Address address, int size, long value, string text)
+        {
+            var builder = new InstructionBuilder();
+            WriteOperandSize(builder, size);
+            WriteRex(builder, w: size == 8, null, 0, address, null);
+            builder.Add(size == 1 ? (byte)0xC6 : (byte)0xC7);
+            WriteModRm(builder, 0, new X64RmOperand(null, address));
+            builder.AddImmediate(value, size == 8 ? 4 : size);
+            output.Add(builder.Build(text));
+        }
+
+        private void ReportWidthMismatch(
+            long destinationBits,
+            long sourceBits,
+            bool memoryDestination,
+            string? constantLengthOf = null)
+        {
+            var message = constantLengthOf is not null
+                ? $"El destino ocupa {destinationBits} bits y la constante '{constantLengthOf}.value.length' requiere {sourceBits} bits; "
+                    + "'copy' no trunca y exige que la constante quepa."
+                : memoryDestination
+                    ? $"La capacidad de memoria ocupa {destinationBits} bits y la fuente {sourceBits} bits; "
+                        + "'copy' no trunca y exige que la fuente quepa."
+                    : $"El destino ocupa {destinationBits} bits y la fuente {sourceBits} bits; "
+                        + $"'copy' no trunca: usa un destino de al menos {sourceBits} bits.";
+            Report(DiagnosticIds.WidthMismatch, message);
+        }
+
+        private static bool FitsImmediate(long value, int size)
+        {
+            if (value < 0)
             {
-                var size = destinationSize == 8 ? 4 : destinationSize;
-                output.Add(EmitRm(
-                    [0x8B],
-                    size,
-                    w: false,
-                    destination,
-                    source,
-                    $"mov {Describe(action.Receiver)}, {Describe(argument)}"));
-                return;
+                return false;
             }
 
-            if (signed && sourceSize == 4 && destinationSize == 4)
+            return size switch
+            {
+                1 => value <= byte.MaxValue,
+                2 => value <= ushort.MaxValue,
+                4 => value <= uint.MaxValue,
+                _ => true,
+            };
+        }
+
+        private static long RequiredBits(long value)
+        {
+            var unsigned = (ulong)value;
+            if (unsigned == 0)
+            {
+                return 1;
+            }
+
+            var bits = 0;
+            while (unsigned != 0)
+            {
+                bits++;
+                unsigned >>= 1;
+            }
+
+            return bits;
+        }
+
+        private void EncodeCopyExtension(
+            ExpressionSyntax argument,
+            X64Register destination,
+            X64RmOperand source,
+            int sourceSize,
+            int destinationSize)
+        {
+            if (sourceSize == 4)
             {
                 output.Add(EmitRm(
                     [0x8B],
@@ -518,17 +769,16 @@ internal sealed class X64InstructionEncoder
 
             var opcode = sourceSize switch
             {
-                1 => new byte[] { 0x0F, signed ? (byte)0xBE : (byte)0xB6 },
-                2 => new byte[] { 0x0F, signed ? (byte)0xBF : (byte)0xB7 },
-                4 when signed => [0x63],
+                1 => new byte[] { 0x0F, 0xB6 },
+                2 => new byte[] { 0x0F, 0xB7 },
                 _ => [],
             };
 
-            if (opcode.Length == 0)
+            if (opcode.Length == 0 || destinationSize == 1)
             {
                 Report(
-                    DiagnosticIds.InvalidVerb,
-                    $"'{verb}' no admite un origen de {sourceSize} byte(s).");
+                    DiagnosticIds.WidthMismatch,
+                    $"'copy' no admite extender un origen de {sourceSize} byte(s) a un destino de {destinationSize} byte(s).");
                 return;
             }
 
@@ -538,28 +788,103 @@ internal sealed class X64InstructionEncoder
                 w: destinationSize == 8,
                 destination,
                 source,
-                $"{verb} {Describe(action.Receiver)}, {Describe(argument)}"));
+                $"movzx {Describe(action.Receiver)}, {Describe(argument)}"));
         }
 
-        private void EncodeLoadAddress()
+        private void ReportWidthMismatch(long destinationBits, long sourceBits, bool memoryDestination) =>
+            ReportWidthMismatch(destinationBits, sourceBits, memoryDestination, constantLengthOf: null);
+
+        private long? MemoryWidthBits(ExpressionSyntax expression)
         {
-            if (action.Arguments.Count != 1
-                || !TryResolveRegister(action.Receiver, out _, out var destination))
+            if (expression is MemoryOperandSyntax memory)
             {
-                Report(DiagnosticIds.InvalidVerb, "'loadAddress' exige un registro destino y un símbolo de .data.");
-                return;
+                if (memory.Capacity is { } capacity && MagnitudeInfo.TryCreate(capacity, out var info))
+                {
+                    return info.Bits;
+                }
+
+                if (memory.Address.Base is IdentifierExpressionSyntax symbol
+                    && host.TryGetDataSymbol(symbol.Identifier.Text, out var data))
+                {
+                    return data.BitSize;
+                }
+
+                return null;
             }
 
-            if (action.Arguments[0] is not IdentifierExpressionSyntax symbol
-                || !host.TryGetDataSymbol(symbol.Identifier.Text, out _))
+            if (DataAccess.TryResolveValueSource(expression, host.symbols, out var source))
             {
-                Report(DiagnosticIds.InvalidVerb, "'loadAddress' requiere el identificador de un símbolo de .data.");
+                return source.SizeBytes * 8;
+            }
+
+            if (expression is SizedAccessSyntax sized
+                && MagnitudeInfo.TryCreate(sized.Capacity, out var sizedInfo)
+                && sizedInfo.IsByte)
+            {
+                return sizedInfo.Bits;
+            }
+
+            return null;
+        }
+
+        private bool TryResolveMemoryAddress(ExpressionSyntax expression, out X64Address address)
+        {
+            address = default;
+            if (expression is MemoryOperandSyntax memory)
+            {
+                var resolved = ResolveAddress(memory);
+                if (resolved is null)
+                {
+                    return false;
+                }
+
+                address = resolved.Value;
+                return true;
+            }
+
+            if (TryGetDataValueSource(expression, out var dataAddress, out _, out _))
+            {
+                address = dataAddress;
+                return true;
+            }
+
+            return false;
+        }
+
+        private int MemoryScalarSize(ExpressionSyntax expression, int fallback)
+        {
+            if (expression is MemoryOperandSyntax memory)
+            {
+                return OperandSize(memory, fallback);
+            }
+
+            if (DataAccess.TryResolveValueSource(expression, host.symbols, out var source)
+                && DataAccess.IsScalarBytes(source.SizeBytes))
+            {
+                return (int)source.SizeBytes;
+            }
+
+            if (expression is SizedAccessSyntax sized
+                && MagnitudeInfo.TryCreate(sized.Capacity, out var sizedInfo)
+                && sizedInfo.IsByte)
+            {
+                return ScalarSize(sizedInfo);
+            }
+
+            return fallback;
+        }
+
+        private void EncodeCopyAddress(DataSymbol symbol)
+        {
+            if (!TryResolveRegister(action.Receiver, out _, out var destination))
+            {
+                Report(DiagnosticIds.InvalidVerb, "'copy(símbolo.address)' exige un registro destino.");
                 return;
             }
 
             var address = new X64Address(
                 RipRelative: true,
-                Symbol: symbol.Identifier.Text,
+                Symbol: symbol.Name,
                 Base: null,
                 Index: null,
                 Scale: 1,
@@ -572,7 +897,7 @@ internal sealed class X64InstructionEncoder
                 w: size == 8,
                 destination,
                 new X64RmOperand(null, address),
-                $"lea {Describe(action.Receiver)}, [rip+{symbol.Identifier.Text}]"));
+                $"lea {Describe(action.Receiver)}, [rip+{symbol.Name}]"));
         }
 
         private void EncodeExchange()
@@ -599,20 +924,15 @@ internal sealed class X64InstructionEncoder
                     return;
                 }
 
-                if (argument is MemoryOperandSyntax sourceMemory)
+                if (TryResolveMemoryAddress(argument, out var sourceAddress))
                 {
-                    var address = ResolveAddress(sourceMemory);
-                    if (address is null)
-                    {
-                        return;
-                    }
-
+                    var sourceSize = MemoryScalarSize(argument, 8);
                     output.Add(EmitRm(
-                        [ByteOpcode(0x87, size)],
-                        size,
-                        w: size == 8,
+                        [ByteOpcode(0x87, sourceSize)],
+                        sourceSize,
+                        w: sourceSize == 8,
                         destination,
-                        new X64RmOperand(null, address),
+                        new X64RmOperand(null, sourceAddress),
                         $"xchg {Describe(action.Receiver)}, {Describe(argument)}"));
                     return;
                 }
@@ -652,13 +972,13 @@ internal sealed class X64InstructionEncoder
             {
                 Report(
                     DiagnosticIds.InvalidVerb,
-                    "'conditionalCopy' exige 'Gpr0.conditionalCopy(fuente if Frf.condicion)'.");
+                    "'conditionalCopy' exige 'gpr0.conditionalCopy(fuente if frf.condicion)'.");
                 return;
             }
 
             if (!TryGetConditionCode(conditional.Condition, out var code))
             {
-                Report(DiagnosticIds.InvalidVerb, "La condición de 'conditionalCopy' no es una bandera válida de Frf.");
+                Report(DiagnosticIds.InvalidVerb, "La condición de 'conditionalCopy' no es una bandera válida de frf.");
                 return;
             }
 
@@ -691,13 +1011,13 @@ internal sealed class X64InstructionEncoder
             {
                 Report(
                     DiagnosticIds.InvalidVerb,
-                    $"'{(fill ? "fillBlock" : "copyBlock")}' exige una capacidad Byte:N en el destino.");
+                    $"'{(fill ? "fillBlock" : "copyBlock")}' exige una capacidad byte:N en el destino.");
                 return;
             }
 
             if (!MagnitudeInfo.TryCreate(memory.Capacity, out var capacity) || !capacity.IsByte)
             {
-                Report(DiagnosticIds.InvalidVerb, "La capacidad del bloque debe expresarse en Byte:N.");
+                Report(DiagnosticIds.InvalidVerb, "La capacidad del bloque debe expresarse en byte:N.");
                 return;
             }
 
@@ -745,20 +1065,14 @@ internal sealed class X64InstructionEncoder
                     return;
                 }
 
-                if (argument is MemoryOperandSyntax sourceMemory)
+                if (TryResolveMemoryAddress(argument, out var argumentAddress))
                 {
-                    var address = ResolveAddress(sourceMemory);
-                    if (address is null)
-                    {
-                        return;
-                    }
-
                     output.Add(EmitRm(
                         [ByteOpcode(opcodeRegRm, size)],
                         size,
                         w: size == 8,
                         destination,
-                        new X64RmOperand(null, address),
+                        new X64RmOperand(null, argumentAddress),
                         $"{mnemonic} {Describe(action.Receiver)}, {Describe(argument)}"));
                     return;
                 }
@@ -790,6 +1104,41 @@ internal sealed class X64InstructionEncoder
             Report(DiagnosticIds.InvalidVerb, $"'{action.Verb.Text}' no admite esta combinación de operandos.");
         }
 
+        /// <summary>
+        /// Codifica la forma inmediata de <c>add(bit:N)</c>:
+        /// <c>ADD r/m, imm8</c> (<c>83 /0 ib</c> con REX.W cuando el registro es
+        /// de 64 bits). El semántico ya verificó el rango bit:1…bit:127.
+        /// </summary>
+        private void EncodeAddImmediate()
+        {
+            if (action.Arguments.Count != 1
+                || action.Arguments[0] is not MagnitudeSyntax magnitude
+                || !MagnitudeInfo.TryCreate(magnitude, out var count)
+                || !count.IsBit
+                || count.Bits is < 1 or > 127)
+            {
+                Report(
+                    DiagnosticIds.InvalidMagnitude,
+                    "'add' solo admite un inmediato 'bit:N' con valor entre bit:1 y bit:127 (ADD r/m, imm8).");
+                return;
+            }
+
+            if (!TryResolveRegister(action.Receiver, out _, out var destination))
+            {
+                Report(DiagnosticIds.InvalidVerb, "'add(bit:N)' exige un registro destino.");
+                return;
+            }
+
+            var size = destination.Size;
+            var builder = new InstructionBuilder();
+            WriteOperandSize(builder, size);
+            WriteRex(builder, w: size == 8, null, 0, null, destination);
+            builder.Add(0x83);
+            WriteModRm(builder, 0, new X64RmOperand(destination, null));
+            builder.Add((byte)count.Bits);
+            output.Add(builder.Build($"add {Describe(action.Receiver)}, {(long)count.Bits}"));
+        }
+
         private void EncodeUnary(byte opcode, int extension, string mnemonic)
         {
             var operand = action.Receiver;
@@ -811,43 +1160,28 @@ internal sealed class X64InstructionEncoder
             output.Add(builder.Build($"{mnemonic} {Describe(operand)}"));
         }
 
-        private void EncodeMultiply()
-        {
-            if (action.Arguments.Count != 1
-                || !TryResolveRegister(action.Receiver, out _, out var destination))
-            {
-                Report(DiagnosticIds.InvalidVerb, "'multiply' exige un registro destino y un operando de origen.");
-                return;
-            }
-
-            if (!TryMakeRmOperand(action.Arguments[0], out var source))
-            {
-                Report(DiagnosticIds.InvalidVerb, "'multiply' requiere un registro o memoria como fuente.");
-                return;
-            }
-
-            var size = destination.Size;
-            if (size == 1)
-            {
-                Report(DiagnosticIds.InvalidVerb, "'multiply' no admite operandos de 8 bits en x64.");
-                return;
-            }
-
-            output.Add(EmitRm(
-                [0x0F, 0xAF],
-                size,
-                w: size == 8,
-                destination,
-                source,
-                $"imul {Describe(action.Receiver)}, {Describe(action.Arguments[0])}"));
-        }
-
         private void EncodeImplicitProduct(byte opcode, int extension, string mnemonic)
         {
-            if (action.Arguments.Count != 1
-                || !TryMakeRmOperand(action.Arguments[0], out var source))
+            if (action.Arguments.Count != 1)
+            {
+                Report(
+                    DiagnosticIds.InvalidArgumentCount,
+                    $"'{action.Verb.Text}' espera exactamente un argumento fuente.");
+                return;
+            }
+
+            var argument = action.Arguments[0];
+            if (!TryMakeRmOperand(argument, out var source))
             {
                 Report(DiagnosticIds.InvalidVerb, $"'{action.Verb.Text}' requiere un registro o memoria como fuente.");
+                return;
+            }
+
+            if (source.Register is { Size: not 8 })
+            {
+                Report(
+                    DiagnosticIds.WidthMismatch,
+                    $"'{action.Verb.Text}' exige un operando fuente de 64 bits (gprN o gprN:64).");
                 return;
             }
 
@@ -855,10 +1189,8 @@ internal sealed class X64InstructionEncoder
             WriteRex(builder, w: true, null, extension, source.Memory, source.Register);
             builder.Add(opcode);
             WriteModRm(builder, extension, source);
-            output.Add(builder.Build($"{mnemonic} {Describe(action.Arguments[0])}"));
+            output.Add(builder.Build($"{mnemonic} {Describe(argument)}"));
         }
-
-        private void EncodeSignExtend() => AddSimple([0x48, 0x99], "cqo");
 
         // ─────────────────────────── Lógica y bits ───────────────────────────
 
@@ -911,7 +1243,7 @@ internal sealed class X64InstructionEncoder
 
             Report(
                 DiagnosticIds.InvalidVerb,
-                $"'{action.Verb.Text}' solo admite un conteo Bit:N o Gpr1.low8.");
+                $"'{action.Verb.Text}' solo admite un conteo bit:N o gpr1:8.");
         }
 
         private void EncodeBitOperation(int extension, string mnemonic)
@@ -921,7 +1253,7 @@ internal sealed class X64InstructionEncoder
                 || action.Arguments[0] is not MagnitudeSyntax magnitude
                 || !MagnitudeInfo.TryCreate(magnitude, out var index))
             {
-                Report(DiagnosticIds.InvalidVerb, $"'{action.Verb.Text}' requiere un índice Bit:N.");
+                Report(DiagnosticIds.InvalidVerb, $"'{action.Verb.Text}' requiere un índice bit:N.");
                 return;
             }
 
@@ -942,6 +1274,107 @@ internal sealed class X64InstructionEncoder
             output.Add(builder.Build($"{mnemonic} {Describe(action.Receiver)}, {index.Bits}"));
         }
 
+        /// <summary>
+        /// Codifica <c>destino.bitExtract&lt;bit:N&gt;(from origen start posicion)</c>
+        /// como la secuencia fija <c>SHRX destino, origen, posicion</c> (BMI2,
+        /// VEX.LZ.F2.0F38.W1 F7 /r) seguida del zero-extend unificado del destino:
+        /// <c>MOVZX r64, r8</c> / <c>MOVZX r64, r16</c> para bit:8 y bit:16, o
+        /// <c>MOV r32, r32</c> para bit:32 (el acceso de 32 bits zero-extiende
+        /// automáticamente el registro de 64 bits).
+        /// </summary>
+        private void EncodeBitExtract()
+        {
+            if (action.Width is not { } width
+                || !MagnitudeInfo.TryCreate(width, out var extracted)
+                || !extracted.IsBit
+                || extracted.Bits is not (8 or 16 or 32)
+                || action.Arguments.Count != 2)
+            {
+                Report(
+                    DiagnosticIds.InvalidMagnitude,
+                    "'bitExtract' exige '<bit:N>' con N en {8, 16, 32} y dos operandos 'from origen start posicion'.");
+                return;
+            }
+
+            if (!TryResolveFullGpr(action.Receiver, out var destination)
+                || action.Arguments[0] is not ExpressionSyntax from
+                || !TryResolveFullGpr(from, out var source)
+                || action.Arguments[1] is not ExpressionSyntax start
+                || !TryResolveFullGpr(start, out var position))
+            {
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    "'bitExtract' exige registros completos gpr0-gpr15 como destino, origen y posicion.");
+                return;
+            }
+
+            output.Add(EmitShrx(
+                destination,
+                source,
+                position,
+                $"shrx {Describe(action.Receiver)}, {Describe(action.Arguments[0])}, {Describe(action.Arguments[1])}"));
+
+            var extractBytes = (int)(extracted.Bits / 8);
+            if (extractBytes == 4)
+            {
+                var destination32 = new X64Register(destination.Number, 4);
+                output.Add(EmitRm(
+                    [0x8B],
+                    4,
+                    w: false,
+                    destination32,
+                    new X64RmOperand(destination32, null),
+                    $"mov {RegisterText(destination32)}, {RegisterText(destination32)}"));
+                return;
+            }
+
+            var opcode = extractBytes == 1
+                ? new byte[] { 0x0F, 0xB6 }
+                : new byte[] { 0x0F, 0xB7 };
+            var extractView = new X64Register(destination.Number, extractBytes);
+            output.Add(EmitRm(
+                opcode,
+                8,
+                w: true,
+                destination,
+                new X64RmOperand(extractView, null),
+                $"movzx {Describe(action.Receiver)}, {RegisterText(extractView)}"));
+        }
+
+        private bool TryResolveFullGpr(ExpressionSyntax expression, out X64Register register)
+        {
+            if (TryResolveRegister(expression, out var reference, out register)
+                && reference.View == RegisterView.Full
+                && register.Size == 8)
+            {
+                return true;
+            }
+
+            register = default;
+            return false;
+        }
+
+        /// <summary>
+        /// Emite <c>SHRX dest, src, pos</c>: <c>VEX.LZ.F2.0F38.W1 F7 /r</c> con
+        /// ModRM.reg = destino, r/m = origen y VEX.vvvv = registro de posición.
+        /// Los campos R̄/X̄/B̄ y el campo vvvv se escriben invertidos; no hay
+        /// índice, por lo que X̄ siempre vale 1.
+        /// </summary>
+        private EncodedInstruction EmitShrx(X64Register destination, X64Register source, X64Register position, string text)
+        {
+            var notR = destination.Extension == 0 ? 0x80 : 0x00;
+            var notB = source.Extension == 0 ? 0x20 : 0x00;
+            var vvvv = (~position.Number) & 0xF;
+
+            var builder = new InstructionBuilder();
+            builder.Add(0xC4);
+            builder.Add((byte)(notR | 0x40 | notB | 0x02));
+            builder.Add((byte)(0x80 | (vvvv << 3) | 0x03));
+            builder.Add(0xF7);
+            builder.Add((byte)(0xC0 | (destination.Code << 3) | source.Code));
+            return builder.Build(text);
+        }
+
         // ─────────────────────────────── Pila ───────────────────────────────
 
         private void EncodePush()
@@ -954,7 +1387,7 @@ internal sealed class X64InstructionEncoder
 
             var argument = action.Arguments[0];
 
-            if (argument is IdentifierExpressionSyntax { Identifier.Text: "Frf" })
+            if (argument is IdentifierExpressionSyntax { Identifier.Text: "frf" })
             {
                 AddSimple([0x9C], "pushfq");
                 return;
@@ -983,7 +1416,7 @@ internal sealed class X64InstructionEncoder
                 return;
             }
 
-            Report(DiagnosticIds.InvalidVerb, "'Stack.push' solo admite un registro Gpr, memoria o Frf.");
+            Report(DiagnosticIds.InvalidVerb, "'Stack.push' solo admite un registro gpr, memoria o frf.");
         }
 
         private void EncodePop()
@@ -994,7 +1427,7 @@ internal sealed class X64InstructionEncoder
                 return;
             }
 
-            if (action.Receiver is IdentifierExpressionSyntax { Identifier.Text: "Frf" })
+            if (action.Receiver is IdentifierExpressionSyntax { Identifier.Text: "frf" })
             {
                 AddSimple([0x9D], "popfq");
                 return;
@@ -1002,7 +1435,7 @@ internal sealed class X64InstructionEncoder
 
             if (!TryResolveRegister(action.Receiver, out _, out var register))
             {
-                Report(DiagnosticIds.InvalidVerb, "'pop(Stack)' exige un registro Gpr o Frf como receptor.");
+                Report(DiagnosticIds.InvalidVerb, "'pop(Stack)' exige un registro gpr o frf como receptor.");
                 return;
             }
 
@@ -1024,7 +1457,7 @@ internal sealed class X64InstructionEncoder
             {
                 Report(
                     DiagnosticIds.InvalidVerb,
-                    $"'Stack.{(subtract ? "reserve" : "release")}' requiere una capacidad Byte:N.");
+                    $"'Stack.{(subtract ? "reserve" : "release")}' requiere una capacidad byte:N.");
                 return;
             }
 
@@ -1061,7 +1494,7 @@ internal sealed class X64InstructionEncoder
         {
             if (action.Arguments.Count != 1)
             {
-                Report(DiagnosticIds.InvalidArgumentCount, $"'Frf.{action.Verb.Text}' espera exactamente un argumento.");
+                Report(DiagnosticIds.InvalidArgumentCount, $"'frf.{action.Verb.Text}' espera exactamente un argumento.");
                 return;
             }
 
@@ -1082,7 +1515,7 @@ internal sealed class X64InstructionEncoder
                 default:
                     Report(
                         DiagnosticIds.InvalidVerb,
-                        $"'Frf.{action.Verb.Text}' solo admite 1, 0 o not, y solo carry/direction/interrupt tienen instrucción directa en Fase 1.");
+                        $"'frf.{action.Verb.Text}' solo admite 1, 0 o not, y solo carry/direction/interrupt tienen instrucción directa en Fase 1.");
                     break;
             }
         }
@@ -1093,7 +1526,7 @@ internal sealed class X64InstructionEncoder
         {
             if (action.Arguments.Count != 1)
             {
-                Report(DiagnosticIds.InvalidArgumentCount, "'Ipr.flowJump' espera exactamente un argumento.");
+                Report(DiagnosticIds.InvalidArgumentCount, "'ipr.flowJump' espera exactamente un argumento.");
                 return;
             }
 
@@ -1103,7 +1536,7 @@ internal sealed class X64InstructionEncoder
             {
                 if (!TryGetConditionCode(conditional.Condition, out var code))
                 {
-                    Report(DiagnosticIds.InvalidVerb, "La condición de 'flowJump' no es una bandera válida de Frf.");
+                    Report(DiagnosticIds.InvalidVerb, "La condición de 'flowJump' no es una bandera válida de frf.");
                     return;
                 }
 
@@ -1191,7 +1624,7 @@ internal sealed class X64InstructionEncoder
         {
             if (action.Arguments.Count != 1)
             {
-                Report(DiagnosticIds.InvalidArgumentCount, "'Ipr.flowCall' espera exactamente un argumento.");
+                Report(DiagnosticIds.InvalidArgumentCount, "'ipr.flowCall' espera exactamente un argumento.");
                 return;
             }
 
@@ -1266,6 +1699,7 @@ internal sealed class X64InstructionEncoder
             }
 
             var builder = new InstructionBuilder();
+            builder.Add(0x48);
             builder.Add(0xE2);
             builder.AddFixup(
                 1,
@@ -1277,37 +1711,52 @@ internal sealed class X64InstructionEncoder
 
         // ─────────────────────────── Puertos ───────────────────────────
 
-        private void EncodePortOut(PortOperandSyntax port, ExpressionSyntax value)
+        private void EncodePortOut(NamedPortSyntax port, ExpressionSyntax value)
         {
-            if (!TryResolveRegister(value, out _, out var register))
+            if (!TryGetPortAccumulator(value, allowWordAndDword: false, out _))
             {
-                Report(DiagnosticIds.InvalidVerb, "'Port[...].copy' requiere un registro de 8 bits como valor.");
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    "OUT solo admite el acumulador gpr0:8 (AL) como fuente.");
                 return;
             }
 
-            var valueText = register.Size == 1 ? "al" : Describe(value);
-            if (port.Address is IntegerLiteralSyntax integer && integer.Value <= byte.MaxValue)
+            if (!PortCatalog.TryGetAddress(port.Name.Text, out var portAddress))
+            {
+                Report(DiagnosticIds.UnknownSymbol, $"El puerto 'port.{port.Name.Text}' no existe en el catálogo de Fase 1.");
+                return;
+            }
+
+            if (portAddress <= byte.MaxValue)
             {
                 var builder = new InstructionBuilder();
                 builder.Add(0xE6);
-                builder.Add((byte)integer.Value);
-                output.Add(builder.Build($"out 0x{integer.Value:X2}, {valueText}"));
+                builder.Add((byte)portAddress);
+                output.Add(builder.Build($"out 0x{portAddress:X2}, al"));
                 return;
             }
 
-            output.AddRange(EmitPortAddress(port.Address));
-            AddSimple([0xEE], $"out dx, {valueText}");
+            output.AddRange(EmitPortAddress(portAddress));
+            AddSimple([0xEE], "out dx, al");
         }
 
-        private void EncodePortIn(PortOperandSyntax port)
+        private void EncodePortIn(NamedPortSyntax port)
         {
-            if (!TryResolveRegister(action.Receiver, out _, out var destination))
+            if (!TryGetPortAccumulator(action.Receiver, allowWordAndDword: true, out var destination))
             {
-                Report(DiagnosticIds.InvalidVerb, "'copy(Port[...])' requiere un registro destino.");
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    "IN solo admite gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX) como destino.");
                 return;
             }
 
-            var size = destination.Size == 8 ? 4 : destination.Size;
+            if (!PortCatalog.TryGetAddress(port.Name.Text, out var portAddress))
+            {
+                Report(DiagnosticIds.UnknownSymbol, $"El puerto 'port.{port.Name.Text}' no existe en el catálogo de Fase 1.");
+                return;
+            }
+
+            var size = destination.Size;
             var destinationText = size switch
             {
                 1 => "al",
@@ -1315,41 +1764,49 @@ internal sealed class X64InstructionEncoder
                 _ => "eax",
             };
 
-            if (port.Address is IntegerLiteralSyntax integer && integer.Value <= byte.MaxValue)
+            if (portAddress <= byte.MaxValue)
             {
                 var builder = new InstructionBuilder();
                 WriteOperandSize(builder, size);
                 builder.Add(size == 1 ? (byte)0xE4 : (byte)0xE5);
-                builder.Add((byte)integer.Value);
-                output.Add(builder.Build($"in {destinationText}, 0x{integer.Value:X2}"));
+                builder.Add((byte)portAddress);
+                output.Add(builder.Build($"in {destinationText}, 0x{portAddress:X2}"));
                 return;
             }
 
-            output.AddRange(EmitPortAddress(port.Address));
+            output.AddRange(EmitPortAddress(portAddress));
             var reader = new InstructionBuilder();
             WriteOperandSize(reader, size);
             reader.Add(size == 1 ? (byte)0xEC : (byte)0xED);
             output.Add(reader.Build($"in {destinationText}, dx"));
         }
 
-        private IReadOnlyList<EncodedInstruction> EmitPortAddress(ExpressionSyntax address)
+        private bool TryGetPortAccumulator(
+            ExpressionSyntax expression,
+            bool allowWordAndDword,
+            out X64Register register)
         {
-            if (address is IntegerLiteralSyntax integer)
+            if (TryResolveRegister(expression, out var reference, out register)
+                && reference.Unit == RegisterUnit.Gpr
+                && reference.Index == 0
+                && (reference.View == RegisterView.Low8
+                    || (allowWordAndDword
+                        && reference.View is RegisterView.Low16 or RegisterView.Low32)))
             {
-                var builder = new InstructionBuilder();
-                builder.Add(0x66);
-                builder.Add(0xBA);
-                builder.AddImmediate(integer.Value, 2);
-                return [builder.Build($"mov dx, 0x{integer.Value:X4}")];
+                return true;
             }
 
-            if (IsRegister(address, 2, RegisterView.Low16))
-            {
-                return [];
-            }
+            register = default;
+            return false;
+        }
 
-            Report(DiagnosticIds.InvalidVerb, "El puerto debe ser un inmediato de 16 bits o Gpr2.low16 (DX).");
-            return [];
+        private IReadOnlyList<EncodedInstruction> EmitPortAddress(int portAddress)
+        {
+            var builder = new InstructionBuilder();
+            builder.Add(0x66);
+            builder.Add(0xBA);
+            builder.AddImmediate(portAddress, 2);
+            return [builder.Build($"mov dx, 0x{portAddress:X4}")];
         }
 
         // ───────────────────────────── Auxiliares ─────────────────────────────
@@ -1358,7 +1815,7 @@ internal sealed class X64InstructionEncoder
         {
             if (!TryResolveRegister(action.Receiver, out _, out var destination))
             {
-                Report(DiagnosticIds.InvalidVerb, "'copy(Ipr.current)' exige un registro destino.");
+                Report(DiagnosticIds.InvalidVerb, "'copy(ipr.current)' exige un registro destino.");
                 return;
             }
 
@@ -1419,7 +1876,7 @@ internal sealed class X64InstructionEncoder
                 {
                     Report(
                         DiagnosticIds.High8Low8Conflict,
-                        "Un registro .high8 no puede combinarse con operandos que exigen prefijo REX.");
+                        "gprN:8..15 no puede combinarse con operandos que exigen prefijo REX.");
                 }
 
                 return;
@@ -1502,18 +1959,49 @@ internal sealed class X64InstructionEncoder
                 return true;
             }
 
-            if (expression is MemoryOperandSyntax memory)
+            if (expression is SizedAccessSyntax sized)
             {
-                var address = ResolveAddress(memory);
-                if (address is not null)
+                if (TryResolveSizedRegister(sized, out var sizedReference))
                 {
-                    operand = new X64RmOperand(null, address);
+                    operand = new X64RmOperand(
+                        new X64Register(sizedReference.Index, (int)(MagnitudeInfo.TryCreate(sized.Capacity, out var info) ? info.Bytes : 1)),
+                        null);
                     return true;
                 }
             }
 
+            if (TryResolveMemoryAddress(expression, out var address))
+            {
+                operand = new X64RmOperand(null, address);
+                return true;
+            }
+
             operand = default;
             return false;
+        }
+
+        private bool TryResolveSizedRegister(SizedAccessSyntax sized, out RegisterReference reference)
+        {
+            reference = default;
+            if (!MagnitudeInfo.TryCreate(sized.Capacity, out var capacity)
+                || !capacity.IsByte
+                || !DataAccess.IsScalarBytes(capacity.Bytes)
+                || !TryResolveRegister(sized.Source, out var baseReference, out _)
+                || !baseReference.IsGpr)
+            {
+                return false;
+            }
+
+            var view = capacity.Bytes switch
+            {
+                1 => RegisterView.Low8,
+                2 => RegisterView.Low16,
+                4 => RegisterView.Low32,
+                _ => RegisterView.Full,
+            };
+
+            reference = baseReference with { View = view, Member = null };
+            return true;
         }
 
         private X64Address? ResolveAddress(MemoryOperandSyntax memory)
@@ -1538,7 +2026,7 @@ internal sealed class X64InstructionEncoder
                     Report(
                         DiagnosticIds.InvalidScale,
                         "El direccionamiento RIP-relativo de un símbolo de .data no admite registro índice en x64; "
-                        + "usa una base de registro o loadAddress.");
+                        + "usa una base de registro o un símbolo de .data con '.value'.");
                     return false;
                 }
 
@@ -1555,7 +2043,7 @@ internal sealed class X64InstructionEncoder
             if (!TryResolveRegister(address.Base, out _, out var baseRegister)
                 || baseRegister.Number is < 0 or > 15)
             {
-                Report(DiagnosticIds.InvalidVerb, "La base de la dirección debe ser un registro Gpr o un símbolo de .data.");
+                Report(DiagnosticIds.InvalidVerb, "La base de la dirección debe ser un registro gpr o un símbolo de .data.");
                 return false;
             }
 
@@ -1570,7 +2058,7 @@ internal sealed class X64InstructionEncoder
                 {
                     Report(
                         DiagnosticIds.Gpr4AsIndex,
-                        "El índice de la dirección debe ser un registro Gpr distinto de Gpr4.");
+                        "El índice de la dirección debe ser un registro gpr distinto de gpr4.");
                     return false;
                 }
 
@@ -1613,7 +2101,9 @@ internal sealed class X64InstructionEncoder
                     RegisterView.Full,
                     null,
                     identifier.Identifier);
-                register = new X64Register(parameter.RegisterIndex, 8);
+                var bits = parameter.Magnitude.Bits;
+                var size = bits <= 8 ? 1 : bits <= 16 ? 2 : bits <= 32 ? 4 : 8;
+                register = new X64Register(parameter.RegisterIndex, size);
                 return true;
             }
 
@@ -1711,7 +2201,7 @@ internal sealed class X64InstructionEncoder
         {
             if (expression is not MemberAccessSyntax
                 {
-                    Receiver: IdentifierExpressionSyntax { Identifier.Text: "Frf" },
+                    Receiver: IdentifierExpressionSyntax { Identifier.Text: "frf" },
                 } member)
             {
                 return false;
@@ -1724,14 +2214,9 @@ internal sealed class X64InstructionEncoder
                 "parity" => flags.Parity,
                 "zero" or "equal" => flags.Zero,
                 "notEqual" => !flags.Zero,
-                "sign" => flags.Sign,
                 "overflow" => flags.Overflow,
                 "belowOrEqual" => flags.Carry || flags.Zero,
                 "above" => !flags.Carry && !flags.Zero,
-                "less" => flags.Sign != flags.Overflow,
-                "greaterOrEqual" => flags.Sign == flags.Overflow,
-                "lessOrEqual" => flags.Zero || flags.Sign != flags.Overflow,
-                "greater" => !flags.Zero && flags.Sign == flags.Overflow,
                 _ => false,
             };
         }
@@ -1773,6 +2258,12 @@ internal sealed class X64InstructionEncoder
             {
                 MemoryOperandSyntax memory => DescribeMemory(memory),
                 PortOperandSyntax port => $"Port[{Describe(port.Address)}]",
+                NamedPortSyntax port => $"port.{port.Name.Text}",
+                SizedAccessSyntax sized => $"{sized.Capacity.Unit.Text}:{sized.Capacity.Size.Text} {Describe(sized.Source)}",
+                RegisterSliceSyntax slice =>
+                    $"{slice.Register.Text}:{slice.Start.Text}" + (slice.End is null ? string.Empty : $"..{slice.End.Text}"),
+                MemberAccessSyntax member => $"{Describe(member.Receiver)}.{member.Member.Text}",
+                IdentifierExpressionSyntax basic => basic.Identifier.Text,
                 MagnitudeSyntax magnitude => $"{magnitude.Unit.Text}:{magnitude.Size.Text}",
                 IntegerLiteralSyntax integer => $"0x{integer.Value:X}",
                 LabelReferenceSyntax label => label.Label.Text,
@@ -1824,12 +2315,12 @@ internal sealed class X64InstructionEncoder
 
         private static string RegisterText(X64Register register)
         {
-            var name = $"Gpr{register.Number}";
+            var name = $"gpr{register.Number}";
             return register.Size switch
             {
-                1 => register.High8 ? $"{name}.high8" : $"{name}.low8",
-                2 => $"{name}.low16",
-                4 => $"{name}.low32",
+                1 => register.High8 ? $"{name}:8..15" : $"{name}:8",
+                2 => $"{name}:16",
+                4 => $"{name}:32",
                 _ => name,
             };
         }

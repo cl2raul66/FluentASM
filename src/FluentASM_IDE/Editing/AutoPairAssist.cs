@@ -38,7 +38,7 @@ internal static class AutoPairAssist
 
     /// <summary>
     /// Directivas cuyo argumento es una lambda: sus paréntesis abren la lista
-    /// de parámetros donde sí se admiten tipos genéricos <c><Byte:N></c>.
+    /// de parámetros donde sí se admiten tipos genéricos <c><byte:N></c>.
     /// </summary>
     private static readonly HashSet<string> LambdaCapableNames =
         LanguageCatalog.Directives
@@ -289,7 +289,7 @@ internal static class AutoPairAssist
     /// <summary>
     /// Indica si el texto está dentro de la lista de parámetros de una lambda
     /// (los paréntesis de <c>d.run(...)</c> o <c>rt.define(...)</c>). Solo ahí
-    /// tiene sentido un tipo genérico como <c>arg1<Byte:N></c>.
+    /// tiene sentido un tipo genérico como <c>arg1<byte:N></c>.
     /// </summary>
     private static bool IsInsideLambdaParameterList(string text, int offset)
     {

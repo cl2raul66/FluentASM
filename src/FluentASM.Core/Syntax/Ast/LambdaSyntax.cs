@@ -4,7 +4,7 @@ namespace FluentASM.Core.Syntax.Ast;
 
 /// <summary>
 /// Parámetro de una lambda: un identificador simple (<c>dt</c>, <c>_</c>) o
-/// uno tipado con magnitud (<c>arg1&lt;Byte:8&gt;</c>).
+/// uno tipado con magnitud (<c>arg1&lt;byte:8&gt;</c>).
 /// </summary>
 public sealed record LambdaParameterSyntax(
     Token Name,
@@ -21,7 +21,7 @@ public sealed record BlockBodySyntax(
 
 /// <summary>
 /// Cuerpo de configuración fluida encadenada, por ejemplo
-/// <c>d.id(numA).value(10)</c> o <c>c.target(sumar).inputs(Gpr1).output(Gpr0)</c>.
+/// <c>d.id(numA).value(10)</c> o <c>c.target(sumar).inputs(gpr1).output(gpr0)</c>.
 /// </summary>
 public sealed record FluentChainBodySyntax(
     ExpressionSyntax Receiver,

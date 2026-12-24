@@ -1,0 +1,13 @@
+portInRegistroNoAcumulador
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    gpr1:8.copy(port.com1)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

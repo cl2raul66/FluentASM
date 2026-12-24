@@ -178,7 +178,7 @@ public static class X64ImageBuilder
             {
                 diagnostics.Error(
                     DiagnosticIds.RelativeOutOfRange,
-                    $"Ipr.flowLoop({instruction.Instruction.Fixups[0].Target.Name}) requiere un desplazamiento rel8 "
+                    $"(ipr; gpr1.decrement).flowLoop({instruction.Instruction.Fixups[0].Target.Name}) requiere un desplazamiento rel8 "
                     + $"y el layout produce {displacement} byte(s) (rango -128..127).",
                     instruction.Action.Verb.Location,
                     instruction.Action.Span);

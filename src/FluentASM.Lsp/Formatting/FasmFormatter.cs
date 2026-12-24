@@ -21,7 +21,7 @@ namespace FluentASM.Lsp.Formatting;
 /// <em>type-state</em> (<c>Proyecto</c> → <c>.data(...)</c> →
 /// <c>.execute(...)</c> → <c>.initialize()</c>), un espacio alrededor de
 /// <c>-&gt;</c>, sin espacio antes de <c>(</c> ni <c>&lt;</c>, sin espacios
-/// internos en listas y genéricos, <c>Bit:N</c>/<c>Byte:N</c>, separación
+/// internos en listas y genéricos, <c>bit:N</c>/<c>byte:N</c>, separación
 /// correcta entre magnitud y <c>[registro]</c> y comentarios intactos.
 /// </para>
 /// <para>

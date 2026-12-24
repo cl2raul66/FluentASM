@@ -156,7 +156,7 @@ internal static class TokenClassifier
 
                 if (Registers.Contains(qualified))
                 {
-                    // Algunos miembros de unidad son verbos (Stack.push, Cpu.halt, Port.copy).
+                    // Algunos miembros de unidad son verbos (Stack.push, cpu.halt, port.copy).
                     return Verbs.Contains(token.Text)
                         ? HighlightTokenKind.Verb
                         : HighlightTokenKind.Register;

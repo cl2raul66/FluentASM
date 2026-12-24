@@ -1,0 +1,23 @@
+bucleLoop
+    .data(dt -> {
+        dt.define<byte:8>(d -> d.id(limite).value(4))
+    })
+    .execute(ex -> {
+        ex.routines(rt -> {
+
+            rt.define(d -> {
+                d.id(main)
+                d.returns(gpr0)
+                d.run(() -> {
+                    gpr0.copy(defaultValue)       // acumulador = 0
+                    gpr1.copy(limite.value)           // contador completo = 4
+                @ciclo:
+                    gpr0.increment()
+                    (ipr; gpr1.decrement).flowLoop(@ciclo)
+                    ipr.flowStackJump()           // devuelve 4 en gpr0
+                })
+            })
+
+        })
+    })
+    .initialize()

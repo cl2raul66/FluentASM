@@ -1,0 +1,16 @@
+loadAddressRetirado
+    .data(dt -> {
+        dt.define<byte:4>(d -> d.id(signos).value(1))
+    })
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    gpr0.loadAddress(signos)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

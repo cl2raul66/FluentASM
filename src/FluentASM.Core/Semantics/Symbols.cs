@@ -24,7 +24,7 @@ public sealed record DataSymbol(string Name, MagnitudeInfo Capacity, Token Decla
 /// </summary>
 /// <param name="Name">Alias declarado en <c>d.run((alias&lt;Magnitud&gt;, ...) -&gt; ...)</c>.</param>
 /// <param name="Magnitude">Capacidad física declarada para el alias.</param>
-/// <param name="RegisterIndex">Índice del <c>Gpr</c> asignado.</param>
+/// <param name="RegisterIndex">Índice del <c>gpr</c> asignado.</param>
 public sealed record RoutineParameter(string Name, MagnitudeInfo Magnitude, int RegisterIndex);
 
 /// <summary>Rutina declarada en <c>.execute(...)</c> con su contrato resuelto.</summary>

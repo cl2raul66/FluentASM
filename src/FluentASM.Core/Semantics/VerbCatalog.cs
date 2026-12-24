@@ -17,7 +17,7 @@ public enum ReceiverShape
     Pair = 1 << 7,
 }
 
-/// <summary>Conjunto de banderas de <c>Frf</c>.</summary>
+/// <summary>Conjunto de banderas de <c>frf</c>.</summary>
 [Flags]
 public enum FlagSet
 {
@@ -55,7 +55,7 @@ public readonly record struct FlagEffect(FlagSet Defined, FlagSet Undefined)
 /// <param name="Receivers">Formas de receptor admitidas.</param>
 /// <param name="MinArguments">Número mínimo de argumentos.</param>
 /// <param name="MaxArguments">Número máximo de argumentos.</param>
-/// <param name="Flags">Efecto sobre <c>Frf</c>.</param>
+/// <param name="Flags">Efecto sobre <c>frf</c>.</param>
 public sealed record VerbDefinition(
     string Name,
     ReceiverShape Receivers,
@@ -65,7 +65,7 @@ public sealed record VerbDefinition(
 
 /// <summary>
 /// Catálogo Mínimo Viable de verbos x64 de Fase 1
-/// (<c>FLUENT_SYNTAX_X64.md</c> §5), con su efecto sobre <c>Frf</c>.
+/// (<c>FLUENT_SYNTAX_X64.md</c> §5), con su efecto sobre <c>frf</c>.
 /// </summary>
 public static class VerbCatalog
 {
@@ -85,10 +85,16 @@ public static class VerbCatalog
             case RegisterPairSyntax:
                 return ReceiverShape.Pair;
 
+            case RegisterSliceSyntax slice:
+                return symbols.TryGetData(slice.Register.Text, out _)
+                    ? ReceiverShape.None
+                    : ReceiverShape.Register;
+
             case MemoryOperandSyntax:
                 return ReceiverShape.Memory;
 
             case PortOperandSyntax:
+            case NamedPortSyntax:
                 return ReceiverShape.Port;
 
             case IdentifierExpressionSyntax identifier:
@@ -137,9 +143,6 @@ public static class VerbCatalog
         {
             // 5.1 Transferencia y memoria.
             ["copy"] = new("copy", ReceiverShape.Register | ReceiverShape.Memory | ReceiverShape.Port, 1, 1, FlagEffect.Preserve),
-            ["copyUnsigned"] = new("copyUnsigned", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),
-            ["copySigned"] = new("copySigned", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),
-            ["loadAddress"] = new("loadAddress", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),
             ["exchange"] = new("exchange", ReceiverShape.Register | ReceiverShape.Memory, 1, 1, FlagEffect.Preserve),
             ["conditionalCopy"] = new("conditionalCopy", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),
             ["copyBlock"] = new("copyBlock", ReceiverShape.Memory, 1, 1, FlagEffect.Preserve),
@@ -168,11 +171,8 @@ public static class VerbCatalog
                     FlagSet.Overflow | FlagSet.Sign | FlagSet.Zero | FlagSet.Adjust | FlagSet.Parity,
                     FlagSet.None)),
             ["negate"] = new("negate", ReceiverShape.Register | ReceiverShape.Memory, 0, 0, new FlagEffect(FlagSet.Arithmetic, FlagSet.None)),
-            ["multiply"] = Multiply("multiply", ReceiverShape.Register | ReceiverShape.Memory, 1),
-            ["multiplyWide"] = Multiply("multiplyWide", ReceiverShape.Pair, 1),
+            ["multiply"] = Multiply("multiply", ReceiverShape.Pair, 1),
             ["divide"] = Divide("divide"),
-            ["divideSigned"] = Divide("divideSigned"),
-            ["signExtend"] = new("signExtend", ReceiverShape.Pair, 0, 0, FlagEffect.Preserve),
 
             // 5.3 Lógica y manipulación de bits.
             ["and"] = Logic("and"),
@@ -182,13 +182,19 @@ public static class VerbCatalog
             ["not"] = new("not", ReceiverShape.Register | ReceiverShape.Memory, 0, 0, FlagEffect.Preserve),
             ["shiftLeft"] = Shift("shiftLeft"),
             ["shiftRightLogical"] = Shift("shiftRightLogical"),
-            ["shiftRightArithmetic"] = Shift("shiftRightArithmetic"),
             ["rotateLeft"] = Rotate("rotateLeft"),
             ["rotateRight"] = Rotate("rotateRight"),
             ["testBit"] = BitFlag("testBit"),
             ["setBit"] = BitFlag("setBit"),
             ["clearBit"] = BitFlag("clearBit"),
             ["toggleBit"] = BitFlag("toggleBit"),
+            ["bitExtract"] = new(
+                "bitExtract",
+                ReceiverShape.Register,
+                2,
+                2,
+                // SHRX+MOVZX: el contrato de Fase 1 declara que frf no cambia.
+                FlagEffect.Preserve),
 
             // 5.4 Pila.
             ["push"] = new("push", ReceiverShape.Stack, 1, 1, FlagEffect.Preserve),
@@ -200,7 +206,7 @@ public static class VerbCatalog
             ["flowJump"] = new("flowJump", ReceiverShape.Ipr, 1, 1, FlagEffect.Preserve),
             ["flowCall"] = new("flowCall", ReceiverShape.Ipr, 1, 1, new FlagEffect(FlagSet.None, FlagSet.All)),
             ["flowStackJump"] = new("flowStackJump", ReceiverShape.Ipr, 0, 0, FlagEffect.Preserve),
-            ["flowLoop"] = new("flowLoop", ReceiverShape.Ipr, 1, 1, FlagEffect.Preserve),
+            ["flowLoop"] = new("flowLoop", ReceiverShape.Pair, 1, 1, FlagEffect.Preserve),
 
             // 5.6 Control bare metal y puertos.
             ["noOperation"] = new("noOperation", ReceiverShape.Cpu, 0, 0, FlagEffect.Preserve),
@@ -209,13 +215,8 @@ public static class VerbCatalog
 
             // 2.3 Manipulación directa de banderas.
             ["carry"] = FlagState("carry", FlagSet.Carry),
-            ["parity"] = FlagState("parity", FlagSet.Parity),
-            ["adjust"] = FlagState("adjust", FlagSet.Adjust),
-            ["zero"] = FlagState("zero", FlagSet.Zero),
-            ["sign"] = FlagState("sign", FlagSet.Sign),
             ["interrupt"] = FlagState("interrupt", FlagSet.Interrupt),
             ["direction"] = FlagState("direction", FlagSet.Direction),
-            ["overflow"] = FlagState("overflow", FlagSet.Overflow),
         };
 
         return definitions;

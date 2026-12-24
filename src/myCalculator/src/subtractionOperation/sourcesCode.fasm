@@ -4,11 +4,11 @@ subtractionOperation
 
             rt.define(d -> {
                 d.id(restar)
-                d.returns(Gpr0)
-                d.run((arg1<Bit:64>, arg2<Bit:64>) -> {
-                    Gpr0.copy(arg1)
-                    Gpr0.sub(arg2)
-                    Ipr.flowStackJump()
+                d.returns(gpr0)
+                d.run((arg1<bit:64>, arg2<bit:64>) -> {
+                    gpr0.copy(arg1)
+                    gpr0.sub(arg2)
+                    ipr.flowStackJump()
                 })
             })
 

@@ -1,0 +1,16 @@
+demoRoto
+    .data(dt -> {
+        dt.define<>
+    })
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.returns(gpr0)
+                d.run(() -> {
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

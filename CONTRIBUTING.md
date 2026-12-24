@@ -118,8 +118,8 @@ Cada proyecto publicable se versiona por separado: `core` (`FluentASM.Core`), `c
 
 El proyecto sigue convenciones consistentes tanto en el código C# del compilador como en el código `.fasm`:
 
-- **Registros y unidades del lenguaje:** `PascalCase` (`Gpr0`, `Frf`, `Ipr`, `Stack`, `Cpu`, `Bit`, `Byte`).
-- **Verbos, atributos y vistas:** `camelCase` (`copy`, `add`, `low32`, `flowCall`, `flowStackJump`).
+- **Registros de propósito general:** `gpr` + índice en `camelCase` (`gpr0`–`gpr15`); las unidades de estado `ipr` y `frf` en minúsculas; las magnitudes en minúsculas (`bit`, `byte`, `kiloByte`…); la unidad `Stack` en `PascalCase` y `cpu` en minúsculas; los puertos con nombre del catálogo fijo en minúsculas (`port.com1`, `port.com2`).
+- **Verbos, miembros y porciones:** `camelCase` y operador `:` (`copy`, `add`, `flowCall`, `gpr0:32`, `gpr0:8..15`, `numA.value`, `numA.value.length`, `numA.address`, `signos:0.value`, `signos:0..1.value`).
 - **Identificadores de usuario (`.fasm`) y variables locales (C#):** `camelCase` (`miCalculadoraCli`, `numA`, `sumar`, `valorOrigen`).
 - **Etiquetas locales (`.fasm`):** `@` + `camelCase` (`@bucle`, `@fin`).
 - **Comentarios:** `//` hasta fin de línea o `/* ... */` en bloque.
@@ -132,15 +132,15 @@ El proyecto sigue convenciones consistentes tanto en el código C# del compilado
 
 | Categoría | Nombres en FluentASM |
 |---|---|
-| Transferencia y memoria | `copy`, `copyUnsigned`, `copySigned`, `loadAddress`, `exchange`, `conditionalCopy`, `copyBlock`, `fillBlock` |
-| Aritmética | `add`, `sub`, `addWithCarry`, `subWithBorrow`, `increment`, `decrement`, `negate`, `multiply`, `multiplyWide`, `divide`, `divideSigned`, `signExtend`, `compare` |
-| Lógica y bits | `and`, `or`, `xor`, `not`, `test`, `shiftLeft`, `shiftRightLogical`, `shiftRightArithmetic`, `rotateLeft`, `rotateRight`, `testBit`, `setBit`, `clearBit`, `toggleBit` |
-| Banderas (`Frf`) | `carry`, `direction`, `interrupt`, condiciones (`zero`, `carry`, `sign`, `overflow`, `parity`, y alias legibles `equal`, `notEqual`, `less`, `greater`, `below`, `above`) |
+| Transferencia y memoria | `copy`, `exchange`, `conditionalCopy`, `copyBlock`, `fillBlock` |
+| Aritmética | `add`, `sub`, `addWithCarry`, `subWithBorrow`, `increment`, `decrement`, `negate`, `multiply`, `divide`, `compare` |
+| Lógica y bits | `and`, `or`, `xor`, `not`, `test`, `shiftLeft`, `shiftRightLogical`, `rotateLeft`, `rotateRight`, `testBit`, `setBit`, `clearBit`, `toggleBit` |
+| Banderas (`frf`) | `carry`, `direction`, `interrupt`, condiciones (`zero`, `carry`, `overflow`, `parity`, y alias legibles `equal`, `notEqual`, `below`, `belowOrEqual`, `above`, `aboveOrEqual`) |
 | Pila (`Stack`) | `Stack.push`, `pop(Stack)`, `Stack.reserve`, `Stack.release` |
-| Control de flujo (`Ipr`) | `flowJump`, `flowCall`, `flowStackJump`, `flowLoop` |
-| Hardware (*bare metal*) | `Cpu.noOperation`, `Cpu.pause`, `Cpu.halt`, `Port[...]` |
+| Control de flujo (`ipr`) | `flowJump`, `flowCall`, `flowStackJump`, `flowLoop` |
+| Hardware (*bare metal*) | `cpu.noOperation`, `cpu.pause`, `cpu.halt`, `port.com1`, `port.com2` |
 
-**Nombres prohibidos (legacy o descartados):** `Rax`, `Eax`, `Rcx`–`R15`, `RIP`, `rFlags`/`RFLAGS`, `Mov`, `Alu`/`.alu`, `subNoWrite`, `andNoWrite`, `Gpr.mult<2,0>`, `Push`, `Pop`, `stackWrite`, `stackRead`, `Jmp`, `Je`–`Jnp`, `Call`, `Ret`, `Nop`, `Hlt`, `Movzx`, `Movsx`, `Lea`.
+**Nombres prohibidos (legacy o descartados):** `Ipr`/`Frf` (usar `ipr`/`frf`), `Gpr0`–`Gpr15` (usar `gpr0`–`gpr15`), `Rax`, `Eax`, `Rcx`–`R15`, `RIP`, `rFlags`/`RFLAGS`, `.low32`/`.low16`/`.low8`/`.high8` (usar `:32`, `:16`, `:8`, `:8..15`), nombres e instrucciones con signo (`IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD`, `SAR`, `JL`/`JGE`/`JLE`/`JG`, `JS`/`JNS`, condiciones `frf.sign`/`frf.less`/`frf.lessOrEqual`/`frf.greater`/`frf.greaterOrEqual`) y verbos descartados (`copyUnsigned`, `multiplyWide`, `divideSigned`, `signExtend`), `loadAddress` (usar `gprN.copy(símbolo.address)`), la sintaxis de corchetes `[...]`/`Port[...]` (usar `.value`/`.address`/posición o `port.comN`), `Mov`, `Alu`/`.alu`, `subNoWrite`, `andNoWrite`, `Gpr.mult<2,0>`, `Push`, `Pop`, `stackWrite`, `stackRead`, `Jmp`, `Je`–`Jnp`, `Call`, `Ret`, `Nop`, `Hlt`, `Movzx`, `Movsx`, `Lea`.
 
 ## Estructura del código fuente (`src/`)
 
@@ -179,15 +179,15 @@ Las carpetas `Proposal00/` y `Proposal01/` en la raíz se conservan únicamente 
 
 ### Qué es FluentASM
 
-FluentASM es un lenguaje ensamblador moderno, práctico, seguro, eficiente y cómodo. Combina una estructura **fluida guiada por contexto (*type-state*)** con **bloques `{}` legibles**, midiendo toda información físicamente en **`Bit:N`** y **`Byte:N`** y traduciendo directamente a **código máquina nativo** sin máquina virtual ni *runtime*.
+FluentASM es un lenguaje ensamblador moderno, práctico, seguro, eficiente y cómodo. Combina una estructura **fluida guiada por contexto (*type-state*)** con **bloques `{}` legibles**, midiendo toda información físicamente en **`bit:N`** y **`byte:N`** y traduciendo directamente a **código máquina nativo** sin máquina virtual ni *runtime*.
 
 ### Principios rectores
 
-1. **Claridad y honestidad física.** Prefiere `Gpr0.copy(Gpr1)` sobre `mov rax, rcx`. Todo constructo refleja lo que ocurre físicamente en la CPU.
-2. **Estructura *type-state* + bloques legibles.** La cabecera del programa sigue un flujo guiado por el nombre del proyecto (`Proyecto.data(...).execute(...).initialize()`), con un argumento por método fluido (comas solo en listas homogéneas). Adentro, bloques `{}` claros: sin `()` señala estado/ventana (`Gpr0.low32`), con `()` ejecuta una instrucción real (`Gpr0.copy(...)`).
-3. **Un solo modelo físico (`Bit` / `Byte`).** Sin abstracciones como `int`, `float`, `string` o `struct`.
+1. **Claridad y honestidad física.** Prefiere `gpr0.copy(gpr1)` sobre `mov rax, rcx`. Todo constructo refleja lo que ocurre físicamente en la CPU.
+2. **Estructura *type-state* + bloques legibles.** La cabecera del programa sigue un flujo guiado por el nombre del proyecto (`Proyecto.data(...).execute(...).initialize()`), con un argumento por método fluido (comas solo en listas homogéneas). Adentro, bloques `{}` claros: sin `()` señala estado/porción (`gpr0:32`, `frf.zero`), con `()` ejecuta una instrucción real (`gpr0.copy(...)`).
+3. **Un solo modelo físico (`bit` / `byte`).** Sin abstracciones como `int`, `float`, `string` o `struct`.
 4. **Principio de Garantía de Completitud y cero datos duros en ejecución.** Las plantillas aportan valores predeterminados explícitos. Dentro de `.execute(...)` no se escriben datos literales mágicos: el estado base limpio se expresa con `defaultValue`, y los valores reales viven en `.data(...)` o recursos externos.
-5. **Seguridad Tipo 1 y eficiencia.** Cero código oculto en tiempo de ejecución. El compilador valida tamaños, vistas, banderas válidas y contratos de llamada antes de emitir bytes.
+5. **Seguridad Tipo 1 y eficiencia.** Cero código oculto en tiempo de ejecución. El compilador valida tamaños, porciones, banderas válidas y contratos de llamada antes de emitir bytes.
 6. **Libertad *bare metal* y evolución multi-CPU.** Se diseña libre de ataduras a sistemas operativos existentes, implementando primero x64 real y extrayendo el estándar multi-arquitectura al sumar una segunda CPU.
 
 ### Qué FluentASM NO es
@@ -218,20 +218,20 @@ FluentASM es un lenguaje ensamblador moderno, práctico, seguro, eficiente y có
 
 | Concepto | Registro físico asignado |
 |---|---|
-| Entrada 1 | `Gpr1` |
-| Entrada 2 | `Gpr2` |
-| Entrada 3 | `Gpr8` |
-| Entrada 4 | `Gpr9` |
-| Retorno principal | `Gpr0` |
-| Puntero de pila | `Gpr4` (`Stack`) |
-| Puntero de marco | `Gpr5` |
+| Entrada 1 | `gpr1` |
+| Entrada 2 | `gpr2` |
+| Entrada 3 | `gpr8` |
+| Entrada 4 | `gpr9` |
+| Retorno principal | `gpr0` |
+| Puntero de pila | `gpr4` (`Stack`) |
+| Puntero de marco | `gpr5` |
 
 ### Contratos de llamada y pila
 
-- Las llamadas se escriben con contrato visible: `Ipr.flowCall(c -> c.target(rutina).inputs(...).output(...))` (o `Ipr.flowCall(rutina)` si no tiene entradas ni salida).
+- Las llamadas se escriben con contrato visible: `ipr.flowCall(c -> c.target(rutina).inputs(...).output(...))` (o `ipr.flowCall(rutina)` si no tiene entradas ni salida).
 - Al salir de `flowCall`, el compilador **invalida lógicamente** los registros usados como entrada para evitar lecturas accidentales (sin emitir instrucciones ocultas).
-- Toda rutina declara su retorno (`d.returns(...)`), recibe alias tipados en `d.run(...)` si tiene entradas, y cierra explícitamente con `Ipr.flowStackJump()` o `Cpu.halt()`.
-- La pila crece hacia abajo y debe estar alineada a 16 bytes al ejecutar `Ipr.flowCall(...)`.
+- Toda rutina declara su retorno (`d.returns(...)`), recibe alias tipados en `d.run(...)` si tiene entradas, y cierra explícitamente con `ipr.flowStackJump()` o `cpu.halt()`.
+- La pila crece hacia abajo y debe estar alineada a 16 bytes al ejecutar `ipr.flowCall(...)`.
 
 
 ## Pipeline del compilador y Diagnósticos (Fase 1)
@@ -245,7 +245,7 @@ FluentASM es un lenguaje ensamblador moderno, práctico, seguro, eficiente y có
 | Etapa | Invariante al terminar |
 |---|---|
 | Léxico y Sintáctico | Árbol sintáctico válido siguiendo el flujo *type-state* y bloques |
-| Validador Tipo 1 / ATM | Sin datos duros en `.execute`, anchos `Bit`/`Byte` consistentes, contratos `flowCall` y banderas `Frf` verificados |
+| Validador Tipo 1 / ATM | Sin datos duros en `.execute`, anchos `bit`/`byte` consistentes, contratos `flowCall` y banderas `frf` verificados |
 | Layout | Cada rutina y símbolo tiene `Offset`; saltos `rel8`/`rel32` convergidos de forma determinista |
 | Codificación y Emisión | Codificación más corta determinista; todas las relocalizaciones resueltas |
 
@@ -255,7 +255,7 @@ FluentASM es un lenguaje ensamblador moderno, práctico, seguro, eficiente y có
 |---|---|
 | `FASM1xxx` | Léxico y sintáctico |
 | `FASM2xxx` | Programa, símbolos, secciones y datos duros en `.execute` |
-| `FASM3xxx` | ATM (`Bit`/`Byte`), registros, vistas y banderas |
+| `FASM3xxx` | ATM (`bit`/`byte`), registros, porciones y banderas |
 | `FASM4xxx` | Operandos, direccionamiento, verbos y flujo |
 | `FASM5xxx` | Contratos de llamada (`flowCall`), pila y alineación |
 | `FASM9xxx` | Errores internos del compilador |
@@ -308,7 +308,7 @@ Una vez que el compilador de Fase 1 genere y ejecute binarios reales, se incorpo
 
 1. **Un concepto, un nombre.** Los sinónimos antiguos se rechazan como legacy.
 2. **Definir por lo que hace físicamente.** Entradas, salidas y efecto observable.
-3. **Anchos siempre explícitos.** `Bit:N` o `Byte:N`; nunca "palabra" ni "entero" a secas.
+3. **Anchos siempre explícitos.** `bit:N` o `byte:N`; nunca "palabra" ni "entero" a secas.
 4. **Sin `()` = parte o estado; con `()` = acción ejecutada.**
 
 
@@ -319,7 +319,7 @@ Una decisión que afecte a más de un archivo (formato, sintaxis, arquitectura d
 Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` o `plan-`. Estos **no se suben al origen**.
 
 
-### Decisión 0007 — Pacto de Diseño v1: *Type-State* fluido, `Bit`/`Byte`, Seguridad Tipo 1 y x64 *Bare Metal* (2026-11-17)
+### Decisión 0007 — Pacto de Diseño v1: *Type-State* fluido, `bit`/`byte`, Seguridad Tipo 1 y x64 *Bare Metal* (2026-11-17)
 
 *(Reemplaza la Decisión 0006 y resuelve las contradicciones entre `Proposal00` y `Proposal01`).*
 
@@ -327,9 +327,9 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
 
 **Decisión:**
 1. **Estructura:** Raíz igual al nombre del proyecto (`.fproj`), flujo *type-state* (`Proyecto.data(...).execute(...).initialize()`) con bloques `{}` y un argumento por método fluido (comas solo en listas homogéneas).
-2. **Modelo de datos:** Solo `Bit:N` y `Byte:N` (+ múltiplos). Sin datos duros en `.execute(...)`; se usa `defaultValue` para el estado limpio en código y `.data(...)` (`.value(...)` o recursos) para valores concretos.
-3. **Contratos y llamadas:** Verbo unificado `destino.verbo(fuente)` y llamadas visibles `Ipr.flowCall(c -> c.target(...).inputs(...).output(...))` con invalidación lógica de entradas al retornar.
-4. **Alcance Fase 1:** x64 *bare metal* (incluyendo `Cpu.halt()`, `Frf.interrupt()` y `Port[...]`), `.fproj`/`.fworkspace` en texto simple legible, diferiendo binarios de producto, `fasm_admin`, `fasm.fdoc`, IDE, SIMD/x87 y multi-CPU a fases posteriores.
+2. **Modelo de datos:** Solo `bit:N` y `byte:N` (+ múltiplos). Sin datos duros en `.execute(...)`; se usa `defaultValue` para el estado limpio en código y `.data(...)` (`.value(...)` o recursos) para valores concretos.
+3. **Contratos y llamadas:** Verbo unificado `destino.verbo(fuente)` y llamadas visibles `ipr.flowCall(c -> c.target(...).inputs(...).output(...))` con invalidación lógica de entradas al retornar.
+4. **Alcance Fase 1:** x64 *bare metal* (incluyendo `cpu.halt()`, `frf.interrupt()` y `Port[...]`), `.fproj`/`.fworkspace` en texto simple legible, diferiendo binarios de producto, `fasm_admin`, `fasm.fdoc`, IDE, SIMD/x87 y multi-CPU a fases posteriores.
 
 **Consecuencias:**
 - **Ganancia:** Lenguaje coherente, predecible, seguro en tiempo de compilación (Tipo 1), alineado con el flujo creativo *type-state* y viable para implementar en .NET desde el día uno.
@@ -471,7 +471,7 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
 * **Contexto:** F2B necesita validar de extremo a extremo el flujo `F5` / `/run` (formateo, guardado, compilación, empaquetado `.img` y lanzamiento de QEMU) con un proyecto que produzca salida observable por COM1. `src/miCalculadoraCli` conserva su valor como ejemplo mínimo de compilación y llamada entre rutinas, pero no escribe por el puerto serie, así que una consola vacía no distingue un arranque correcto de un fallo silencioso. Los `samples` de `FluentASM.Sample` son entradas estables de las comprobaciones byte a byte del compilador y no deben usarse como banco de pruebas libre. El modo multi-proyecto con `.fworkspace` pertenece a F2C y todavía no está disponible.
 * **Decisión:**
   1. **Un solo proyecto, no un workspace:** `src/fSample/` contiene un único proyecto (`fSample.fproj` + `sourcesCode.fasm`) pensado para abrirse y ejecutarse manualmente desde el IDE. No introduce `.fworkspace`, no agrupa varios proyectos y no se añade a `FluentASM.slnx`.
-  2. **Ejemplo integral y observable:** el programa declara datos y una cadena ASCII terminada en NUL, usa una rutina con contrato (`imprimirCadena`), un bucle con direccionamiento indirecto, una llamada a `sumar`, aritmética, división, `Stack.push` / `pop` y salida por COM1 (`0x03F8`), y termina con `Cpu.halt()`. La salida esperada es `FluentASM bare metal en QEMU` y `10 + 20 = 30`.
+  2. **Ejemplo integral y observable:** el programa declara datos y una cadena ASCII terminada en NUL, usa una rutina con contrato (`imprimirCadena`), un bucle con direccionamiento indirecto, una llamada a `sumar`, aritmética, división, `Stack.push` / `pop` y salida por COM1 (`0x03F8`), y termina con `cpu.halt()`. La salida esperada es `FluentASM bare metal en QEMU` y `10 + 20 = 30`.
   3. **Separación de responsabilidades:** `src/miCalculadoraCli` se conserva sin cambios como ejemplo mínimo; `src/FluentASM.Sample/samples/` sigue siendo el banco estable de validación automática; `src/fSample/` es el banco manual de F2B.
   4. **Artefactos generados:** `fSample.x64` y `fSample.img` se generan con el flujo normal y quedan ignorados por `.gitignore` (`*.x64`, `*.img`); no se versionan binarios.
 * **Consecuencias:** F2B dispone de una validación manual reproducible con salida visible en QEMU sin alterar los ejemplos existentes ni anticipar el modelo multi-proyecto de F2C; los samples automáticos y los ejemplos de usuario quedan claramente separados.
@@ -542,8 +542,8 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
 
 * **Contexto:** el compilador ya emite x64 real y el lenguaje se define en una capa común (`FLUENT_SYNTAX.md`) con una implementación específica (`FLUENT_SYNTAX_X64.md`). Para incorporar ARM64 o RISC-V sin crear lenguajes distintos, hace falta separar lo portable de lo físico y fijar cómo se expone una capacidad exclusiva de una CPU.
 * **Decisión:**
-  1. **Un solo lenguaje:** no se bifurca la sintaxis por arquitectura. El núcleo común define estructura, `Bit`/`Byte`, contratos, diagnósticos y verbos comunes; cada arquitectura tiene su documento con registros, codificaciones, banderas, alineación y convención de llamada.
-  2. **Descriptor de target:** el compilador consume una descripción por arquitectura (registros, vistas, verbos, encoding, flags, endianness, memoria, llamadas, layout e intrínsecos). El `.fproj` selecciona el target mediante `architecture`.
+  1. **Un solo lenguaje:** no se bifurca la sintaxis por arquitectura. El núcleo común define estructura, `bit`/`byte`, contratos, diagnósticos y verbos comunes; cada arquitectura tiene su documento con registros, codificaciones, banderas, alineación y convención de llamada.
+  2. **Descriptor de target:** el compilador consume una descripción por arquitectura (registros, porciones, verbos, encoding, flags, endianness, memoria, llamadas, layout e intrínsecos). El `.fproj` selecciona el target mediante `architecture`.
   3. **Intrínsecos explícitos:** una instrucción o recurso exclusivo se expone con un verbo documentado y diagnosticable. Si el target no lo soporta, se rechaza; no hay traducción silenciosa ni respaldo oculto que cambie el resultado observable.
   4. **Mismo resultado observable:** un programa escrito solo con el núcleo común debe producir el mismo resultado en todas las arquitecturas soportadas. La verificación se hace ejecutando cada imagen en su entorno real o emulado, no comparando bytes entre ISAs.
   5. **Imagen plana por target:** cada arquitectura conserva la regla de la Decisión 0023: entrada en el offset 0, secciones contiguas y mapa externo exacto.
@@ -660,6 +660,45 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   5. **Correcciones rápidas:** se aplican desde la paleta; no se pierde la acción.
   6. **Reversible:** reactivar la tarjeta es cambiar `FlyoutEnabled` a `true`.
 * **Consecuencias:** se pierde la consulta de detalle al pasar el puntero o mover el caret; la información sigue disponible en la paleta y el resumen en el dock. La escritura y el IntelliSense dejan de competir con la tarjeta. La reactivación exige una superficie que no robe el foco, que no reaparezca tras `Esc` y que no se abra en cada cambio de selección. El detalle ejecutable vive en `plan-0014-deshabilitar-tarjeta-diagnostico.md` y en el issue #70, sub-issue de #69.
+
+### Decisión 0035 — Creación de proyectos y workspaces desde el CLI (2026-12-20)
+
+* **Contexto:** `FluentASM.Build` compila `.fproj`/`.fworkspace` y `FluentASM.Projects` lee el texto simple, pero no existía ninguna forma soportada de producirlo: los ejemplos del repositorio están escritos a mano. Un `.fproj` válido exige `name` igual al nombre del archivo en camelCase, una única `kind = application` con `entryPoint`/`output` y partes sin ellos; un `.fworkspace` exige rutas `src/<proyecto>/<proyecto>.fproj`, al menos una parte y arquitectura compartida. `plan-0006` §4A necesita además un serializador de texto canónico del que partir para convertir los formatos a binario.
+* **Decisión:**
+  1. **Generadores en `FluentASM.Projects`:** `ProjectScaffold` y `WorkspaceScaffold` escriben el texto simple y el CLI solo traduce argumentos y presenta el resultado. La creación queda en una única superficie reutilizable por el futuro comando del IDE.
+  2. **Sin sobrescritura:** si el destino existe, se emite `FASM2202` y no se escribe nada. Nombres, entrada, salida y lista de partes se validan antes de crear el primer archivo.
+  3. **Plantilla mínima que compila:** proyecto simple y parte usan solo `.execute(...)` y `.initialize()`, las secciones obligatorias; `.data` es opcional y no se incluye. La aplicación define `main` y cada parte `<nombre>Run`, de modo que la composición no choca símbolos.
+  4. **CLI:** `fluentasm new <nombre> [--arch x64] [--entry <rutina>] [--output <archivo.x64>] [--dir <carpeta>]` y `fluentasm new workspace <nombre> --app <nombre> --part <nombre>...`. La salida es determinista: orden fijo, LF, UTF-8 sin BOM y sin marcas de tiempo.
+  5. **Diagnósticos `FASM2201`–`FASM2206`:** rango propio de la creación, separado de `FASM20xx` (`.fproj`) y `FASM21xx` (`.fworkspace`): nombre inválido, destino existente, nombre duplicado, falta de parte, arquitectura no soportada y fallo de escritura.
+  6. **Validación en `FluentASM.Sample`:** genera proyecto simple y workspace en directorios temporales, los relee, compila o publica en memoria, comprueba determinismo y rechazo de sobrescritura. No se crea proyecto de tests.
+  7. **Límite con Fase 4:** no se crean Partes `.bin`, exports/imports ni `fasm_admin`. El generador de texto es la base canónica de la conversión texto ↔ binario de `plan-0006` §4A; el comando de IDE «Nuevo proyecto…» queda para una decisión propia.
+* **Consecuencias:** `fluentasm new` y `fluentasm new workspace` producen proyectos que se leen, compilan y publican sin edición manual. Los diagnósticos de creación no se confunden con errores de archivo. El detalle ejecutable vive en `plan-0010-creacion-de-proyectos.md`.
+
+### Decisión 0036 — `copy` unificado con extensión a ceros y retirada de `copyUnsigned` (2026-12-21)
+
+* **Contexto:** `copy` exigía anchos iguales (`FASM3022`) y la carga de una fuente más angosta en un registro más ancho quedaba exclusivamente en `copyUnsigned` (`MOVZX`). Ese verbo venía de la pareja `copyUnsigned`/`copySigned`; al retirarse las operaciones con signo, el adjetivo «unsigned» dejó de contrastar con nada y sugería una operación con signo inexistente. Además, x86-64 ya pone a cero los 32 bits altos al escribir un registro de 32 bits: tratar 32→64 distinto de 8/16→64 era una excepción innecesaria a la regla arquitectónica. En `src/fSample` la impresión de `hola` dependía de cargar bytes sueltos en un registro de 64 bits y el análisis mostró que `copy` con igual anchura no podía expresarlo sin `copyUnsigned`.
+* **Decisión:**
+  1. **Un solo verbo de transferencia:** `copy` sustituye funcionalmente a `copyUnsigned`. `copyUnsigned` se retira de `VerbCatalog`, `FlowValidator`, del codificador y de la metadata del catálogo; `Movzx` legacy y `copyUnsigned` se diagnostican como nombres legacy/descartados (`FASM3012`) sugiriendo `copy`.
+  2. **Cargas a registro:** si la fuente es más angosta que el destino, `copy` rellena con ceros la parte alta. 8→16/32/64 y 16→32/64 emiten `MOVZX` (`0F B6`/`0F B7`, con `REX.W` cuando el destino es de 64 bits); 32→64 emite `MOV r32, r/m32` porque la arquitectura ya pone a cero los 32 bits superiores; igual anchura emite `MOV` normal.
+  3. **Sin truncamiento silencioso:** si la fuente es más ancha que el destino registral, `copy` emite `FASM3022` y no genera imagen. El validador de tipos decide el ancho y el codificador vuelve a comprobar que la fuente quepa antes de emitir bytes.
+  4. **Almacenes (registro → memoria):** la capacidad del destino manda y la fuente debe caber en ella (`FASM3022` si no cabe). Si la fuente es más angosta, se escriben solo sus bytes en memoria; no se rellena el resto con ceros (para eso existe `fillBlock`). El codificador usa el ancho de la fuente, no el de la capacidad, para no escribir bytes de más.
+  5. **Regla x86-64 generalizada:** la extensión con ceros forma parte de `copy` como una sola regla y no como una excepción por ancho; no se reintroducen `copySigned` ni operaciones con signo.
+  6. **Validación y documentación:** `FLUENT_SYNTAX_X64.md` y `FLUENT_SYNTAX.md` describen `copy` como único verbo de transferencia; `FluentASM.Sample` cubre la extensión 8/16→64 y 32→64 (bytes esperados y ejecución en CPU real), el almacén parcial, `FASM3022` por fuente más ancha o que no cabe y el rechazo de `copyUnsigned`.
+  7. **Alcance:** el cambio se limita a `FluentASM.Core`, `FluentASM.Build`, `FluentASM.Compiler`, `FluentASM.Projects`, `FluentASM.Sample` y documentación; no modifica `FluentASM_IDE*` ni `FluentASM.Lsp`.
+* **Consecuencias:** desaparece un verbo redundante y su nombre engañoso; `copy` aplica la misma regla de extensión que la CPU usa entre 32 y 64 bits y rechaza explícitamente cualquier truncamiento. El detalle ejecutable vive en `FLUENT_SYNTAX_X64.md` §5 y en los samples `copy*.fasm`.
+
+### Decisión 0037 — Magnitudes y `cpu` en minúsculas, `add(bit:N)`, `bitExtract` y descriptor de CPU (2026-12-23)
+
+* **Contexto:** el rediseño de memoria dejaba la superficie del lenguaje con magnitudes en `PascalCase` (`Bit:N`, `Byte:N`) y la unidad de control `Cpu`, en tensión con el resto de nombres canónicos en minúsculas (`gprN`, `frf`, `ipr`, `port.comN`). Además, dos huecos del catálogo impedían expresar patrones bare metal básicos: no se podía sumar una constante de compilación a un registro (los literales en `.execute` son `FASM2007` y `increment()` solo suma 1) ni extraer un campo de bits con posición dinámica (las porciones `:` son fijas en compilación y `SHR` por `CL` choca con `gpr1`, contador de `flowLoop`). El conjunto de instrucciones se define a partir de la documentación de arquitectura (Intel SDM/AMD APM), no del emulador: QEMU es herramienta de pruebas y se configura con `-cpu max` para aproximar la ISA, pero los huecos del emulador se documentan sin recortar el lenguaje.
+* **Decisión:**
+  1. **Magnitudes y `cpu` en minúsculas:** los nombres canónicos son `bit`, `byte`, `kiloBit`…`teraByte` y `cpu`. Las formas legacy (`Bit`, `Byte`, …, `Cpu`) están prohibidas y se diagnostican con `FASM3012` y sugerencia al nombre canónico; el léxico las tokeniza como magnitud/unidad canónica para conservar un solo diagnóstico claro. `Stack` conserva su `PascalCase` histórico. Los miembros internos de C# (`MagnitudeKind.Bit`, `RegisterUnit.Cpu`) no cambian: solo se renombra la superficie del lenguaje.
+  2. **`add(bit:N)`:** forma inmediata de `add` con `ADD r/m, imm8` (`83 /0 ib` con `REX.W` cuando el registro es de 64 bits). `bit:N` es cantidad, no ancho (coherente con `shiftLeft(bit:N)` y `testBit(bit:N)`); el rango es `bit:1`…`bit:127` (`FASM3024` fuera de él) y las banderas se actualizan igual que en `add` entre registros.
+  3. **`bitExtract<bit:N>(from origen start posicion)`:** extrae al destino un campo de `N ∈ {8, 16, 32}` bits del origen empezando en la posición (en bits) que indica un registro; el destino recibe los `N` bits y ceros en el resto, y `origen`/`posicion` no cambian (`frf` tampoco). Los tres operandos son registros completos `gpr0`–`gpr15` (`FASM4001` con porción `:`; `FASM3024` con ancho inválido). La posición envuelve mod 64 (Seguridad Tipo 1, documentada). En x64 emite la secuencia fija `SHRX` (VEX `C4 … F2 0F38 W1 F7 /r`, BMI2) + zero-extend unificado (`MOVZX r64, r8`/`MOVZX r64, r16`/`MOV r32, r32`). `from`/`start` son palabras contextuales reservadas.
+  4. **Descriptor de CPU en `.fproj`:** las claves `cpu = baseline | haswell | max` y `features = bmi1,bmi2,avx2` describen el nivel de características de ISA del target (valor desconocido: `FASM2022`). Sin declararlo se asume `baseline` (x86-64 base, sin BMI2). `bitExtract` se gatea contra BMI2: sin la característica el compilador rechaza con `FASM4027` y **no emula** la instrucción. El descriptor viaja por `FluentProject.CpuTarget` → `SemanticAnalyzer.Analyze(…, target)` → validadores; el arnés de samples compila con `CpuTarget.Max`.
+  5. **Advertencia `gpr2` (`FASM4028`):** el codificador emite `MOV DX, imm16` para `port.com1`/`port.com2` (dirección > `0xFF`) y pisa `gpr2`; si la posición de `bitExtract` es `gpr2` y la rutina usa puertos se emite una advertencia (único diagnóstico de severidad `Warning` del compilador hasta ahora).
+  6. **QEMU `-cpu max` con fuente de verdad compartida:** los tres lanzadores (CLI `--qemu`, IDE `QemuRunnerService` y arnés `RunQemu`) pasan `-cpu max` desde `FluentASM.Core.Execution.QemuRuntime`. Se descartan `-machine q35`, `-m 4G`, `-smp 4` y `-enable-kvm`/`-cpu host` (KVM es solo Linux y ataría el target a la CPU del anfitrión).
+  7. **Validación:** bytes exactos y determinismo de `SHRX`/`ADD imm8` (incluido `gpr8`–`gpr15` vía VEX/REX) en `FluentASM.Sample` (`bitExtractDemo`), ejecución en CPU real del anfitrión y arranque bare metal en QEMU con `-cpu max` que emite `hola` por COM1 (`bitExtractSerial`), negativos de ancho, operando, target sin BMI2 e inmediato fuera de rango, y magnitud legacy. La codificación de `SHRX` se contrastó byte a byte con NASM (`shrx rax, rbx, rcx` → `C4 E2 F3 F7 C3`).
+* **Consecuencias:** la superficie del lenguaje es uniforme en minúsculas y el catálogo cierra los huecos de constantes y posición dinámica sin corchetes ni registros auxiliares; el gateo por descriptor hace que el lenguaje sea portable por construcción (cada arquitectura declara sus características) y QEMU queda configurado para ejecutar todo lo que el compilador emite. El detalle ejecutable vive en `FLUENT_SYNTAX_X64.md` §5.2–§5.3, §7.6 y §8, y en `proposal-0037-bitExtract.md`.
 
 ## CI-CD (Integración y Despliegue Continuos)
 

@@ -4,19 +4,19 @@ entradaTardia
 
             rt.define(d -> {
                 d.id(preparar)
-                d.returns(Gpr0)
+                d.returns(gpr0)
                 d.run(() -> {
-                    Gpr0.copy(defaultValue)
-                    Ipr.flowStackJump()
+                    gpr0.copy(defaultValue)
+                    ipr.flowStackJump()
                 })
             })
 
             rt.define(d -> {
                 d.id(main)
-                d.returns(Gpr0)
+                d.returns(gpr0)
                 d.run(() -> {
-                    Gpr0.copy(defaultValue)
-                    Ipr.flowStackJump()
+                    gpr0.copy(defaultValue)
+                    ipr.flowStackJump()
                 })
             })
 

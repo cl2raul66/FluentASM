@@ -1,0 +1,13 @@
+puertoDesconocido
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    port.com3.copy(gpr0:8)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

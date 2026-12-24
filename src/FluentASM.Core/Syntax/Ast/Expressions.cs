@@ -29,7 +29,7 @@ public sealed record StringLiteralSyntax(
 public sealed record DefaultValueSyntax(
     Token Keyword) : ExpressionSyntax(Keyword.Span);
 
-/// <summary>Palabra contextual <c>not</c> usada como argumento (por ejemplo <c>Frf.carry(not)</c>).</summary>
+/// <summary>Palabra contextual <c>not</c> usada como argumento (por ejemplo <c>frf.carry(not)</c>).</summary>
 public sealed record NotValueSyntax(
     Token Keyword) : ExpressionSyntax(Keyword.Span);
 
@@ -37,31 +37,53 @@ public sealed record NotValueSyntax(
 public sealed record LabelReferenceSyntax(
     Token Label) : ExpressionSyntax(Label.Span);
 
-/// <summary>Magnitud física <c>Bit:N</c> o <c>Byte:N</c> (y sus múltiplos).</summary>
+/// <summary>Magnitud física <c>bit:N</c> o <c>byte:N</c> (y sus múltiplos).</summary>
 public sealed record MagnitudeSyntax(
     Token Unit,
     Token Size,
     TextSpan Span) : ExpressionSyntax(Span);
 
-/// <summary>Acceso a miembro o vista, por ejemplo <c>Gpr0.low32</c> o <c>Frf.zero</c>.</summary>
+/// <summary>Porción de bits de un registro de propósito general, por ejemplo <c>gpr0:32</c> o <c>gpr0:8..15</c>.</summary>
+public sealed record RegisterSliceSyntax(
+    Token Register,
+    Token Start,
+    Token? End,
+    TextSpan Span) : ExpressionSyntax(Span);
+
+/// <summary>Acceso a miembro semántico, por ejemplo <c>frf.zero</c> o <c>ipr.current</c>.</summary>
 public sealed record MemberAccessSyntax(
     ExpressionSyntax Receiver,
     Token Member,
     TextSpan Span) : ExpressionSyntax(Span);
 
-/// <summary>Operando de memoria <c>[simbolo]</c> o <c>Byte:N [base + indice*escala +/- disp]</c>.</summary>
+/// <summary>Operando de memoria <c>[simbolo]</c> o <c>byte:N [base + indice*escala +/- disp]</c>.</summary>
 public sealed record MemoryOperandSyntax(
     MagnitudeSyntax? Capacity,
     AddressExpressionSyntax Address,
     TextSpan Span) : ExpressionSyntax(Span);
 
-/// <summary>Espacio de puertos hardware <c>Port[...]</c>.</summary>
+/// <summary>Espacio de puertos hardware con la sintaxis retirada <c>Port[...]</c>.</summary>
 public sealed record PortOperandSyntax(
     Token PortKeyword,
     ExpressionSyntax Address,
     TextSpan Span) : ExpressionSyntax(Span);
 
-/// <summary>Tupla de destino <c>(Gpr2:Gpr0)</c>.</summary>
+/// <summary>Puerto hardware del catálogo fijo, por ejemplo <c>port.com1</c>.</summary>
+public sealed record NamedPortSyntax(
+    Token PortKeyword,
+    Token Name,
+    TextSpan Span) : ExpressionSyntax(Span);
+
+/// <summary>
+/// Lectura de datos con tamaño explícito <c>byte:N</c> sobre un símbolo, por
+/// ejemplo <c>byte:1 signos:0.value</c> o <c>byte:2 signos:0..1.value</c>.
+/// </summary>
+public sealed record SizedAccessSyntax(
+    MagnitudeSyntax Capacity,
+    ExpressionSyntax Source,
+    TextSpan Span) : ExpressionSyntax(Span);
+
+/// <summary>Par de registros de propósito general <c>(gpr2;gpr0)</c>.</summary>
 public sealed record RegisterPairSyntax(
     ExpressionSyntax High,
     ExpressionSyntax Low,

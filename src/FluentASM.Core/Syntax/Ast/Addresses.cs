@@ -16,7 +16,7 @@ public sealed record AddressExpressionSyntax(
     long Displacement,
     TextSpan Span) : SyntaxNode(Span);
 
-/// <summary>Registro índice con escala opcional, por ejemplo <c>Gpr1*4</c>.</summary>
+/// <summary>Registro índice con escala opcional, por ejemplo <c>gpr1*4</c>.</summary>
 public sealed record AddressIndexSyntax(
     ExpressionSyntax Register,
     ExpressionSyntax? Scale,
