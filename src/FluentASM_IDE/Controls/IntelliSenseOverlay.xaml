@@ -65,7 +65,8 @@
                                         BorderThickness="{Binding SelectedBorderThickness, Mode=OneWay}"
                                         Padding="10,6"
                                         PointerEntered="OnItemPointerEntered"
-                                        PointerPressed="OnItemPointerPressed">
+                                        PointerPressed="OnItemPointerPressed"
+                                        Tapped="OnItemTapped">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                             <controls:FluentIconView Icon="{Binding Icon}"

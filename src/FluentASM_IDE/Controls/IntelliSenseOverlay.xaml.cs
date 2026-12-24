@@ -348,9 +348,16 @@ public sealed partial class IntelliSenseOverlay : UserControl
 
     public void CommitSelected()
     {
-        if (SelectedItem is not null)
+        CompletionItem? item = SelectedItem;
+        if (item is null && DisplayedItems.Count > 0)
         {
-            ItemCommitted?.Invoke(this, SelectedItem);
+            item = DisplayedItems[0];
+            Select(item);
+        }
+
+        if (item is not null)
+        {
+            ItemCommitted?.Invoke(this, item);
         }
     }
 
@@ -453,6 +460,14 @@ public sealed partial class IntelliSenseOverlay : UserControl
     }
 
     private void OnItemPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is FrameworkElement element && element.DataContext is CompletionItem item)
+        {
+            Select(item);
+        }
+    }
+
+    private void OnItemTapped(object sender, TappedRoutedEventArgs e)
     {
         if (sender is FrameworkElement element && element.DataContext is CompletionItem item)
         {

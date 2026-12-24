@@ -650,7 +650,7 @@ public sealed partial class CodeEditorControl : UserControl
 
         _completionDebounceTimer.Stop();
         CancelPendingCompletionRequest();
-        Editor.CloseIntelliSense();
+        Editor.CloseIntelliSense("edición sin un sustituto vigente");
 
         int caretOffset = GetNormalizedCaretOffset(text, normalized);
         _lastTextChangedCaretOffset = caretOffset;
@@ -805,15 +805,26 @@ public sealed partial class CodeEditorControl : UserControl
             _completionDebounceTimer.IsEnabled &&
             caretOffset == _lastTextChangedCaretOffset;
 
-        if (!_applyingCompletion && !followsTextEdit)
+        bool programmaticSelection =
+            _isHighlighting
+            || _applyingUndo
+            || _applyingAssist
+            || _applyingCompletion;
+
+        if (!_applyingCompletion && !followsTextEdit && !programmaticSelection)
         {
             _completionDebounceTimer.Stop();
             CancelPendingCompletionRequest();
+            if (Editor.IsIntelliSenseOpen)
+            {
+                Editor.CloseIntelliSense("movimiento real del caret/selección");
+            }
         }
-
-        if (!_applyingCompletion && !followsTextEdit && Editor.IsIntelliSenseOpen)
+        else if (programmaticSelection && followsTextEdit)
         {
-            Editor.CloseIntelliSense();
+            // El resaltado, el undo/redo, la ayuda contextual y el commit pueden
+            // restaurar la selección de RichEditBox sin convertir el movimiento
+            // en una acción del usuario. Conservan la sesión de completado.
         }
 
         // La tarjeta de diagnóstico está deshabilitada por la Decisión 0034;
@@ -922,7 +933,7 @@ public sealed partial class CodeEditorControl : UserControl
             CancelPendingCompletionRequest();
             if (Editor.IsIntelliSenseOpen)
             {
-                Editor.CloseIntelliSense();
+                Editor.CloseIntelliSense("Escape");
                 e.Handled = true;
             }
 
@@ -932,6 +943,11 @@ public sealed partial class CodeEditorControl : UserControl
         if (isCtrl && e.Key == VirtualKey.Space)
         {
             e.Handled = true;
+
+            // Ctrl+Space es una solicitud explícita también cuando ya existe un
+            // overlay abierto: reinicia la sesión en vez de permitir que una
+            // selección anterior sea interpretada como una tecla de navegación.
+            Editor.CloseIntelliSense("Ctrl+Space: nueva solicitud explícita");
             RequestCompletionsAtCaret();
             return;
         }
@@ -1074,7 +1090,7 @@ public sealed partial class CodeEditorControl : UserControl
         editorText ??= string.Empty;
         if (string.IsNullOrWhiteSpace(editorText))
         {
-            Editor.CloseIntelliSense();
+            Editor.CloseIntelliSense("documento vacío");
             return;
         }
 
@@ -1132,7 +1148,18 @@ public sealed partial class CodeEditorControl : UserControl
             currentOffset != requestedOffset ||
             !Editor.IsCompletionCurrent(requestedCaret))
         {
-            Editor.InvalidateCompletions();
+            string reason = !string.Equals(currentText, requestedText, StringComparison.Ordinal)
+                ? "texto cambiado mientras se calculaba IntelliSense"
+                : currentOffset != requestedOffset
+                    ? $"caret cambió de {requestedOffset} a {currentOffset}"
+                    : "la sesión publicada dejó de ser vigente";
+            Editor.SetStatusText("No se pudo abrir IntelliSense: " + reason + ".");
+            Editor.RecordInfo(
+                "INTELLISENSE_REQUEST_REJECTED",
+                reason,
+                "CodeEditorControl.RequestCompletionsAtCaret",
+                $"requestedOffset={requestedOffset}; currentOffset={currentOffset}; requestedTextLength={requestedText.Length}; currentTextLength={currentText.Length}");
+            Editor.InvalidateCompletions(reason);
             return;
         }
 
@@ -2048,6 +2075,11 @@ public sealed partial class CodeEditorControl : UserControl
     {
         if (item is null)
         {
+            ReportCompletionCommitFailure(
+                "no se recibió una opción seleccionada",
+                string.Empty,
+                null,
+                null);
             return;
         }
 
@@ -2056,43 +2088,54 @@ public sealed partial class CodeEditorControl : UserControl
         string normalized = DocumentText.Normalize(editorText);
         int currentCaretOffset = GetNormalizedCaretOffset(editorText, normalized);
         var currentCaret = DocumentText.ToLineCharacter(normalized, currentCaretOffset);
-        if (!Editor.IsCompletionCurrent(new Position(currentCaret.Line, currentCaret.Character)))
+
+        var commitPosition = new Position(currentCaret.Line, currentCaret.Character);
+
+        int replaceStart;
+        int replaceEnd = currentCaretOffset;
+        if (item.ReplaceRange is { } range
+            && DocumentText.TryGetNormalizedOffset(normalized, range.Start.Line, range.Start.Character, out int lspStart)
+            && DocumentText.TryGetNormalizedOffset(normalized, range.End.Line, range.End.Character, out int lspEnd)
+            && lspEnd >= lspStart
+            && lspEnd == currentCaretOffset)
         {
-            Editor.InvalidateCompletions();
-            return;
+            replaceStart = lspStart;
+        }
+        else
+        {
+            replaceStart = FindCompletionPrefixStart(normalized, currentCaretOffset);
         }
 
-        if (item.ReplaceRange is not { } range ||
-            !DocumentText.TryGetNormalizedOffset(
-                normalized,
-                range.Start.Line,
-                range.Start.Character,
-                out int replaceStart) ||
-            !DocumentText.TryGetNormalizedOffset(
-                normalized,
-                range.End.Line,
-                range.End.Character,
-                out int replaceEnd) ||
-            replaceEnd < replaceStart ||
-            replaceEnd != currentCaretOffset)
+        string completionText = item.HasExplicitInsertText
+            ? item.InsertText
+            : item.Label;
+
+        if (string.IsNullOrEmpty(completionText))
         {
-            Editor.InvalidateCompletions();
-            Editor.SetStatusText("No se pudo aplicar el completado: rango de edición inválido.");
+            ReportCompletionCommitFailure(
+                "la opción no tiene texto de inserción",
+                normalized,
+                item.ReplaceRange,
+                currentCaretOffset,
+                commitPosition);
+            Editor.InvalidateCompletions("commit rechazado: texto vacío");
             EditorBox.Focus(FocusState.Programmatic);
             return;
         }
 
         if (item.InsertTextFormat is not (InsertTextFormat.PlainText or InsertTextFormat.Snippet))
         {
-            Editor.InvalidateCompletions();
-            Editor.SetStatusText("No se pudo aplicar el completado: formato de inserción desconocido.");
+            ReportCompletionCommitFailure(
+                "formato de inserción desconocido",
+                normalized,
+                item.ReplaceRange,
+                currentCaretOffset,
+                commitPosition);
+            Editor.InvalidateCompletions("commit rechazado: formato desconocido");
             EditorBox.Focus(FocusState.Programmatic);
             return;
         }
 
-        string completionText = item.HasExplicitInsertText
-            ? item.InsertText
-            : item.Label;
         string indentation = GetLineIndentation(normalized, replaceStart);
         (string insertion, int insertionCaretOffset) = ApplyCompletionText(
             completionText,
@@ -2156,6 +2199,78 @@ public sealed partial class CodeEditorControl : UserControl
 
         EditorBox.Focus(FocusState.Programmatic);
         UpdateCursorCoordinates();
+    }
+
+    /// <summary>
+    /// Reporta un rechazo de commit con datos suficientes para reproducirlo.
+    /// Cada incidencia describe el texto, el caret y el rango que quiso usar el
+    /// LSP; la barra de estado conserva un mensaje corto y visible para el usuario.
+    /// </summary>
+    private void ReportCompletionCommitFailure(
+        string reason,
+        string normalizedText,
+        LspRange? range,
+        int? caretOffset,
+        Position? caret = null)
+    {
+        string rangeText = range is { } lspRange
+            ? $"{lspRange.Start}->{lspRange.End}"
+            : "<sin rango>";
+        string caretText = caret is { } position
+            ? $"({position.Line},{position.Character})/offset={caretOffset}"
+            : caretOffset is { } offset
+                ? $"offset={offset}"
+                : "<desconocido>";
+        string status = $"No se pudo aplicar el completado: {reason}.";
+
+        Editor.SetStatusText(status);
+        Editor.RecordInfo(
+            "INTELLISENSE_COMMIT_REJECTED",
+            status,
+            "CodeEditorControl.OnIntelliSenseItemCommitted",
+            $"caret={caretText}; range={rangeText}; textLength={normalizedText.Length}");
+    }
+
+    /// <summary>
+    /// Busca el inicio del prefijo que IntelliSense debe reemplazar cuando el
+    /// LSP no entrega un rango utilizable. Conserva espacios, puntos y demás
+    /// caracteres estructurales del documento y solo retrocede sobre el
+    /// identificador/prefijo final.
+    /// </summary>
+    private static int FindCompletionPrefixStart(string text, int caretOffset)
+    {
+        int offset = Math.Clamp(caretOffset, 0, text.Length);
+        int lineStart = text.LastIndexOf('\n', offset - 1);
+        if (lineStart < 0)
+        {
+            lineStart = 0;
+        }
+        else
+        {
+            lineStart++;
+        }
+
+        int memberDot = text.LastIndexOf('.', offset - 1);
+        int sliceColon = text.LastIndexOf(':', offset - 1);
+        int separator = Math.Max(memberDot, sliceColon);
+        if (separator >= lineStart)
+        {
+            offset = separator + 1;
+        }
+
+        while (offset > lineStart)
+        {
+            char previous = text[offset - 1];
+            if (char.IsLetterOrDigit(previous) || previous == '_')
+            {
+                offset--;
+                continue;
+            }
+
+            break;
+        }
+
+        return offset;
     }
 
     private static string GetLineIndentation(string text, int offset)

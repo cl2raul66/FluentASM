@@ -721,6 +721,17 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   3. **Validación:** arnés de samples en verde (8/8 válidos, 30/30 negativos, 10/10 imágenes byte a byte) y arranques reales en QEMU con `-cpu max` (`A` y `hola` por COM1) tras el renombrado y la retirada.
 * **Consecuencias:** el lenguaje deja de exigir declaraciones de CPU en cada `.fproj` y la superficie de `bitExtract` queda alineada con la terminología arquitectónica; la portabilidad por arquitectura se pospone al descriptor por target de la Fase 3 (Decisión 0024), que será quien rechace verbos intrínsecos en arquitecturas sin la capacidad. El detalle ejecutable vive en `FLUENT_SYNTAX_X64.md` §5.3 y §5.6.
 
+### Decisión 0040 — Commit estable de IntelliSense en el IDE (2026-12-24)
+
+* **Contexto:** el overlay de IntelliSense podía mostrar opciones válidas y rechazar el commit al comparar contadores internos de versión del documento contra la sesión publicada. RichEditBox también dispara `SelectionChanged` al restaurar el resaltado, undo/redo o una asistencia contextual; ese movimiento programático podía cerrar la sesión antes de Enter/click. Los contadores no describen el contenido actual y no deben decidir si una opción sigue vigente.
+* **Decisión:**
+  1. **Identidad de sesión por contenido y caret:** una sesión de IntelliSense queda vigente solo si su texto publicado coincide con el texto normalizado actual y el caret publicado coincide con el caret actual. Los contadores de solicitud/versión siguen usándose solo para cancelar peticiones en vuelo y publicar resultados vigentes; no participan en el commit.
+  2. **Movimiento programático no cierra IntelliSense:** el manejo de `SelectionChanged` omite el cierre cuando se está aplicando resaltado, undo/redo, una asistencia contextual o un commit. Solo un movimiento real del caret/selección del usuario invalida la sesión.
+  3. **Commit evaluado en una frontera pura:** `CompletionCommitEvaluator` dentro de `FluentASM_IDE` valida sesión, rango, ancho del caret, formato y texto de inserción sin depender de WinUI ni de `FluentASM_IDE.Common`. `CodeEditorControl` aplica únicamente el resultado aceptado y conserva el undo/rango/caret del editor.
+  4. **Rechazos visibles:** cada rechazo termina con mensaje breve en la barra de estado e incidencia estructurada con caret, rango y longitud del texto. Nunca se falla silenciosamente por sesión obsoleta, rango inválido o caret fuera del rango.
+  5. **Fallback del overlay:** al confirmar sin selección válida, el overlay puede seleccionar el primer ítem visible y aplicar la opción; no se acepta un ítem sin texto de inserción.
+* **Consecuencias:** Enter/click de IntelliSense dejan de depender de contadores frágiles y los fallos restantes quedan reproducibles por estado. La corrección vive solo en `src/FluentASM_IDE`; no modifica `FluentASM_IDE.Common`, `FluentASM.Lsp` ni los workflows de release.
+
 ## CI-CD (Integración y Despliegue Continuos)
 
 GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minutos de ejecución por cambios que aún están en revisión. La validación es local y obligatoria antes de abrir el PR:
@@ -732,6 +743,7 @@ GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minut
 5. Si el cambio toca F2B, abrir `src/fSample/fSample.fproj` y ejecutar `F5` o `/run`: la consola de QEMU debe mostrar `hola` por COM1 (el proyecto recorre el mensaje con `bitExtract` y lo emite con `port.outputIO`; el `.fproj` no declara ninguna clave de CPU). Este proyecto es el banco manual; los `samples` de `FluentASM.Sample` siguen siendo el banco automático.
 6. Si el cambio toca F2C, abrir `src/myCalculator/myCalculator.fworkspace`: el selector split debe avanzar y abrir la lista sin perder el foco, `Ctrl+/` debe abrir la paleta, `Ctrl+B` solo debe generar `src/myCalculator/myCalculator.x64` y `F5` debe producir la `.img` en la misma raíz y mostrar `82` por COM1.
 7. Si el cambio toca F2D, ejecutar `fluentasm build src/myCalculator/myCalculator.fworkspace --map`: debe escribir solo `src/myCalculator/myCalculator.x64`, imprimir el mapa con `main`, `sumar` y `restar` y no crear artefactos en `src/core/`, `src/additionOperation/` ni `src/subtractionOperation/`. `FluentASM.Sample` ya valida esa coherencia en su sección F2D.
+8. Si el cambio toca IntelliSense del IDE, smoke test manual: escribir ≥2 caracteres o usar Ctrl+Space; seleccionar una opción y presionar Enter debe insertarla; hacer click en una opción debe insertarla; mover el caret con el overlay abierto debe mostrar un rechazo visible en la barra de estado (nunca un fallo mudo). `dotnet build src/FluentASM.slnx -p:Platform=x64` debe conservar 0 errores y el contraste XAML WinUI debe conservarse.
 
 La automatización solo actúa cuando un PR **ya está mergeado**:
 

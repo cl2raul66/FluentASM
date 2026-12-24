@@ -48,6 +48,7 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     private int completionVersion;
     private int completionRequestVersion;
     private Position completionCaret;
+    private string completionText = string.Empty;
     private string documentText = string.Empty;
     private CancellationTokenSource? analysisCts;
     private string? indentationUnit;
@@ -499,20 +500,45 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
 
     /// <summary>Cierra el overlay de sugerencias e invalida la sesión.</summary>
     [RelayCommand]
-    public void CloseIntelliSense()
+    public void CloseIntelliSense() =>
+        CloseIntelliSense("usuario o superficie");
+
+    /// <summary>Cierra el overlay dejando un motivo observable para diagnósticos.</summary>
+    public void CloseIntelliSense(string reason)
     {
-        InvalidateCompletions();
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        InvalidateCompletions(reason);
     }
 
     /// <summary>
     /// Invalida por completo la sesión de completado: suggestions, selección,
     /// contexto, versión y caret.
     /// </summary>
-    public void InvalidateCompletions()
+    public void InvalidateCompletions() =>
+        InvalidateCompletions("solicitud o cambio de contexto");
+
+    /// <summary>
+    /// Invalida la sesión y conserva el motivo durante el ciclo de edición.
+    /// Los cambios programáticos del editor pueden invalidar sin que el usuario
+    /// haya movido el texto o el caret; el motivo evita que el fallo sea mudo.
+    /// </summary>
+    public void InvalidateCompletions(string reason)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        if (IsIntelliSenseOpen)
+        {
+            RecordInfo(
+                "INTELLISENSE_SESSION_CLOSED",
+                $"Sesión de IntelliSense cerrada: {reason}.",
+                "EditorViewModel.InvalidateCompletions",
+                $"caret={completionCaret}; texto={completionText.Length} chars");
+        }
+
         Interlocked.Increment(ref completionRequestVersion);
         Volatile.Write(ref completionVersion, 0);
         completionCaret = default;
+        completionText = string.Empty;
         CompletionContext = string.Empty;
         SelectedCompletion = null;
         CompletionItems = [];
@@ -737,7 +763,7 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
                 return;
             }
 
-            PublishCompletions(lspCompletions, currentVersion, requestedCaret, openPopup);
+            PublishCompletions(lspCompletions, currentVersion, requestedCaret, openPopup, normalized);
         }
         catch (OperationCanceledException)
         {
@@ -761,13 +787,21 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     }
 
     /// <summary>
-    /// Indica si la sesión de completado sigue perteneciendo al documento y al
-    /// caret actuales. Impide confirmar un resultado obsoleto.
+    /// Indica si la sesión de completado sigue perteneciendo al texto y al
+    /// caret actuales. La identidad de una sesión se define por contenido y
+    /// posición, no por contadores internos que pueden cambiar por análisis,
+    /// resaltado o formateo en segundo plano.
     /// </summary>
     public bool IsCompletionCurrent(Position caret) =>
         IsIntelliSenseOpen &&
-        Volatile.Read(ref completionVersion) == Volatile.Read(ref documentVersion) &&
+        string.Equals(completionText, CurrentText, StringComparison.Ordinal) &&
         completionCaret == caret;
+
+    /// <summary>Texto normalizado que abrió la sesión de IntelliSense vigente.</summary>
+    public string CompletionPublishedText => completionText;
+
+    /// <summary>Caret publicado por la sesión de IntelliSense vigente.</summary>
+    public Position CompletionPublishedCaret => completionCaret;
 
     /// <summary>Primer error navegable del documento, si lo hay.</summary>
     public DiagnosticItem? FirstErrorDiagnostic =>
@@ -1165,7 +1199,8 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
         CompletionList completions,
         int currentVersion,
         Position requestedCaret,
-        bool openPopup)
+        bool openPopup,
+        string publishedText)
     {
         if (commandPaletteOpen)
         {
@@ -1177,6 +1212,8 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
 
         Volatile.Write(ref completionVersion, completions.Version ?? currentVersion);
         completionCaret = completions.Caret ?? requestedCaret;
+        completionText = DocumentText.Normalize(publishedText);
+        UpdateCurrentText(completionText);
         CompletionContext = completions.Context ?? string.Empty;
 
         var items = new ObservableCollection<CompletionItem>();
@@ -1193,6 +1230,11 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
             {
                 IsIntelliSenseOpen = true;
             }
+        }
+        else
+        {
+            InvalidateCompletions("LSP no devolvió sugerencias para este contexto");
+            SetStatusText("IntelliSense: sin sugerencias para el contexto actual.");
         }
     }
 
