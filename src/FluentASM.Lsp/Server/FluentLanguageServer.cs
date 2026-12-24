@@ -224,6 +224,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
     }
 
     /// <inheritdoc />
+    public LanguageCapabilities GetCapabilities() =>
+        new([ '.', '@', '[', '<' ]);
+
+    /// <inheritdoc />
     public CompletionList GetCompletions(string uri, Position position, CancellationToken cancellationToken = default)
     {
         try
