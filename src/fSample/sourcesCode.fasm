@@ -22,18 +22,14 @@ fSample
             rt.define(d -> {
                 d.id(imprimirBloque)
                 d.run((bloque<byte:8>) -> {
-                    gpr10.copy(bloque) 
-                    gpr2.copy(port.com1)                
-                    gpr9.copy(defaultValue) 
-                    gpr1.copy(defaultValue)
-                    gpr1.add(bit:8)                     
+                    gpr0.copy(bloque) 
+                    gpr2.copy(port.com1)                     
                 @ciclo:
-                    gpr0.bitExtract<bit:8>(from gpr10 control gpr9)
-                    gpr0.test(gpr0) 
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(gpr0:8)
                     ipr.flowJump(@fin if frf.zero) 
                     port.outputIO(address gpr2:16 value gpr0:8)
-                    gpr9.add(bit:8)                                        
-                    (ipr; gpr1.decrement).flowLoop(@ciclo)
+                    gpr0.shiftRightLogical(bit:8)                                       
+                    ipr.flowJump(@ciclo if not frf.zero)
 
                 @fin:
                     ipr.flowStackJump()

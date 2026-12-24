@@ -87,6 +87,7 @@ public static class VerbCatalog
         switch (expression)
         {
             case RegisterPairSyntax:
+            case EffectTupleSyntax:
                 return ReceiverShape.Pair;
 
             case RegisterSliceSyntax slice:
@@ -189,7 +190,14 @@ public static class VerbCatalog
             ["and"] = Logic("and"),
             ["or"] = Logic("or"),
             ["xor"] = Logic("xor"),
-            ["test"] = Logic("test"),
+            ["test"] = new(
+                "test",
+                ReceiverShape.Pair,
+                1,
+                2,
+                new FlagEffect(
+                    FlagSet.Zero | FlagSet.Parity | FlagSet.Carry | FlagSet.Overflow,
+                    FlagSet.Adjust)),
             ["not"] = new("not", ReceiverShape.Register | ReceiverShape.Memory, 0, 0, FlagEffect.Preserve),
             ["shiftLeft"] = Shift("shiftLeft"),
             ["shiftRightLogical"] = Shift("shiftRightLogical"),

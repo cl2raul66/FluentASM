@@ -52,7 +52,7 @@ public static class X64LanguageCatalogProvider
         { "and", new VerbMeta { Description = "AND bit a bit (AND)", Syntax = "target.and(source)", UsageContext = "Registro o memoria" } },
         { "or", new VerbMeta { Description = "OR bit a bit (OR)", Syntax = "target.or(source)", UsageContext = "Registro o memoria" } },
         { "xor", new VerbMeta { Description = "XOR bit a bit (XOR)", Syntax = "target.xor(source)", UsageContext = "Registro o memoria" } },
-        { "test", new VerbMeta { Description = "Test bit a bit (TEST)", Syntax = "target.test(source)", UsageContext = "Registro o memoria" } },
+        { "test", new VerbMeta { Description = "AND lógico sin escritura en destino; actualiza ZF y PF, limpia CF y OF a 0 y deja AF indefinida", Syntax = "(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value <gpr> mask <gpr|bit:N>)", UsageContext = "Auto-prueba test(reg) o prueba value/mask; en 64 bits bit:0..31 es inmediato representable; bit:32..63 requiere testBit o una máscara en registro" } },
         { "not", new VerbMeta { Description = "Inversion bit a bit (NOT)", Syntax = "target.not()", UsageContext = "Registro o memoria" } },
         { "shiftLeft", new VerbMeta { Description = "Desplazamiento izquierdo (SHL/SAL)", Syntax = "target.shiftLeft(bit:N)", UsageContext = "Registro o memoria" } },
         { "shiftRightLogical", new VerbMeta { Description = "Desplazamiento derecho logico (SHR)", Syntax = "target.shiftRightLogical(bit:N)", UsageContext = "Registro o memoria" } },
@@ -204,6 +204,12 @@ public static class X64LanguageCatalogProvider
             ["gpr0 (:8/:16/:32)"],
             string.Empty,
             string.Empty),
+        "test" => new VerbPresentation(
+            "(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value <gpr> mask <gpr|bit:N>)",
+            ["gpr de value", "gpr de mask o bit:N"],
+            [],
+            string.Empty,
+            "frf.zero, frf.parity, frf.carry = 0, frf.overflow = 0; frf.adjust indefinida"),
         _ => null,
     };
 
@@ -268,7 +274,8 @@ public static class X64LanguageCatalogProvider
             { "from", new ContextualKeywordMeta { Description = "Palabra contextual del origen de bitExtract", Syntax = "bitExtract<bit:N>(from origen control posicion)", UsageContext = "Solo dentro de bitExtract; indica el registro origen." } },
             { "control", new ContextualKeywordMeta { Description = "Palabra contextual de la posicion de bitExtract", Syntax = "bitExtract<bit:N>(from origen control posicion)", UsageContext = "Solo dentro de bitExtract; indica el registro con la posicion (mod 64). Renombrada desde 'start' (Decision 0039)." } },
             { "address", new ContextualKeywordMeta { Description = "Palabra contextual de la direccion de E/S por puertos", Syntax = "port.outputIO(address gpr2:16 | port.<1B> value gpr0:8)", UsageContext = "Solo dentro de port.outputIO/port.inputIO; indica gpr2:16 (DX) o un puerto de 1 byte del catalogo." } },
-            { "value", new ContextualKeywordMeta { Description = "Palabra contextual del dato de escritura en puertos", Syntax = "port.outputIO(address <direccion> value gpr0:8|16|32)", UsageContext = "Solo dentro de port.outputIO; indica el acumulador gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX)." } },
+            { "value", new ContextualKeywordMeta { Description = "Palabra contextual del valor de prueba lógica o del dato de escritura en puertos", Syntax = "test(value gpr mask ...); port.outputIO(address <direccion> value gpr0:8|16|32)", UsageContext = "En test introduce el registro leído; en port.outputIO introduce el dato del acumulador." } },
+            { "mask", new ContextualKeywordMeta { Description = "Palabra contextual de la máscara en test", Syntax = "test(value gpr mask gpr|bit:N)", UsageContext = "Solo después de 'value <gpr>' dentro de test; mask bit:N selecciona un bit único." } },
             { "into", new ContextualKeywordMeta { Description = "Palabra contextual del destino de lectura en puertos", Syntax = "port.inputIO(address <direccion> into gpr0:8|16|32)", UsageContext = "Solo dentro de port.inputIO; indica el acumulador gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX) que recibe el dato." } },
         }.Select(kvp => new ContextualKeywordDescriptor(kvp.Key, kvp.Value.Description, kvp.Value.Syntax, kvp.Value.UsageContext))
             .ToImmutableArray();

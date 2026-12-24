@@ -19,8 +19,7 @@ de QEMU con `F5` o `/run`.
 La consola de QEMU muestra por COM1:
 
 ```text
-FluentASM bare metal en QEMU
-10 + 20 = 30
+hola, mundo
 ```
 
 Después la CPU queda detenida con `cpu.halt()`; la consola permanece abierta
@@ -28,13 +27,21 @@ porque el IDE lanza QEMU con `cmd.exe /k`.
 
 ## Qué demuestra
 
-- Datos iniciales en `.data`, incluida una cadena ASCII terminada en NUL.
-- Una rutina (`imprimirCadena`) con entrada declarada y contrato `Ipr.flowCall`.
-- Bucle con puntero, lectura de bytes desde `.data` y salto
-  condicional sobre `Frf.zero`.
-- Llamada a `sumar` con entradas y salida verificadas por el compilador.
-- Aritmética, división y conservación del resto con `Stack.push` / `pop`.
-- Salida de caracteres por el puerto serie COM1 (`0x03F8`).
+- Datos iniciales en `.data`: `mensaje` ocupa `byte:16` con la cadena
+  `"hola, mundo"` rellenada con NUL.
+- Una rutina (`imprimirBloque`) con entrada declarada y contrato
+  `ipr.flowCall(c -> c.target(...).inputs(...))`, invocada dos veces desde
+  `main` con cada mitad de 8 bytes del mensaje (`mensaje:0..7.value` y
+  `mensaje:8..15.value`).
+- Bucle que recorre el bloque con `gpr0.shiftRightLogical(bit:8)` y emite cada
+  byte por COM1 con `port.outputIO(address gpr2:16 value gpr0:8)`.
+- **Prueba lógica explícita sobre `frf`** (Decisión 0042): 
+  `(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(gpr0:8)` evalúa
+  el byte corriente sin escribir ningún GPR y `ipr.flowJump(@fin if frf.zero)`
+  corta el bloque al encontrar el NUL de relleno; el mismo estado de `frf.zero`
+  gobierna el retorno al inicio con `if not frf.zero`.
+- Carga explícita de la dirección del puerto con `gpr2.copy(port.com1)`,
+  una sola vez por bloque.
 - Cierre limpio con `cpu.halt()`.
 
 ## Desde la CLI

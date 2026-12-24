@@ -64,6 +64,11 @@ internal sealed class FlowValidator
 
         CheckInvalidatedReads(action);
 
+        if (action.Verb.Text == "test")
+        {
+            ValidateTestOperandsLoaded(action);
+        }
+
         if (action.Verb.Text is "outputIO" or "inputIO")
         {
             ValidatePortIoOperands(action);
@@ -341,6 +346,26 @@ internal sealed class FlowValidator
         && left.Index == right.Index
         && left.View == right.View
         && string.Equals(left.Member, right.Member, StringComparison.Ordinal);
+
+    private void ValidateTestOperandsLoaded(ActionStatementSyntax action)
+    {
+        foreach (var operand in action.Arguments)
+        {
+            if (!RegisterModel.TryResolve(operand, out var reference) || !reference.IsGpr
+                || invalidated.Contains(reference.Index)
+                || loaded.Contains(reference.Index))
+            {
+                continue;
+            }
+
+            var token = SyntaxTraversal.FirstToken(operand);
+            diagnostics.Error(
+                DiagnosticIds.CallInputNotLoaded,
+                $"El operando '{reference.Display}' de 'test' se usa antes de ser cargado; inicialízalo antes de la prueba.",
+                token?.Location,
+                operand.Span);
+        }
+    }
 
     private void CheckInvalidatedReads(ActionStatementSyntax action)
     {

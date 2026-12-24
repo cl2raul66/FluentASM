@@ -222,7 +222,7 @@ internal sealed class X64InstructionEncoder
                     break;
 
                 case "test":
-                    EncodeBinary(0x85, 0x85, "test");
+                    EncodeTest();
                     break;
 
                 case "increment":
@@ -1203,6 +1203,98 @@ internal sealed class X64InstructionEncoder
         }
 
         // ─────────────────────────── Lógica y bits ───────────────────────────
+
+        private void EncodeTest()
+        {
+            if (action.Arguments.Count == 1)
+            {
+                if (!TryResolveRegister(action.Arguments[0], out _, out var self))
+                {
+                    Report(DiagnosticIds.InvalidVerb, "'test' requiere un registro gpr.");
+                    return;
+                }
+
+                EmitRegisterTest(self, self, $"test {Describe(action.Arguments[0])}, {Describe(action.Arguments[0])}");
+                return;
+            }
+
+            if (action.Arguments.Count != 2
+                || !TryResolveRegister(action.Arguments[0], out _, out var value))
+            {
+                Report(DiagnosticIds.InvalidVerb, "'test' requiere 'value gpr mask gpr|bit:N'.");
+                return;
+            }
+
+            if (TryResolveRegister(action.Arguments[1], out _, out var mask))
+            {
+                if (value.Size != mask.Size)
+                {
+                    Report(DiagnosticIds.WidthMismatch, "Los operandos value y mask de 'test' deben tener el mismo ancho.");
+                    return;
+                }
+
+                EmitRegisterTest(value, mask, $"test {Describe(action.Arguments[0])}, {Describe(action.Arguments[1])}");
+                return;
+            }
+
+            if (action.Arguments[1] is not MagnitudeSyntax { Unit.Magnitude: MagnitudeKind.Bit } bit
+                || bit.Size.IntegerValue is < 0 or > 31)
+            {
+                Report(DiagnosticIds.InvalidMagnitude, "La máscara inmediata de 'test' debe ser 'bit:N' dentro del rango x64 representable.");
+                return;
+            }
+
+            EmitBitMaskTest(value, (int)bit.Size.IntegerValue);
+        }
+
+        private void EmitRegisterTest(X64Register value, X64Register mask, string text)
+        {
+            if (value.Size != mask.Size)
+            {
+                Report(DiagnosticIds.WidthMismatch, "Los operandos de 'test' deben tener el mismo ancho.");
+                return;
+            }
+
+            var opcode = value.Size == 1 ? (byte)0x84 : (byte)0x85;
+            output.Add(EmitRm([opcode], value.Size, w: value.Size == 8, mask, new X64RmOperand(value, null), text));
+        }
+
+        private void EmitBitMaskTest(X64Register value, int bitIndex)
+        {
+            var width = value.Size * 8;
+            if (bitIndex >= width || (width == 64 && bitIndex >= 32))
+            {
+                Report(DiagnosticIds.InvalidMagnitude, $"bit:{bitIndex} no es representable en una máscara inmediata de 'test' para {width} bits.");
+                return;
+            }
+
+            var effectiveSize = width == 64 && bitIndex == 31 ? 4 : value.Size;
+            var effectiveValue = value with { Size = effectiveSize, High8 = value.High8 };
+            var immediate = 1L << bitIndex;
+            var accumulator = value.Number == 0 && !value.High8;
+            var builder = new InstructionBuilder();
+            WriteOperandSize(builder, effectiveSize);
+            WriteRex(builder, w: effectiveSize == 8, null, accumulator ? 0 : 0, null, effectiveValue);
+
+            if (accumulator)
+            {
+                builder.Add(effectiveSize == 1 ? (byte)0xA8 : (byte)0xA9);
+            }
+            else
+            {
+                builder.Add(effectiveSize == 1 ? (byte)0xF6 : (byte)0xF7);
+                WriteModRm(builder, 0, new X64RmOperand(effectiveValue, null));
+            }
+
+            var immediateSize = effectiveSize switch
+            {
+                1 => 1,
+                2 => 2,
+                _ => 4,
+            };
+            builder.AddImmediate(immediate, immediateSize);
+            output.Add(builder.Build($"test {Describe(action.Arguments[0])}, bit:{bitIndex}"));
+        }
 
         private void EncodeShift(int extension, string mnemonic)
         {
