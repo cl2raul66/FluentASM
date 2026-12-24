@@ -28,6 +28,9 @@ public interface IEditorViewModel
     // IntelliSense
     bool IsIntelliSenseOpen { get; set; }
     void CloseIntelliSense();
+    void CloseIntelliSense(string reason);
+    string CompletionPublishedText { get; }
+    FluentASM.Lsp.Protocol.Position CompletionPublishedCaret { get; }
 
     // Acciones rápidas
     ObservableCollection<QuickFixAction> QuickFixActions { get; }

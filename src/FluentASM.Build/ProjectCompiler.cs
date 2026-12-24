@@ -108,7 +108,7 @@ public static class ProjectCompiler
 
         var unit = SourceComposer.Combine(roots);
         var application = projects.FirstOrDefault(project => project.IsApplication) ?? projects[0];
-        var semantics = SemanticAnalyzer.Analyze(unit, diagnostics, application.CpuTarget);
+        var semantics = SemanticAnalyzer.Analyze(unit, diagnostics);
         if (!semantics.Success)
         {
             return new CompileResult(null, diagnostics);

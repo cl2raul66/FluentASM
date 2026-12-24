@@ -1,10 +1,11 @@
-bitExtractSinBmi2
+portDireccionSinCargar
     .execute(ex -> {
         ex.routines(rt -> {
             rt.define(d -> {
                 d.id(main)
                 d.run(() -> {
-                    gpr0.bitExtract<bit:8>(from gpr3 start gpr9)
+                    gpr0.copy(defaultValue)
+                    port.outputIO(address gpr2:16 value gpr0:8)
                     ipr.flowStackJump()
                 })
             })

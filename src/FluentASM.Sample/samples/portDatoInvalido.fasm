@@ -1,10 +1,11 @@
-portInRegistroNoAcumulador
+portDatoInvalido
     .execute(ex -> {
         ex.routines(rt -> {
             rt.define(d -> {
                 d.id(main)
                 d.run(() -> {
-                    gpr1:8.copy(port.com1)
+                    gpr0.copy(defaultValue)
+                    port.outputIO(address port.pic1 value gpr0)
                     ipr.flowStackJump()
                 })
             })

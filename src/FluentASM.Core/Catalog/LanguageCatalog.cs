@@ -38,6 +38,9 @@ public static class LanguageCatalog
     /// <summary>Unidades fisicas no-GPR (frf, ipr, Stack, cpu, Port).</summary>
     public static IReadOnlyList<UnitDescriptor> Units { get; } = X64LanguageCatalogProvider.GetUnitDescriptors().ToImmutableList();
 
+    /// <summary>Catálogo de puertos de E/S con dirección, ancho físico y descripción.</summary>
+    public static IReadOnlyList<PortDescriptor> Ports { get; } = X64LanguageCatalogProvider.GetPortDescriptors().ToImmutableList();
+
     /// <summary>Nombres legacy prohibidos con su sugerencia canonica.</summary>
     public static IReadOnlyDictionary<string, string> LegacyNames { get; } = X64LanguageCatalogProvider.GetLegacyNames();
 

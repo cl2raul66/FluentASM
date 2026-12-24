@@ -666,7 +666,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
 
         AllCommands.Add(new CommandPaletteItem
         {
-            Command = "Frf.zero / Frf.carry / Frf.overflow / Frf.parity...",
+            Command = "frf.zero / frf.carry / frf.overflow / frf.parity...",
             Description = "Banderas de condición para saltos fluidos condicionales",
             Shortcut = "",
             Category = "Ayuda y Referencia",

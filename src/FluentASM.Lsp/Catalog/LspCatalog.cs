@@ -21,6 +21,7 @@ public static class LspCatalog
         var items = ImmutableArray.CreateBuilder<LspCompletionItem>();
 
         foreach (var gpr in LanguageCatalog.Gprs) { AddRegister(items, gpr); }
+        foreach (var port in LanguageCatalog.Ports) { AddPort(items, port); }
         foreach (var unit in LanguageCatalog.Units) { AddUnit(items, unit); }
         foreach (var flag in LanguageCatalog.Flags) { AddFlagMember(items, flag); }
         foreach (var alias in LanguageCatalog.FlagAliases) { AddFlagAlias(items, alias); }
@@ -41,7 +42,7 @@ public static class LspCatalog
         foreach (var item in AllItems)
         {
             // La primera proyección canónica conserva la etiqueta. Así el
-            // registro `Frf.adjust` no queda sustituido por su alias y las
+            // registro `frf.adjust` no queda sustituido por su alias y las
             // magnitudes `bit`/`byte` no se mezclan con palabras contextuales.
             // Las proyecciones por categoría siguen disponibles para resolver
             // una ambigüedad explícita.
@@ -149,6 +150,44 @@ public static class LspCatalog
         }
     }
 
+    /// <summary>
+    /// Ítem de un puerto del catálogo de E/S con su dirección, ancho físico y
+    /// modo de uso (directo en <c>address</c> o solo vía <c>gpr2:16</c>). Se
+    /// proyecta antes que los miembros de la unidad <c>port</c> para que el
+    /// lookup conserve estos metadatos enriquecidos.
+    /// </summary>
+    private static void AddPort(ImmutableArray<LspCompletionItem>.Builder items, PortDescriptor port)
+    {
+        string usage = port.SupportsDirectAddress
+            ? "Admite 'address' directo en port.outputIO/port.inputIO (inmediato imm8); su dirección también se carga en un gpr con copy."
+            : "Su dirección no cabe en imm8: cárguela con 'gpr2.copy(" + port.CanonicalName + ")" + "' y use 'address gpr2:16'.";
+
+        var doc = "Puerto E/S `" + port.CanonicalName + "`.\n\n"
+            + "- **Dirección:** `" + port.AddressHex + "`\n"
+            + "- **Ancho físico:** `" + port.WidthDisplay + "`\n"
+            + "- **Uso:** " + usage + "\n"
+            + "- **Hardware:** " + port.Description;
+
+        var meta = new FluentItemMetadata(
+            Category: "Puertos",
+            Signature: port.CanonicalName + ": " + port.AddressHex + " (" + port.WidthDisplay + ")",
+            Description: port.Description,
+            Inputs: "Catálogo fijo de E/S",
+            Modifies: "Lectura",
+            Returns: "Dirección " + port.AddressHex,
+            FlagsAffected: "Ninguna");
+
+        items.Add(new LspCompletionItem(
+            Label: port.CanonicalName,
+            Kind: CompletionItemKind.Field,
+            Detail: port.AddressHex + " · " + port.WidthDisplay + " · " + port.Description,
+            Documentation: MarkupContent.Markdown(doc),
+            InsertText: port.CanonicalName,
+            FilterText: port.CanonicalName,
+            SortText: "03_port_" + port.Name,
+            Metadata: meta));
+    }
+
     private static void AddUnit(ImmutableArray<LspCompletionItem>.Builder items, UnitDescriptor unit)
     {
         var kind = unit.IsGpr ? CompletionItemKind.Variable : CompletionItemKind.Field;
@@ -212,13 +251,13 @@ public static class LspCatalog
             FlagsAffected: "Lectura");
 
         items.Add(new LspCompletionItem(
-            Label: "Frf." + flag.Name,
+            Label: "frf." + flag.Name,
             Kind: CompletionItemKind.Field,
             Detail: flag.PhysicalMeaning,
             Documentation: MarkupContent.Markdown(doc),
-            InsertText: "Frf." + flag.Name,
-            FilterText: "Frf." + flag.Name,
-            SortText: "04_Frf." + flag.Name,
+            InsertText: "frf." + flag.Name,
+            FilterText: "frf." + flag.Name,
+            SortText: "04_frf." + flag.Name,
             Metadata: meta));
     }
 
@@ -227,7 +266,7 @@ public static class LspCatalog
         var doc = "Alias legible: `" + alias.CanonicalForm + "`\n\nBits evaluados: " + alias.BitsEvaluated;
         var meta = new FluentItemMetadata(
             Category: "Registros",
-            Signature: "Frf." + alias.Alias + " (" + alias.CanonicalForm + ")",
+            Signature: "frf." + alias.Alias + " (" + alias.CanonicalForm + ")",
             Description: "Alias legible para `" + alias.CanonicalForm + "`." + "\n\nBits evaluados: " + alias.BitsEvaluated,
             Inputs: "ALU status",
             Modifies: "Lectura",
@@ -235,12 +274,12 @@ public static class LspCatalog
             FlagsAffected: "Lectura");
 
         items.Add(new LspCompletionItem(
-            Label: "Frf." + alias.Alias,
+            Label: "frf." + alias.Alias,
             Kind: CompletionItemKind.Field,
             Detail: "Alias legible para " + alias.CanonicalForm,
             Documentation: MarkupContent.Markdown(doc),
-            InsertText: "Frf." + alias.Alias,
-            FilterText: "Frf." + alias.Alias,
+            InsertText: "frf." + alias.Alias,
+            FilterText: "frf." + alias.Alias,
             SortText: "05_" + alias.Alias,
             Metadata: meta));
     }
@@ -250,7 +289,15 @@ public static class LspCatalog
         var receivers = string.Join(", ", verb.Receivers);
         var flagsAffected = verb.FlagsAffected == "Ninguna" ? "Ninguna" : verb.FlagsAffected;
 
-        var doc = verb.SemanticDescription + "\n\n**Firma:** `" + verb.Signature + "`\n\n**Receptores:** " + receivers + "\n\n**Argumentos:** " + verb.MinArguments + ".." + verb.MaxArguments + "\n\n**Banderas afectadas:** " + flagsAffected;
+        // La fila de banderas se omite cuando el descriptor no la declara
+        // (tarjeta sin relleno, Decisión 0033).
+        string doc = verb.SemanticDescription
+            + "\n\n**Firma:** `" + verb.Signature + "`"
+            + "\n\n**Receptores:** " + receivers
+            + "\n\n**Argumentos:** " + verb.MinArguments + ".." + verb.MaxArguments
+            + (string.IsNullOrWhiteSpace(flagsAffected)
+                ? string.Empty
+                : "\n\n**Banderas afectadas:** " + flagsAffected);
 
         var meta = new FluentItemMetadata(
             Category: "Verbos",
@@ -320,10 +367,13 @@ public static class LspCatalog
 
     private static void AddDirective(ImmutableArray<LspCompletionItem>.Builder items, DirectiveDescriptor dir)
     {
-        var doc = dir.Description + "\n\nContexto: " + dir.Context + "\n\nSintaxis: `" + dir.Syntax + "`";
+        // La tarjeta Quick Info del IDE pinta Detail/Documentation como texto
+        // plano: sin backticks ni Markdown, sin repetir la descripción en los
+        // tres campos y con una única firma (la sintaxis canónica).
+        var doc = "Contexto: " + dir.Context + "\n\nSintaxis: " + dir.Syntax;
         var meta = new FluentItemMetadata(
             Category: "Directivas",
-            Signature: dir.Context + " -> " + dir.CanonicalName,
+            Signature: dir.Syntax,
             Description: dir.Description,
             Inputs: "Según sintaxis",
             Modifies: "Estructura del programa",

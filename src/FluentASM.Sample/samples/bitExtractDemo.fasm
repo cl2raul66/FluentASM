@@ -10,7 +10,7 @@ bitExtractDemo
                 d.run(() -> {
                     gpr10.copy(valor.value)                       // 0x1234567890ABCDEF
                     gpr9.copy(defaultValue)                       // posición = 0
-                    gpr0.bitExtract<bit:8>(from gpr10 start gpr9) // byte bajo = 0xEF, ceros arriba
+                    gpr0.bitExtract<bit:8>(from gpr10 control gpr9) // byte bajo = 0xEF, ceros arriba
                     gpr0.add(bit:8)                               // 0xEF + 8 = 0xF7
                     ipr.flowStackJump()
                 })

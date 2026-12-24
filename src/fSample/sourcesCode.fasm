@@ -1,27 +1,47 @@
 fSample
     .data(dt -> {
-        dt.define<Byte:2>(d -> d.id(puertoCom1).value(0xF8, 0x03))
-        dt.define<Byte:8>(d -> d.id(letras).value("hola"))
+        dt.define<byte:16>(d -> d.id(mensaje).value("hola, mundo"))
     })
     .execute(ex -> {
         ex.routines(rt -> {
             rt.define(d -> {
                 d.id(main)
                 d.run(() -> {
-                    gpr2:16.copy([puertoCom1])
-
-                    gpr0.copy(Byte:1 [letras])
-                    Port[gpr2:16].copy(gpr0:8)
-                    gpr0.copy(Byte:1 [letras + 1])
-                    Port[gpr2:16].copy(gpr0:8)
-                    gpr0.copy(Byte:1 [letras + 2])
-                    Port[gpr2:16].copy(gpr0:8)
-                    gpr0.copy(Byte:1 [letras + 3])
-                    Port[gpr2:16].copy(gpr0:8)
-
-                    Cpu.halt()
+                    frf.interrupt(0)
+                    
+                    gpr1.copy(mensaje:0..7.value)
+                    ipr.flowCall(c -> c.target(imprimirBloque).inputs(gpr1))
+                    
+                    gpr1.copy(mensaje:8..15.value)
+                    ipr.flowCall(c -> c.target(imprimirBloque).inputs(gpr1))
+                    
+                    cpu.halt()
                 })
             })
-        })
+            
+            rt.define(d -> {
+                d.id(imprimirBloque)
+                d.run((bloque<byte:8>) -> {
+                    gpr10.copy(bloque) 
+                    gpr2.copy(port.com1)                
+                    gpr9.copy(defaultValue) 
+                    gpr1.copy(defaultValue)
+                    gpr1.add(bit:8)                     
+                @ciclo:
+                    gpr0.bitExtract<bit:8>(from gpr10 control gpr9)
+                    gpr0.test(gpr0) 
+                    ipr.flowJump(@fin if frf.zero) 
+                    port.outputIO(address gpr2:16 value gpr0:8)
+                    gpr9.add(bit:8)                                        
+                    (ipr; gpr1.decrement).flowLoop(@ciclo)
+
+                @fin:
+                    ipr.flowStackJump()
+                })
+            })
+            
+        })        
+        
     })
     .initialize()
+

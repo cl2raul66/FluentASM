@@ -64,6 +64,11 @@ internal sealed class FlowValidator
 
         CheckInvalidatedReads(action);
 
+        if (action.Verb.Text is "outputIO" or "inputIO")
+        {
+            ValidatePortIoOperands(action);
+        }
+
         if (action.Verb.Text == "flowLoop")
         {
             ValidateFlowLoopCounter(action);
@@ -371,9 +376,14 @@ internal sealed class FlowValidator
                 CollectRegisters(action.Receiver, references);
             }
 
-            foreach (var argument in action.Arguments)
+            // En port.inputIO el operando 'into' es destino de escritura, no
+            // lectura: solo se comprueban la dirección y los operandos previos.
+            var argumentCount = action.Verb.Text == "inputIO"
+                ? Math.Max(0, action.Arguments.Count - 1)
+                : action.Arguments.Count;
+            for (var argumentIndex = 0; argumentIndex < argumentCount; argumentIndex++)
             {
-                CollectRegisters(argument, references);
+                CollectRegisters(action.Arguments[argumentIndex], references);
             }
         }
 
@@ -454,6 +464,18 @@ internal sealed class FlowValidator
                 Load(2);
                 break;
 
+            case "inputIO":
+                // port.inputIO(address <dir> into gpr0:N): el acumulador queda
+                // escrito con el dato leído del puerto.
+                if (action.Arguments.Count == 2
+                    && RegisterModel.TryResolve(action.Arguments[1], out var written)
+                    && written.IsGpr)
+                {
+                    Load(written.Index);
+                }
+
+                break;
+
             case "flowLoop":
                 if (TryGetFlowLoopCounter(action, out _))
                 {
@@ -505,6 +527,54 @@ internal sealed class FlowValidator
                 token?.Location,
                 counter.Span);
         }
+    }
+
+    /// <summary>
+    /// Exige que la dirección y el dato de <c>port.outputIO</c>/<c>port.inputIO</c>
+    /// estén cargados antes de usarse (FASM5006). Solo se comprueban las formas
+    /// válidas (<c>gpr2:16</c> en la dirección y el acumulador <c>gpr0</c> en el
+    /// dato); un operando inválido ya recibe su error de operandos (FASM4001).
+    /// La lectura de un registro invalidado por <c>ipr.flowCall(...)</c> ya la
+    /// reporta <see cref="CheckInvalidatedReads"/> (FASM5003) y no se duplica.
+    /// </summary>
+    private void ValidatePortIoOperands(ActionStatementSyntax action)
+    {
+        if (action.Arguments.Count != 2)
+        {
+            return;
+        }
+
+        if (RegisterModel.TryResolve(action.Arguments[0], out var address)
+            && address.IsGpr
+            && address.Index == 2
+            && address.View == RegisterView.Low16)
+        {
+            RequireLoaded(action.Arguments[0], address, "dirección del puerto");
+        }
+
+        if (action.Verb.Text == "outputIO"
+            && RegisterModel.TryResolve(action.Arguments[1], out var data)
+            && data.IsGpr
+            && data.Index == 0)
+        {
+            RequireLoaded(action.Arguments[1], data, "dato de la escritura");
+        }
+    }
+
+    private void RequireLoaded(ExpressionSyntax expression, RegisterReference reference, string role)
+    {
+        if (invalidated.Contains(reference.Index) || loaded.Contains(reference.Index))
+        {
+            return;
+        }
+
+        var token = SyntaxTraversal.FirstToken(expression);
+        diagnostics.Error(
+            DiagnosticIds.CallInputNotLoaded,
+            $"{role} '{reference.Display}' sin cargar antes de la instrucción; "
+            + "inicialízalo antes (p. ej. gpr2.copy(port.com1) para la dirección).",
+            token?.Location,
+            expression.Span);
     }
 
     /// <summary>
