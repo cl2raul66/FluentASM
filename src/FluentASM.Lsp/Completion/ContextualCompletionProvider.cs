@@ -368,8 +368,8 @@ internal static class ContextualCompletionProvider
                 ? CompletionAnalysis.Member(
                     prefix,
                     scope,
-                    "Port",
-                    "Port",
+                    "port",
+                    "port",
                     "Puerto",
                     section,
                     path)
@@ -378,13 +378,15 @@ internal static class ContextualCompletionProvider
 
         if (path.Shape == ReceiverShape.Pair)
         {
-            return scope.IsInBody && IsCanonicalPair(path)
+            // El par canónico de multiplicación/división es (gpr2;gpr0); la tupla
+            // de efectos de flowLoop es (ipr; gpr1.decrement).
+            return scope.IsInBody && (IsCanonicalPair(path) || IsFlowLoopPair(path))
                 ? CompletionAnalysis.Member(
                     prefix,
                     scope,
                     path.Base,
                     "Pair",
-                    "Par GPR",
+                    IsFlowLoopPair(path) ? "Tupla · flowLoop" : "Par GPR",
                     section,
                     path)
                 : null;
@@ -724,17 +726,19 @@ internal static class ContextualCompletionProvider
                 return CompletionAnalysis.FlowTarget(prefix, scope, "flowCall · target");
             case "flowCall" when receiver == "ipr":
                 return HasFlowContractStart(tokens, openerIndex, prefix.EndOffset)
-                    ? CompletionAnalysis.FlowContract(prefix, scope, "Ipr · flowCall · contrato")
-                    : CompletionAnalysis.FlowCall(prefix, scope, "Ipr · flowCall");
+                    ? CompletionAnalysis.FlowContract(prefix, scope, "ipr · flowCall · contrato")
+                    : CompletionAnalysis.FlowCall(prefix, scope, "ipr · flowCall");
             case "flowJump" when receiver == "ipr":
-                return CompletionAnalysis.FlowTargetLabel(prefix, scope, "Ipr · flowJump");
-            case "flowLoop" when receiver == "ipr":
+                return CompletionAnalysis.FlowTargetLabel(prefix, scope, "ipr · flowJump");
+            // flowLoop solo es válido sobre la tupla de efectos (ipr; gpr1.decrement);
+            // la forma antigua ipr.flowLoop(@etiqueta) se rechaza con FASM4001.
+            case "flowLoop" when receiver == "ipr" && IsFlowLoopPair(receiverPath):
                 return CompletionAnalysis.Argument(
                     prefix,
                     scope,
                     receiver,
                     method,
-                    "Ipr · flowLoop");
+                    "ipr · flowLoop");
             case "inputs" when receiver == "c" && flowCall:
                 return CompletionAnalysis.FlowInputs(
                     prefix,
@@ -936,7 +940,7 @@ internal static class ContextualCompletionProvider
         {
             if (unit.Unit is RegisterUnit.None)
             {
-                // Port es un operando de hardware, no un receptor identificable
+                // port es un operando de hardware, no un receptor identificable
                 // por nombre dentro del cuerpo de una rutina.
                 continue;
             }
@@ -975,7 +979,7 @@ internal static class ContextualCompletionProvider
             "GprSlice" => CreateGprSliceCandidates(analysis),
             "Register" => CreateVerbCandidates(ReceiverShape.Register),
             "Memory" => CreateMemoryMemberCandidates(analysis),
-            "Port" => CreateVerbCandidates(ReceiverShape.Port),
+            "port" => CreateVerbCandidates(ReceiverShape.Port),
             "Pair" => CreatePairCandidates(analysis),
             "frf" => CreateFrfCandidates(),
             "ipr" => CreateIprCandidates(),
@@ -1053,14 +1057,20 @@ internal static class ContextualCompletionProvider
         CompletionAnalysis analysis)
     {
         ReceiverPath path = analysis.ReceiverPath;
-        if (!IsCanonicalPair(path))
+        bool canonical = IsCanonicalPair(path);
+        bool flowLoop = IsFlowLoopPair(path);
+        if (!canonical && !flowLoop)
         {
             return Array.Empty<Candidate>();
         }
 
+        // (gpr2;gpr0) admite multiply/divide; la tupla (ipr; gpr1.decrement)
+        // admite únicamente flowLoop.
         return CreateVerbCandidates(
             ReceiverShape.Pair,
-            definition => definition.Name is "multiply" or "divide");
+            definition => flowLoop
+                ? definition.Name == "flowLoop"
+                : definition.Name is "multiply" or "divide");
     }
 
     private static IReadOnlyList<Candidate> CreateFrfCandidates()
@@ -1070,7 +1080,7 @@ internal static class ContextualCompletionProvider
 
         foreach (FlagDescriptor flag in LanguageCatalog.Flags)
         {
-            string label = "Frf." + flag.Name;
+            string label = "frf." + flag.Name;
             if (!LspCatalog.TryGetItem(label, out LspCompletionItem source))
             {
                 continue;
@@ -1093,7 +1103,7 @@ internal static class ContextualCompletionProvider
                 continue;
             }
 
-            string label = "Frf." + alias.Alias;
+            string label = "frf." + alias.Alias;
             if (!LspCatalog.TryGetItem(label, out LspCompletionItem source))
             {
                 continue;
@@ -1116,11 +1126,11 @@ internal static class ContextualCompletionProvider
     private static IReadOnlyList<Candidate> CreateIprCandidates()
     {
         var candidates = new List<Candidate>();
-        if (LspCatalog.TryGetItem("Ipr.current", out LspCompletionItem current))
+        if (LspCatalog.TryGetItem("ipr.current", out LspCompletionItem current))
         {
             candidates.Add(FromCatalog(
                 current,
-                "Ipr.current",
+                "ipr.current",
                 "current",
                 "current",
                 "Registros",
@@ -1298,7 +1308,7 @@ internal static class ContextualCompletionProvider
                     Signature: label.Name + ":",
                     Description: "Punto de anclaje de flujo local.",
                     Inputs: "Ninguno",
-                    Modifies: "Ipr",
+                    Modifies: "ipr",
                     Returns: "Destino de salto")));
         }
 
@@ -1707,7 +1717,8 @@ internal static class ContextualCompletionProvider
             "push" => CreateStackPushArgumentCandidates(snapshot, analysis),
             "pop" => CreateStackPopArgumentCandidates(analysis),
             "reserve" or "release" => CreateMagnitudeCandidates(MagnitudeUnitKind.Byte),
-            "flowLoop" => CreateFlowAddressCandidates(analysis),
+            // flowLoop solo admite una etiqueta local como destino.
+            "flowLoop" => CreateLabelCandidates(analysis),
             _ => Array.Empty<Candidate>(),
         };
     }
@@ -1736,15 +1747,15 @@ internal static class ContextualCompletionProvider
         }
         else if (isRegisterReceiver &&
             TryGetReceiverBits(analysis) == 64 &&
-            LspCatalog.TryGetItem("Ipr.current", out LspCompletionItem current))
+            LspCatalog.TryGetItem("ipr.current", out LspCompletionItem current))
         {
             candidates.Add(FromCatalog(
                 current,
-                "Ipr.current",
-                "Ipr.current",
-                "Ipr.current",
+                "ipr.current",
+                "ipr.current",
+                "ipr.current",
                 "Registros",
-                "02_Ipr.current",
+                "02_ipr.current",
                 current.Metadata?.Category ?? "Registros"));
         }
 
@@ -2032,8 +2043,8 @@ internal static class ContextualCompletionProvider
         CompletionAnalysis analysis)
     {
         var conditions = LanguageCatalog.Flags
-            .Select(flag => "Frf." + flag.Name)
-            .Concat(LanguageCatalog.FlagAliases.Select(alias => "Frf." + alias.Alias))
+            .Select(flag => "frf." + flag.Name)
+            .Concat(LanguageCatalog.FlagAliases.Select(alias => "frf." + alias.Alias))
             .Distinct(StringComparer.Ordinal)
             .OrderBy(condition => condition, StringComparer.Ordinal)
             .ToArray();
@@ -2206,7 +2217,7 @@ internal static class ContextualCompletionProvider
                     Signature: "0",
                     Description: "Estado apagado de la bandera.",
                     Inputs: "Ninguno",
-                    Modifies: "Frf",
+                    Modifies: "frf",
                     Returns: "0")),
             new(
                 "1",
@@ -2222,7 +2233,7 @@ internal static class ContextualCompletionProvider
                     Signature: "1",
                     Description: "Estado encendido de la bandera.",
                     Inputs: "Ninguno",
-                    Modifies: "Frf",
+                    Modifies: "frf",
                     Returns: "1")),
         };
 
@@ -3157,7 +3168,7 @@ internal static class ContextualCompletionProvider
         {
             return TryParsePortAddress(tokens, opener, closerIndex)
                 ? new ReceiverPath(
-                    "Port",
+                    "port",
                     Array.Empty<string>(),
                     ReceiverShape.Port,
                     Bits: 16)
@@ -3282,9 +3293,19 @@ internal static class ContextualCompletionProvider
             return false;
         }
 
+        // El segundo elemento puede ser un miembro de efecto (gpr1.decrement);
+        // se captura junto al registro para reconocer la tupla de flowLoop.
+        string low = tokens[semicolon + 1].Text;
+        if (semicolon + 3 < closerIndex &&
+            tokens[semicolon + 2].Kind == TokenKind.Dot &&
+            IsIdentifierToken(tokens[semicolon + 3].Kind))
+        {
+            low += "." + tokens[semicolon + 3].Text;
+        }
+
         pair = new ReceiverPath(
             tokens[semicolon - 1].Text,
-            new[] { tokens[semicolon + 1].Text },
+            new[] { low },
             ReceiverShape.Pair,
             Bits: 128);
         return true;
@@ -3506,7 +3527,7 @@ internal static class ContextualCompletionProvider
         if (path.Shape == ReceiverShape.Pair)
         {
             shape = ReceiverShape.Pair;
-            return IsCanonicalPair(path);
+            return IsCanonicalPair(path) || IsFlowLoopPair(path);
         }
 
         string receiver = path.Base;
@@ -3560,13 +3581,24 @@ internal static class ContextualCompletionProvider
 
     private static bool IsPairVerbAllowed(ReceiverPath path, string method)
     {
-        if (!IsCanonicalPair(path))
+        if (IsCanonicalPair(path))
         {
-            return false;
+            return method is "multiply" or "divide";
         }
 
-        return method is "multiply" or "divide";
+        return IsFlowLoopPair(path) && method == "flowLoop";
     }
+
+    /// <summary>
+    /// Reconoce la tupla de efectos canónica de <c>flowLoop</c>:
+    /// <c>(ipr; gpr1.decrement)</c>. La forma antigua <c>ipr.flowLoop(...)</c>
+    /// no es un par y el compilador la rechaza con <c>FASM4001</c>.
+    /// </summary>
+    private static bool IsFlowLoopPair(ReceiverPath path) =>
+        path.Shape == ReceiverShape.Pair &&
+        path.Base == "ipr" &&
+        path.Members.Count == 1 &&
+        path.Members[0] == "gpr1.decrement";
 
     private static string? FindFlowTargetName(IReadOnlyList<Token> tokens, int beforeIndex)
     {

@@ -288,6 +288,19 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             return sliceHover;
         }
 
+        // 0b. Tupla de efectos como receptor: (ipr; gpr1.decrement).flowLoop
+        if (token.Kind == TokenKind.Identifier &&
+            index >= 2 &&
+            tokens[index - 1].Kind == TokenKind.Dot &&
+            tokens[index - 2].Kind == TokenKind.CloseParen)
+        {
+            var hover = GetEffectTupleHover(snapshot, tokens, index - 2, token, offset);
+            if (hover != null)
+            {
+                return hover;
+            }
+        }
+
         // 1. Member access: caret en el miembro (ej. copy en gpr1.copy)
         if (token.Kind == TokenKind.Identifier &&
             index >= 2 &&
@@ -364,6 +377,134 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         return false;
     }
 
+    /// <summary>
+    /// Quick Info de un verbo recibido sobre la tupla de efectos
+    /// <c>(ipr; gpr1.decrement)</c>: hoy solo <c>flowLoop</c> es verbo de par en
+    /// el catálogo. El hover explica el contrato completo (contador gpr1 de 64
+    /// bits, carga previa FASM5006 y recarga tras flowCall FASM5003) porque el
+    /// receptor no es un identificador simple y el hover genérico de verbo no
+    /// llega a él.
+    /// </summary>
+    private static Hover? GetEffectTupleHover(
+        DocumentSnapshot snapshot,
+        IReadOnlyList<Token> tokens,
+        int closerIndex,
+        Token memberToken,
+        int offset)
+    {
+        if (!TryParseEffectTuple(tokens, closerIndex, out string high, out string low))
+        {
+            return null;
+        }
+
+        if (high != "ipr" || low != "gpr1.decrement" ||
+            !memberToken.Text.Equals("flowLoop", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        int openerIndex = FindMatchingOpenParen(tokens, closerIndex);
+        if (openerIndex < 0)
+        {
+            return null;
+        }
+
+        var range = new LspRange(
+            snapshot.Lines.ToPosition(tokens[openerIndex].Span.Start),
+            snapshot.Lines.ToPosition(memberToken.Span.End));
+
+        string markdown =
+            "**(ipr; gpr1.decrement).flowLoop(@etiqueta)**\n\n---\n" +
+            "- **Categoría:** Verbos (flujo)\n" +
+            "- **Instrucción:** LOOP (`48 E2 rel8`)\n" +
+            "- **Descripción:** Decrementa el contador completo gpr1 (64 bits, REX.W) y salta a @etiqueta mientras no sea cero; no modifica frf.\n" +
+            "- **Contador:** gpr1 completo — debe cargarse antes del bucle (FASM5006) y recargarse si ipr.flowCall(...) lo invalidó (FASM5003).\n" +
+            "- **Forma antigua:** ipr.flowLoop(@etiqueta) se rechaza con FASM4001; la tupla de efectos es obligatoria.";
+
+        return new Hover(MarkupContent.Markdown(markdown), range);
+    }
+
+    /// <summary>
+    /// Interpreta <c>(alto; bajo[.miembro])</c> terminado en <c>closerIndex</c>
+    /// y devuelve sus dos elementos canónicos.
+    /// </summary>
+    private static bool TryParseEffectTuple(
+        IReadOnlyList<Token> tokens,
+        int closerIndex,
+        out string high,
+        out string low)
+    {
+        high = string.Empty;
+        low = string.Empty;
+
+        int openerIndex = FindMatchingOpenParen(tokens, closerIndex);
+        if (openerIndex < 0)
+        {
+            return false;
+        }
+
+        int depth = 0;
+        int semicolon = -1;
+        for (int index = openerIndex + 1; index < closerIndex; index++)
+        {
+            Token token = tokens[index];
+            if (token.Kind == TokenKind.OpenParen)
+            {
+                depth++;
+            }
+            else if (token.Kind == TokenKind.CloseParen)
+            {
+                depth--;
+            }
+            else if (token.Kind == TokenKind.Semicolon && depth == 0)
+            {
+                semicolon = index;
+                break;
+            }
+        }
+
+        if (semicolon <= openerIndex || semicolon + 1 >= closerIndex ||
+            tokens[semicolon - 1].Kind != TokenKind.Identifier ||
+            tokens[semicolon + 1].Kind != TokenKind.Identifier)
+        {
+            return false;
+        }
+
+        high = tokens[semicolon - 1].Text;
+        low = tokens[semicolon + 1].Text;
+        if (semicolon + 3 < closerIndex &&
+            tokens[semicolon + 2].Kind == TokenKind.Dot &&
+            tokens[semicolon + 3].Kind == TokenKind.Identifier)
+        {
+            low += "." + tokens[semicolon + 3].Text;
+        }
+
+        return true;
+    }
+
+    private static int FindMatchingOpenParen(IReadOnlyList<Token> tokens, int closerIndex)
+    {
+        int depth = 0;
+        for (int index = closerIndex; index >= 0; index--)
+        {
+            Token token = tokens[index];
+            if (token.Kind == TokenKind.CloseParen)
+            {
+                depth++;
+            }
+            else if (token.Kind == TokenKind.OpenParen)
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    return index;
+                }
+            }
+        }
+
+        return -1;
+    }
+
     private static Hover? GetMemberHover(DocumentSnapshot snapshot, Token receiverToken, Token memberToken, int offset)
     {
         string receiver = receiverToken.Text;
@@ -400,26 +541,26 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                     return flagHover;
                 }
 
-                // Luego intentar como verbo de Frf
-                var verbHover = GetVerbForReceiverHover("Frf", -1, member, range);
+                // Luego intentar como verbo de frf
+                var verbHover = GetVerbForReceiverHover("frf", -1, member, range);
                 if (verbHover != null)
                 {
                     return verbHover;
                 }
             }
 
-            // Ipr
+            // ipr
             if (receiverRef.Unit == RegisterUnit.Ipr)
             {
-                // Miembros directos de Ipr
+                // Miembros directos de ipr
                 var iprHover = GetIprMemberHover(member, range);
                 if (iprHover != null)
                 {
                     return iprHover;
                 }
 
-                // Verbos de Ipr
-                var verbHover = GetVerbForReceiverHover("Ipr", -1, member, range);
+                // Verbos de ipr
+                var verbHover = GetVerbForReceiverHover("ipr", -1, member, range);
                 if (verbHover != null)
                 {
                     return verbHover;
@@ -591,7 +732,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         {
             var canonical = FlagCatalog.Aliases
                 .Where(kvp => kvp.Value == aliasFlags && kvp.Key != member)
-                .Select(kvp => $"Frf.{kvp.Key}")
+                .Select(kvp => $"frf.{kvp.Key}")
                 .FirstOrDefault();
 
             string desc = FlagCatalog.Describe(aliasFlags);
@@ -607,7 +748,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
     {
         if (member.Equals("current", StringComparison.Ordinal))
         {
-            string markdown = $"**Ipr.current**\n\n---\n- **Categoría:** Registros\n- **Descripción:** Puntero de instrucción actual (RIP).\n- **Uso:** Solo lectura en contextos de dirección relativa.";
+            string markdown = $"**ipr.current**\n\n---\n- **Categoría:** Registros\n- **Descripción:** Puntero de instrucción actual (RIP).\n- **Uso:** Solo lectura en contextos de dirección relativa.";
 
             return new Hover(MarkupContent.Markdown(markdown), range);
         }
@@ -619,8 +760,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
     {
         var members = new Dictionary<string, string>
         {
-            ["push"] = "Apila un operando en la pila (PUSH). Receptor: Stack. Argumento: Register | Memory | Port.",
-            ["pop"] = "Desapila hacia un registro o Frf (POP). Receptor: Register | Frf. Argumento: Stack.",
+            ["push"] = "Apila un operando en la pila (PUSH). Receptor: Stack. Argumento: registro | memoria | port.",
+            ["pop"] = "Desapila hacia un registro o frf (POP). Receptor: registro | frf. Argumento: Stack.",
             ["reserve"] = "Reserva espacio en la pila (SUB RSP). Receptor: Stack. Argumento: byte:N.",
             ["release"] = "Libera espacio en la pila (ADD RSP). Receptor: Stack. Argumento: byte:N.",
         };
@@ -666,9 +807,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         var receiverShape = receiverType switch
         {
             "gpr" => ReceiverShape.Register,
-            "Gpr" => ReceiverShape.Register,
-            "Frf" => ReceiverShape.Frf,
-            "Ipr" => ReceiverShape.Ipr,
+            "frf" => ReceiverShape.Frf,
+            "ipr" => ReceiverShape.Ipr,
             "Stack" => ReceiverShape.Stack,
             "cpu" => ReceiverShape.Cpu,
             _ => ReceiverShape.None
@@ -771,7 +911,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             {
                 if (semantic.Symbols.LabelsOf(scope).TryGetValue(name, out var label))
                 {
-                    string markdown = $"**{label.Name}**\n\n---\n- **Categoría:** Etiqueta local\n- **Rutina:** {scope.DisplayName}\n- **Uso:** Destino de salto (Ipr.flowJump({label.Name}))";
+                    string markdown = $"**{label.Name}**\n\n---\n- **Categoría:** Etiqueta local\n- **Rutina:** {scope.DisplayName}\n- **Uso:** Destino de salto (ipr.flowJump({label.Name}))";
 
                     return new Hover(MarkupContent.Markdown(markdown), range);
                 }
@@ -861,8 +1001,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         "parity" => "Operaciones ALU estándar",
         "adjust" => "add, sub, compare",
         "zero" => "Casi toda la ALU, compare, test",
-        "interrupt" => "Frf.interrupt(1 | 0)",
-        "direction" => "Frf.direction(1 | 0)",
+        "interrupt" => "frf.interrupt(1 | 0)",
+        "direction" => "frf.direction(1 | 0)",
         "overflow" => "add, sub, compare, multiply*",
         _ => ""
     };
@@ -1326,7 +1466,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 Signature: $"{label.Name}:",
                 Description: "Punto de anclaje de flujo local.",
                 Inputs: "Ninguno",
-                Modifies: "Ipr",
+                Modifies: "ipr",
                 Returns: "Destino de salto"));
 
     private static DocumentSymbol CreateRoutineSymbol(

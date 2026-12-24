@@ -41,7 +41,7 @@ public static class LspCatalog
         foreach (var item in AllItems)
         {
             // La primera proyección canónica conserva la etiqueta. Así el
-            // registro `Frf.adjust` no queda sustituido por su alias y las
+            // registro `frf.adjust` no queda sustituido por su alias y las
             // magnitudes `bit`/`byte` no se mezclan con palabras contextuales.
             // Las proyecciones por categoría siguen disponibles para resolver
             // una ambigüedad explícita.
@@ -212,13 +212,13 @@ public static class LspCatalog
             FlagsAffected: "Lectura");
 
         items.Add(new LspCompletionItem(
-            Label: "Frf." + flag.Name,
+            Label: "frf." + flag.Name,
             Kind: CompletionItemKind.Field,
             Detail: flag.PhysicalMeaning,
             Documentation: MarkupContent.Markdown(doc),
-            InsertText: "Frf." + flag.Name,
-            FilterText: "Frf." + flag.Name,
-            SortText: "04_Frf." + flag.Name,
+            InsertText: "frf." + flag.Name,
+            FilterText: "frf." + flag.Name,
+            SortText: "04_frf." + flag.Name,
             Metadata: meta));
     }
 
@@ -227,7 +227,7 @@ public static class LspCatalog
         var doc = "Alias legible: `" + alias.CanonicalForm + "`\n\nBits evaluados: " + alias.BitsEvaluated;
         var meta = new FluentItemMetadata(
             Category: "Registros",
-            Signature: "Frf." + alias.Alias + " (" + alias.CanonicalForm + ")",
+            Signature: "frf." + alias.Alias + " (" + alias.CanonicalForm + ")",
             Description: "Alias legible para `" + alias.CanonicalForm + "`." + "\n\nBits evaluados: " + alias.BitsEvaluated,
             Inputs: "ALU status",
             Modifies: "Lectura",
@@ -235,12 +235,12 @@ public static class LspCatalog
             FlagsAffected: "Lectura");
 
         items.Add(new LspCompletionItem(
-            Label: "Frf." + alias.Alias,
+            Label: "frf." + alias.Alias,
             Kind: CompletionItemKind.Field,
             Detail: "Alias legible para " + alias.CanonicalForm,
             Documentation: MarkupContent.Markdown(doc),
-            InsertText: "Frf." + alias.Alias,
-            FilterText: "Frf." + alias.Alias,
+            InsertText: "frf." + alias.Alias,
+            FilterText: "frf." + alias.Alias,
             SortText: "05_" + alias.Alias,
             Metadata: meta));
     }

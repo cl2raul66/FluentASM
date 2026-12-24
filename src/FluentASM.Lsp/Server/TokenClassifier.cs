@@ -122,10 +122,11 @@ internal static class TokenClassifier
             TokenKind.Port => HighlightTokenKind.Register,
             TokenKind.DefaultValue or TokenKind.If or TokenKind.Not or TokenKind.And
                 or TokenKind.Or or TokenKind.Equal or TokenKind.Unequal => HighlightTokenKind.Keyword,
-            TokenKind.Dot or TokenKind.Colon or TokenKind.Comma or TokenKind.OpenParen
-                or TokenKind.CloseParen or TokenKind.OpenBracket or TokenKind.CloseBracket
-                or TokenKind.OpenBrace or TokenKind.CloseBrace or TokenKind.OpenAngle
-                or TokenKind.CloseAngle => HighlightTokenKind.Punctuation,
+            // El punto y coma separa la tupla de efectos (ipr; gpr1.decrement).
+            TokenKind.Dot or TokenKind.Colon or TokenKind.Comma or TokenKind.Semicolon
+                or TokenKind.OpenParen or TokenKind.CloseParen or TokenKind.OpenBracket
+                or TokenKind.CloseBracket or TokenKind.OpenBrace or TokenKind.CloseBrace
+                or TokenKind.OpenAngle or TokenKind.CloseAngle => HighlightTokenKind.Punctuation,
             TokenKind.Arrow or TokenKind.Underscore or TokenKind.Plus
                 or TokenKind.Minus or TokenKind.Star => HighlightTokenKind.Operator,
             _ => null,
@@ -253,12 +254,12 @@ internal static class TokenClassifier
 
         foreach (var flag in LanguageCatalog.Flags)
         {
-            builder.Add("Frf." + flag.Name);
+            builder.Add("frf." + flag.Name);
         }
 
         foreach (var alias in LanguageCatalog.FlagAliases)
         {
-            builder.Add("Frf." + alias.Alias);
+            builder.Add("frf." + alias.Alias);
         }
 
         return builder.ToImmutable();
