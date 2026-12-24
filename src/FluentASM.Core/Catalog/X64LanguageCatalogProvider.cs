@@ -186,21 +186,21 @@ public static class X64LanguageCatalogProvider
     {
         return new[]
         {
-            new DirectiveDescriptor("define", "define", ".data -> define / .execute -> routines -> define", "dt.define<byte:N>(d -> d.id(nombre).value(valor)) / rt.define(d -> { d.id(nombre).returns(...).run(...) })", "Declara un simbolo de datos o una rutina segun la seccion activa."),
-            new DirectiveDescriptor("routines", "routines", ".execute", "ex.routines(rt -> { rt.define(...) })", "Agrupa las definiciones de rutina de la seccion ejecutable."),
-            new DirectiveDescriptor("id", "id", ".execute -> routines -> define", "d.id(nombreRutina)", "Identificador unico de la rutina."),
+            new DirectiveDescriptor("define", "define", ".data -> define / .execute -> routines -> define", "dt.define<byte:N>(d -> d.id(nombre).value(valor)) / rt.define(d -> { d.id(nombre).returns(...).run(...) })", "Declara un símbolo de datos o una rutina según la sección activa."),
+            new DirectiveDescriptor("routines", "routines", ".execute", "ex.routines(rt -> { rt.define(...) })", "Agrupa las definiciones de rutina de la sección ejecutable."),
+            new DirectiveDescriptor("id", "id", ".execute -> routines -> define", "d.id(nombreRutina)", "Identificador único de la rutina."),
             new DirectiveDescriptor("returns", "returns", ".execute -> routines -> define", "d.returns(gprN)", "Declara el registro de retorno de la rutina (o se omite si no devuelve valor)."),
-            new DirectiveDescriptor("run", "run", ".execute -> routines -> define", "d.run(() -> { ... }) o d.run((arg1<byte:N>, ...) -> { ... })", "Bloque de instrucciones. Argumentos son alias directos sobre registros fisicos de entrada."),
-            new DirectiveDescriptor("value", "value", ".data -> define", "d.value(10) / d.value(\"texto\") / d.value(defaultValue)", "Valor inicial del simbolo (entero, cadena o defaultValue)."),
+            new DirectiveDescriptor("run", "run", ".execute -> routines -> define", "d.run(() -> { ... }) o d.run((arg1<byte:N>, ...) -> { ... })", "Bloque de instrucciones. Argumentos son alias directos sobre registros físicos de entrada."),
+            new DirectiveDescriptor("value", "value", ".data -> define", "d.value(10) / d.value(\"texto\") / d.value(defaultValue)", "Valor inicial del símbolo (entero, cadena o defaultValue)."),
             new DirectiveDescriptor("target", "target", ".execute -> flowCall", "c.target(nombreRutina)", "Identifica la rutina destino de la llamada."),
-            new DirectiveDescriptor("inputs", "inputs", ".execute -> flowCall", "c.inputs(gpr1, gpr2, ...)", "Lista homogenea de registros de entrada para la llamada."),
+            new DirectiveDescriptor("inputs", "inputs", ".execute -> flowCall", "c.inputs(gpr1, gpr2, ...)", "Lista homogénea de registros de entrada para la llamada."),
             new DirectiveDescriptor("output", "output", ".execute -> flowCall", "c.output(gpr2)", "Registro de salida que debe coincidir con d.returns de la rutina destino."),
             new DirectiveDescriptor("if", "if", "flowJump", "ipr.flowJump(@etiqueta if frf.condicion)", "Condiciona el salto al estado de una bandera de frf (con prefijo opcional 'not')."),
-            new DirectiveDescriptor("not", "not", "Condicion / verbo not", "not frf.bandera / not operando", "Invierte la condicion de bandera o ejecuta el verbo NOT bit a bit."),
-            new DirectiveDescriptor("and", "and", "Condicion / verbo and", "frf.cond1 and frf.cond2 / receptor.and(fuente)", "Operacion AND entre banderas (condicion) o bit a bit (verbo)."),
-            new DirectiveDescriptor("or", "or", "Condicion / verbo or", "frf.cond1 or frf.cond2 / receptor.or(fuente)", "Operacion OR entre banderas (condicion) o bit a bit (verbo)."),
-            new DirectiveDescriptor("equal", "equal", "Condicion", "frf.equal (alias de frf.zero)", "Alias legible para frf.zero (ZF = 1)."),
-            new DirectiveDescriptor("unequal", "unequal", "Condicion", "frf.unequal (alias de not frf.zero)", "Alias legible para not frf.zero (ZF = 0)."),
+            new DirectiveDescriptor("not", "not", "Condición / verbo not", "not frf.bandera / not operando", "Invierte la condición de bandera o ejecuta el verbo NOT bit a bit."),
+            new DirectiveDescriptor("and", "and", "Condición / verbo and", "frf.cond1 and frf.cond2 / receptor.and(fuente)", "Operación AND entre banderas (condición) o bit a bit (verbo)."),
+            new DirectiveDescriptor("or", "or", "Condición / verbo or", "frf.cond1 or frf.cond2 / receptor.or(fuente)", "Operación OR entre banderas (condición) o bit a bit (verbo)."),
+            new DirectiveDescriptor("equal", "equal", "Condición", "frf.equal (alias de frf.zero)", "Alias legible para frf.zero (ZF = 1)."),
+            new DirectiveDescriptor("unequal", "unequal", "Condición", "frf.unequal (alias de not frf.zero)", "Alias legible para not frf.zero (ZF = 0)."),
         }.ToImmutableArray();
     }
 

@@ -320,10 +320,13 @@ public static class LspCatalog
 
     private static void AddDirective(ImmutableArray<LspCompletionItem>.Builder items, DirectiveDescriptor dir)
     {
-        var doc = dir.Description + "\n\nContexto: " + dir.Context + "\n\nSintaxis: `" + dir.Syntax + "`";
+        // La tarjeta Quick Info del IDE pinta Detail/Documentation como texto
+        // plano: sin backticks ni Markdown, sin repetir la descripción en los
+        // tres campos y con una única firma (la sintaxis canónica).
+        var doc = "Contexto: " + dir.Context + "\n\nSintaxis: " + dir.Syntax;
         var meta = new FluentItemMetadata(
             Category: "Directivas",
-            Signature: dir.Context + " -> " + dir.CanonicalName,
+            Signature: dir.Syntax,
             Description: dir.Description,
             Inputs: "Según sintaxis",
             Modifies: "Estructura del programa",

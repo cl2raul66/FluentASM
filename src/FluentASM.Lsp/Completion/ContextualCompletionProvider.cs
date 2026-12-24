@@ -889,22 +889,73 @@ internal static class ContextualCompletionProvider
     private static IReadOnlyList<Candidate> CreateDataCandidates(CompletionAnalysis analysis)
     {
         var candidates = new List<Candidate>();
-        AddDirectiveStatement(candidates, "dt.define", "define", "dt", "01_define");
+        AddSectionReceiver(
+            candidates,
+            "dt",
+            ".data(dt -> { ... })",
+            "Receptor de la sección .data.",
+            "Parámetro de la lambda de .data: el bloque declara símbolos con dt.define<byte:N>(d -> d.id(nombre).value(valor)).",
+            "01_dt");
         return candidates;
     }
 
     private static IReadOnlyList<Candidate> CreateExecuteCandidates(CompletionAnalysis analysis)
     {
         var candidates = new List<Candidate>();
-        AddDirectiveStatement(candidates, "ex.routines", "routines", "ex", "01_routines");
+        AddSectionReceiver(
+            candidates,
+            "ex",
+            ".execute(ex -> { ... })",
+            "Receptor de la sección .execute.",
+            "Parámetro de la lambda de .execute: el bloque agrupa rutinas con ex.routines(rt -> { ... }).",
+            "01_ex");
         return candidates;
     }
 
     private static IReadOnlyList<Candidate> CreateRoutinesBlockCandidates(CompletionAnalysis analysis)
     {
         var candidates = new List<Candidate>();
-        AddDirectiveStatement(candidates, "rt.define", "define", "rt", "01_define");
+        AddSectionReceiver(
+            candidates,
+            "rt",
+            "ex.routines(rt -> { ... })",
+            "Receptor del bloque de rutinas.",
+            "Parámetro de la lambda de ex.routines: el bloque define rutinas con rt.define(d -> { ... }).",
+            "01_rt");
         return candidates;
+    }
+
+    /// <summary>
+    /// Ofrece el receptor de una sección como variable con inserción igual a su
+    /// nombre. La sentencia completa se alcanza tras el punto: <c>dt.</c> ofrece
+    /// <c>define</c>, <c>ex.</c> ofrece <c>routines</c>, etc.
+    /// </summary>
+    private static void AddSectionReceiver(
+        ICollection<Candidate> candidates,
+        string name,
+        string signature,
+        string detail,
+        string documentation,
+        string sortText)
+    {
+        var metadata = new FluentItemMetadata(
+            Category: "Contexto",
+            Signature: signature,
+            Description: detail,
+            Inputs: "Ninguno",
+            Modifies: "Estructura del programa",
+            Returns: "Sección configurada");
+
+        candidates.Add(new Candidate(
+            name,
+            CompletionItemKind.Variable,
+            detail,
+            MarkupContent.Markdown(documentation),
+            name,
+            name,
+            "Contexto",
+            sortText,
+            metadata));
     }
 
     private static IReadOnlyList<Candidate> CreateRoutineDescriptorCandidates(CompletionAnalysis analysis)
@@ -1190,40 +1241,60 @@ internal static class ContextualCompletionProvider
         var candidates = new List<Candidate>();
         IReadOnlyList<string> members = analysis.ReceiverPath.Members;
 
+        // Tras el punto la etiqueta es el nombre del miembro (define, id, value,
+        // returns, run, target, inputs, output); la inserción ya lo era.
         switch (analysis.ReceiverPath.Base)
         {
             case "dt" when members.Count == 0:
-                AddDirective(candidates, "dt.define", "define", "define", "01_define");
+                AddContextDirective(
+                    candidates,
+                    "define",
+                    "define",
+                    "01_define",
+                    "dt.define<byte:N>(d -> d.id(nombre).value(valor))",
+                    "Declara un símbolo de datos en .data.",
+                    "La capacidad byte:N reserva N bytes para el símbolo y admite múltiplos binarios (kiloByte…). "
+                    + "El valor se declara con d.value(...) y se lee con símbolo.value; la capacidad con "
+                    + "símbolo.value.length y la dirección con símbolo.address.");
                 break;
             case "ex" when members.Count == 0:
-                AddDirective(candidates, "ex.routines", "routines", "routines", "01_routines");
+                AddDirective(candidates, "routines", "routines", "routines", "01_routines");
                 break;
             case "rt" when members.Count == 0:
-                AddDirective(candidates, "rt.define", "define", "define", "01_define");
+                AddContextDirective(
+                    candidates,
+                    "define",
+                    "define",
+                    "01_define",
+                    "rt.define(d -> { d.id(nombre).returns(gpr0).run(() -> { ... }) })",
+                    "Declara una rutina ejecutable.",
+                    "d.id fija el identificador, d.returns declara el registro de retorno y d.run recibe el "
+                    + "cuerpo; los parámetros de entrada se tipan con byte:N (arg1<byte:N>… en gpr1, gpr2, "
+                    + "gpr8 y gpr9).");
                 break;
             case "d" when analysis.Section.Kind == SectionKind.Data && members.Count == 0:
-                AddDirective(candidates, "d.id", "id", "id", "01_id");
+                AddDirective(candidates, "id", "id", "id", "01_id");
                 break;
             case "d" when analysis.Section.Kind == SectionKind.Data &&
                 members.SequenceEqual(new[] { "id" }):
-                AddDirective(candidates, "d.value", "value", "value", "01_value");
+                AddDirective(candidates, "value", "value", "value", "01_value");
                 break;
             case "d" when analysis.Section.Kind != SectionKind.Data && members.Count == 0:
-                AddDirective(candidates, "d.id", "id", "id", "01_id");
-                AddDirective(candidates, "d.returns", "returns", "returns", "02_returns");
-                AddDirective(candidates, "d.run", "run", "run", "03_run");
+                AddDirective(candidates, "id", "id", "id", "01_id");
+                AddDirective(candidates, "returns", "returns", "returns", "02_returns");
+                AddDirective(candidates, "run", "run", "run", "03_run");
                 break;
             case "d" when analysis.Section.Kind != SectionKind.Data &&
                 members.SequenceEqual(new[] { "id" }):
-                AddDirective(candidates, "d.returns", "returns", "returns", "01_returns");
-                AddDirective(candidates, "d.run", "run", "run", "02_run");
+                AddDirective(candidates, "returns", "returns", "returns", "01_returns");
+                AddDirective(candidates, "run", "run", "run", "02_run");
                 break;
             case "d" when analysis.Section.Kind != SectionKind.Data &&
                 members.SequenceEqual(new[] { "id", "returns" }):
-                AddDirective(candidates, "d.run", "run", "run", "01_run");
+                AddDirective(candidates, "run", "run", "run", "01_run");
                 break;
             case "c" when members.Count == 0:
-                AddDirective(candidates, "c.target", "target", "target", "01_target");
+                AddDirective(candidates, "target", "target", "target", "01_target");
                 break;
             case "c" when members.SequenceEqual(new[] { "target" }):
                 AddFlowContractMembers(candidates, snapshot, analysis.TargetName);
@@ -1232,12 +1303,53 @@ internal static class ContextualCompletionProvider
                 LocalRoutine? target = FindLocalRoutine(snapshot, analysis.TargetName);
                 if (target?.HasReturn == true)
                 {
-                    AddDirective(candidates, "c.output", "output", "output", "01_output");
+                    AddDirective(candidates, "output", "output", "output", "01_output");
                 }
                 break;
         }
 
         return candidates;
+    }
+
+    /// <summary>
+    /// Ofrece una directiva con firma, detalle y documentación propios del
+    /// contexto (.data o .execute): una única firma según la sección, una frase
+    /// de detalle, documentación que explica la Unidad/Tamaño sin repetir la
+    /// descripción y sin Markdown (la tarjeta del IDE la pinta como texto
+    /// plano).
+    /// </summary>
+    private static void AddContextDirective(
+        ICollection<Candidate> candidates,
+        string directiveName,
+        string filter,
+        string sortText,
+        string signature,
+        string detail,
+        string documentation)
+    {
+        if (!LspCatalog.TryGetItem(directiveName, out LspCompletionItem source))
+        {
+            return;
+        }
+
+        var metadata = new FluentItemMetadata(
+            Category: "Directivas",
+            Signature: signature,
+            Description: detail,
+            Inputs: "Según sintaxis",
+            Modifies: "Estructura del programa",
+            Returns: "Símbolo configurado");
+
+        candidates.Add(new Candidate(
+            directiveName,
+            source.Kind,
+            detail,
+            MarkupContent.Markdown(documentation),
+            directiveName,
+            filter,
+            "Directivas",
+            sortText,
+            metadata));
     }
 
     private static void AddFlowContractMembers(
@@ -1256,13 +1368,13 @@ internal static class ContextualCompletionProvider
             // Core exige declarar `.inputs(...)` antes de `.output(...)` cuando
             // la rutina recibe parámetros. No se ofrece una salida prematura
             // que produciría un contrato incompleto.
-            AddDirective(candidates, "c.inputs", "inputs", "inputs", "01_inputs");
+            AddDirective(candidates, "inputs", "inputs", "inputs", "01_inputs");
             return;
         }
 
         if (target.HasReturn)
         {
-            AddDirective(candidates, "c.output", "output", "output", "01_output");
+            AddDirective(candidates, "output", "output", "output", "01_output");
         }
     }
 

@@ -600,6 +600,15 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             }
         }
 
+        // Miembros de directivas de sección y de contrato (dt.define,
+        // ex.routines, rt.define, d.id, d.value, d.returns, d.run, c.target,
+        // c.inputs, c.output): Quick Info con firma única según el contexto.
+        var directiveHover = GetDirectiveMemberHover(receiver, member, range);
+        if (directiveHover != null)
+        {
+            return directiveHover;
+        }
+
         // Receptor es un símbolo de datos [numA] -> miembros: capacidad, etc.
         if (snapshot.SemanticResult is { } semantic)
         {
@@ -832,6 +841,59 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         string verbMarkdown = $"**{receiverType}.{verbDesc.Name}**\n\n---\n- **Categoría:** Verbos\n- **Descripción:** {verbDesc.Description}\n- **Receptores válidos:** {string.Join(", ", verbDesc.Receivers)}\n- **Argumentos:** {verbDef.MinArguments}..{verbDef.MaxArguments}\n- **Banderas afectadas:** {verbDesc.FlagsAffected}";
 
         return new Hover(MarkupContent.Markdown(verbMarkdown), range);
+    }
+
+    /// <summary>Receptores de directivas fluidas cuyos miembros tienen Quick Info propio.</summary>
+    private static readonly HashSet<string> DirectiveReceivers = new(StringComparer.Ordinal)
+    {
+        "dt", "ex", "rt", "d", "c",
+    };
+
+    /// <summary>
+    /// Quick Info de los miembros de las directivas fluidas. <c>define</c> muestra
+    /// una única firma según el contexto (<c>dt.</c> declara datos; <c>rt.</c>
+    /// declara rutinas) y la documentación explica la Unidad/Tamaño sin repetir
+    /// la descripción ni usar Markdown (la tarjeta lo pinta como texto plano).
+    /// </summary>
+    private static Hover? GetDirectiveMemberHover(string receiver, string member, LspRange range)
+    {
+        if (!DirectiveReceivers.Contains(receiver))
+        {
+            return null;
+        }
+
+        string? markdown = (receiver, member) switch
+        {
+            ("dt", "define") =>
+                "**dt.define<byte:N>(d -> d.id(nombre).value(valor))**\n\n---\n"
+                + "- **Categoría:** Directivas\n"
+                + "- **Descripción:** Declara un símbolo de datos en .data.\n"
+                + "- **Unidad/Tamaño:** La capacidad byte:N reserva N bytes para el símbolo y admite múltiplos binarios (kiloByte…); el valor se declara con d.value(...) y se lee con símbolo.value, su capacidad con símbolo.value.length y su dirección con símbolo.address.",
+            ("rt", "define") =>
+                "**rt.define(d -> { d.id(nombre).returns(gpr0).run(() -> { ... }) })**\n\n---\n"
+                + "- **Categoría:** Directivas\n"
+                + "- **Descripción:** Declara una rutina ejecutable.\n"
+                + "- **Unidad/Tamaño:** d.run recibe los parámetros de entrada tipados (arg1<byte:N>… en gpr1, gpr2, gpr8 y gpr9) y la rutina puede declarar su registro de retorno con d.returns(gprN).",
+            ("ex", "routines") =>
+                "**ex.routines(rt -> { ... })**\n\n---\n"
+                + "- **Categoría:** Directivas\n"
+                + "- **Descripción:** Agrupa las definiciones de rutina de la sección .execute.",
+            _ => null,
+        };
+
+        if (markdown != null)
+        {
+            return new Hover(MarkupContent.Markdown(markdown), range);
+        }
+
+        // id, value, returns, run, target, inputs, output: ítem del catálogo.
+        if (LspCatalog.TryGetItem(member, out var item))
+        {
+            var hover = CreateHover(item);
+            return hover with { Range = range };
+        }
+
+        return null;
     }
 
     private static Hover? GetDataSymbolMemberHover(DataSymbol data, string member, LspRange range)
