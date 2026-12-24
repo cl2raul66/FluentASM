@@ -1,0 +1,31 @@
+testExplicito
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    gpr0.copy(defaultValue)
+                    gpr1.copy(defaultValue)
+                    gpr8.copy(defaultValue)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(gpr0)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(gpr0:8)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(gpr0:16)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(gpr0:32)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(gpr0:8..15)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value gpr0:8 mask gpr1:8)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value gpr0:8 mask bit:5)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value gpr0:8 mask bit:0)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value gpr8:8 mask bit:5)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value gpr0:16 mask bit:5)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value gpr1:16 mask bit:5)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value gpr0:32 mask bit:31)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value gpr0 mask bit:30)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value gpr1 mask bit:30)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value gpr0 mask bit:31)
+                    (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value gpr1 mask bit:31)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

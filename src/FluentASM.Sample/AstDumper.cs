@@ -139,6 +139,8 @@ internal static class AstDumper
         NamedPortSyntax port => $"port.{port.Name.Text}",
         SizedAccessSyntax sized => $"{Describe(sized.Capacity)} {Describe(sized.Source)}",
         RegisterPairSyntax pair => $"({Describe(pair.High)};{Describe(pair.Low)})",
+        EffectTupleSyntax tuple => $"({string.Join(";", tuple.Members.Select(Describe))})",
+        MemberInvocationSyntax invocation => $"{Describe(invocation.Target)}({string.Join(", ", invocation.Arguments.Select(Describe))})",
         ConditionalExpressionSyntax conditional =>
             $"{Describe(conditional.Value)} if {Describe(conditional.Condition)}",
         LambdaExpressionSyntax lambda => DescribeLambda(lambda),

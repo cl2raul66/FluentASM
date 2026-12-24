@@ -9,6 +9,7 @@ using FluentASM.Lsp.Diagnostics;
 using FluentASM.Lsp.Formatting;
 using FluentASM.Lsp.Protocol;
 using Microsoft.Extensions.Logging;
+using CoreTextSpan = FluentASM.Core.Diagnostics.TextSpan;
 
 namespace FluentASM.Lsp.Server;
 
@@ -409,6 +410,21 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         Token memberToken,
         int offset)
     {
+        if (memberToken.Text.Equals("test", StringComparison.Ordinal)
+            && IsTestEffectTuple(tokens, closerIndex)
+            && LspCatalog.TryGetItem("test", out LspCompletionItem testItem)
+            && string.Equals(testItem.Metadata?.Category, "Verbos", StringComparison.Ordinal))
+        {
+            int testOpener = FindMatchingOpenParen(tokens, closerIndex);
+            if (testOpener >= 0)
+            {
+                var testRange = new LspRange(
+                    snapshot.Lines.ToPosition(tokens[testOpener].Span.Start),
+                    snapshot.Lines.ToPosition(memberToken.Span.End));
+                return new Hover(CreateHover(testItem).Contents, testRange);
+            }
+        }
+
         if (!TryParseEffectTuple(tokens, closerIndex, out string high, out string low))
         {
             return null;
@@ -439,6 +455,21 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             "- **Forma antigua:** ipr.flowLoop(@etiqueta) se rechaza con FASM4001; la tupla de efectos es obligatoria.";
 
         return new Hover(MarkupContent.Markdown(markdown), range);
+    }
+
+    private static bool IsTestEffectTuple(IReadOnlyList<Token> tokens, int closerIndex)
+    {
+        int opener = FindMatchingOpenParen(tokens, closerIndex);
+        if (opener < 0)
+        {
+            return false;
+        }
+
+        string normalized = string.Concat(tokens
+            .Skip(opener)
+            .Take(closerIndex - opener + 1)
+            .Select(token => token.Text));
+        return normalized == "(frf.zero;frf.parity;frf.carry(0);frf.overflow(0))";
     }
 
     /// <summary>
@@ -1349,9 +1380,88 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 diagnostic.Code));
         }
 
+        actions.AddRange(GetTestMigrationActions(snapshot));
+        actions.AddRange(GetTestBitActions(snapshot));
         actions.AddRange(GetPortIoActions(snapshot));
         return actions;
     }
+
+    private static IEnumerable<LspCodeAction> GetTestMigrationActions(DocumentSnapshot snapshot)
+    {
+        var diagnostics = snapshot.Diagnostics
+            .Where(diagnostic => string.Equals(diagnostic.Code, DiagnosticIds.LegacyName, StringComparison.Ordinal))
+            .Select(diagnostic => (
+                Start: snapshot.Lines.ToOffset(diagnostic.Range.Start),
+                End: snapshot.Lines.ToOffset(diagnostic.Range.End)))
+            .ToArray();
+
+        foreach (RoutineDefinitionSyntax routine in snapshot.ParseResult.Root.Execute?.Routines ?? [])
+        {
+            foreach (ActionStatementSyntax action in routine.Body.OfType<ActionStatementSyntax>())
+            {
+                if (action.Verb.Text != "test"
+                    || !RegisterModel.TryResolve(action.Receiver, out var receiver)
+                    || !receiver.IsGpr
+                    || !diagnostics.Any(range => range.Start <= action.Span.End && range.End >= action.Span.Start)
+                    || action.Arguments.Count != 1)
+                {
+                    continue;
+                }
+
+                string receiverText = GetSourceText(snapshot.Text, action.Receiver.Span);
+                string argumentText = GetSourceText(snapshot.Text, action.Arguments[0].Span);
+                string flags = "(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(";
+                string replacement = string.Equals(receiverText, argumentText, StringComparison.Ordinal)
+                    ? flags + argumentText + ")"
+                    : flags + "value " + receiverText + " mask " + argumentText + ")";
+
+                yield return new LspCodeAction(
+                    "Migrar 'test' a la tupla explícita de frf",
+                    new[] { new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement) },
+                    DiagnosticIds.LegacyName);
+            }
+        }
+    }
+
+    private static IEnumerable<LspCodeAction> GetTestBitActions(DocumentSnapshot snapshot)
+    {
+        var diagnostics = snapshot.Diagnostics
+            .Where(diagnostic => string.Equals(diagnostic.Code, DiagnosticIds.InvalidMagnitude, StringComparison.Ordinal))
+            .Select(diagnostic => (
+                Start: snapshot.Lines.ToOffset(diagnostic.Range.Start),
+                End: snapshot.Lines.ToOffset(diagnostic.Range.End)))
+            .ToArray();
+
+        foreach (RoutineDefinitionSyntax routine in snapshot.ParseResult.Root.Execute?.Routines ?? [])
+        {
+            foreach (ActionStatementSyntax action in routine.Body.OfType<ActionStatementSyntax>())
+            {
+                if (action.Verb.Text != "test"
+                    || action.Arguments.Count != 2
+                    || action.Arguments[1] is not MagnitudeSyntax { Unit.Magnitude: MagnitudeKind.Bit } bit
+                    || bit.Size.IntegerValue is < 32 or > 63
+                    || !RegisterModel.TryResolve(action.Arguments[0], out var value)
+                    || !value.IsGpr
+                    || value.Bits != 64
+                    || !diagnostics.Any(range => range.Start <= action.Span.End && range.End >= action.Span.Start))
+                {
+                    continue;
+                }
+
+                string registerText = GetSourceText(snapshot.Text, action.Arguments[0].Span);
+                string replacement = registerText + $".testBit(bit:{bit.Size.IntegerValue})";
+                yield return new LspCodeAction(
+                    $"Convertir a testBit(bit:{bit.Size.IntegerValue}) (el resultado pasa a frf.carry)",
+                    new[] { new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement) },
+                    DiagnosticIds.InvalidMagnitude);
+            }
+        }
+    }
+
+    private static string GetSourceText(string text, CoreTextSpan span) =>
+        span.Start >= 0 && span.End <= text.Length
+            ? text.Substring(span.Start, span.Length)
+            : string.Empty;
 
     /// <summary>
     /// Acciones rápidas de E/S por puertos (proposal-0038): migración de las

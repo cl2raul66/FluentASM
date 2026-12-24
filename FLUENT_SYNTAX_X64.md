@@ -200,7 +200,12 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 | `or` | `gpr0.or(gpr1)` | `OR r/m64, r64` (`48 09 /r`) | ● `CF=0,OF=0,SF,ZF,PF` (`? AF`) | OR bit a bit |
 | `xor` | `gpr0.xor(gpr1)` | `XOR r/m64, r64` (`48 31 /r`) | ● `CF=0,OF=0,SF,ZF,PF` (`? AF`) | XOR bit a bit |
 | `not` | `gpr0.not()` | `NOT r/m64` (`48 F7 /2`) | — | Invierte todos los bits (`~x`) |
-| `test` | `gpr0.test(gpr1)` | `TEST r/m64, r64` (`48 85 /r`) | ● `CF=0,OF=0,SF,ZF,PF` (`? AF`) | AND sin escribir destino |
+| `test` | `(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(gpr0)` | `TEST r/m64, r64` (`48 85 /r`) | ● `CF=0,OF=0,ZF,PF` (`? AF`) | Auto-prueba; no escribe GPR |
+| `test` | `...test(gpr0:8)` / `...test(value gpr0:8 mask gpr1:8)` | `TEST r/m8, r8` (`84 /r`) | ● `CF=0,OF=0,ZF,PF` (`? AF`) | Anchos 8/16/32/64 iguales; `66 85 /r` para 16 bits, `85 /r` para 32 y `48 85 /r` para 64 |
+| `test` | `...test(value gpr0:8 mask bit:5)` | `TEST AL, imm8` (`A8 ib`) | ● `CF=0,OF=0,ZF,PF` (`? AF`) | Forma acumulador más corta |
+| `test` | `...test(value gpr8:8 mask bit:5)` | `TEST r/m8, imm8` (`41 F6 /0 ib`) | ● `CF=0,OF=0,ZF,PF` (`? AF`) | `F6 /0` para byte; `66 F7 /0 iw` para 16 bits, `F7 /0 id` para 32 bits |
+| `test` | `...test(value gpr0:16 mask bit:5)` | `TEST AX, imm16` (`66 A9 iw`) | ● `CF=0,OF=0,ZF,PF` (`? AF`) | Acumulador de 16 bits |
+| `test` | `...test(value gpr0:32 mask bit:31)` / `...test(value gpr0 mask bit:31)` | `TEST EAX, imm32` (`A9 id`) | ● `CF=0,OF=0,ZF,PF` (`? AF`) | En 64 bits se omite `REX.W` para que `0x80000000` no se extienda con signo |
 | `shiftLeft` | `gpr0.shiftLeft(bit:3)` | `SHL r/m64, imm8` (`48 C1 /4 ib`) | ● `CF,OF,SF,ZF,PF` | Acepta `bit:N` o `gpr1:8` (`D3 /4`) |
 | `shiftRightLogical` | `gpr0.shiftRightLogical(bit:3)` | `SHR r/m64, imm8` (`48 C1 /5 ib`) | ● `CF,OF,SF,ZF,PF` | Rellena con ceros (acepta `gpr1:8`) |
 | `rotateLeft` | `gpr0.rotateLeft(bit:1)` | `ROL r/m64, 1/imm8` (`48 D1`/`C1 /0`) | ● `CF,OF` | Rotación izquierda |
@@ -210,6 +215,8 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 | `clearBit` | `gpr0.clearBit(bit:7)` | `BTR r/m64, imm8` (`48 0F BA /6 ib`) | ● `CF` | Lee el bit a `CF` y lo pone en `0` |
 | `toggleBit` | `gpr0.toggleBit(bit:7)` | `BTC r/m64, imm8` (`48 0F BA /7 ib`) | ● `CF` | Lee el bit a `CF` y lo invierte |
 | `bitExtract` | `gpr0.bitExtract<bit:8>(from gpr3 control gpr9)` | `SHRX` + `MOVZX` (VEX `C4 ... F7 /r` + `48 0F B6 /r`) | — | Extrae un campo de `N ∈ {8, 16, 32}` bits de `gpr3` empezando en la posición dinámica de `gpr9` (mod 64); emite `SHRX` (BMI2), siempre disponible en el target estándar |
+
+> **Contrato de `test`:** el receptor obligatorio es `(frf.zero; frf.parity; frf.carry(0); frf.overflow(0))`. `test(gprN)` codifica `TEST r/m, r` con el mismo operando en ambos campos; la forma de máscara admite `value <gpr> mask <gpr>` de ancho idéntico o `mask bit:N`. Para `gpr0` se priorizan `A8 ib`/`66 A9 iw`/`A9 id`; el resto usa `F6 /0` o `F7 /0`. En un GPR de 64 bits, `bit:0..30` usa el inmediato sign-extendible de 32 bits; `bit:31` usa la forma equivalente de 32 bits sin `REX.W`, y `bit:32..63` se rechaza con `FASM3024` (usa `testBit` o una máscara cargada en otro registro). `TEST` no escribe ningún GPR; define `ZF`/`PF`, pone `CF`/`OF` a cero y deja `AF` indefinida. `gprN.test(...)` se retiró (`FASM3012`).
 
 > **`bitExtract` — extracción de bits con posición dinámica.** `destino.bitExtract<bit:N>(from origen control posicion)` copia al destino un campo de `N` bits del origen empezando en la posición (en bits) que indica el registro `posicion`; el destino recibe los `N` bits extraídos y **ceros en el resto**, y `origen`/`posicion` no cambian. Los tres operandos deben ser registros completos `gpr0`–`gpr15` (`FASM4001` si llevan porción `:`); `N` solo puede ser `bit:8`, `bit:16` o `bit:32` (`FASM3024` en otro caso). La CPU usa los 6 bits bajos de la posición (envuelve mod 64): un campo que cruce el bit 63 se rellena con ceros, y esa posición dinámica es responsabilidad del programador (Seguridad Tipo 1, no proable estáticamente). `control` sustituye al nombre original `start` (Decisión 0039); usar `start` produce un diagnóstico dedicado.
 >
@@ -485,6 +492,19 @@ bitExtractDemo
 La variante *bare metal* `bitExtractSerial` recorre `"hola"` byte a byte por COM1 (`gpr9.add(bit:8)` avanza la posición 8 bits por vuelta) sin destruir `gpr3` ni gastar un registro de copia de trabajo: carga `gpr2.copy(port.com1)` una sola vez antes del bucle y emite solo `OUT DX, AL` (`EE`) por vuelta con `port.outputIO(address gpr2:16 value gpr0:8)`; se valida en QEMU con `-cpu max`.
 
 
+### 7.7 Prueba lógica explícita de cero y máscaras
+
+El sample ejecutable `src/FluentASM.Sample/samples/testExplicito.fasm` cubre auto-pruebas de 8/16/32/64 bits, `gpr0:8..15`, máscara por registro e inmediatos `bit:N`. `FluentASM.Sample` compara la imagen byte a byte; los casos relevantes contrastados con NASM incluyen:
+
+| Forma | Bytes esperados |
+|---|---|
+| `test(gpr0:8)` | `84 C0` |
+| `test(gpr0)` | `48 85 C0` |
+| `test(value gpr0:8 mask gpr1:8)` | `84 C8` |
+| `test(value gpr0:8 mask bit:5)` | `A8 20` |
+| `test(value gpr8:8 mask bit:5)` | `41 F6 C0 20` |
+| `test(value gpr0:32 mask bit:31)` / 64-bit `bit:31` | `A9 00 00 00 80` |
+
 ## 8. Diagnósticos x64 (Fase 1)
 
 | Código | Situación |
@@ -493,24 +513,24 @@ La variante *bare metal* `bitExtractSerial` recorre `"hola"` byte a byte por COM
 | `FASM2013` | Puerto fuera del catálogo (`port.com3`, …) o símbolo desconocido |
 | `FASM2021` | Miembro inválido de un símbolo de `.data` (solo `.value`, `.value.length`, `.address`, o antiguo `.length` con sugerencia a `.value.length`) |
 | `FASM3002` | Conflicto entre `gpr0:8..15`–`gpr3:8..15` y un operando que exige prefijo `REX` (`gpr8`–`gpr15`, `gpr4:8`–`gpr7:8`, operandos de 64 bits) |
-| `FASM3012` | Uso de nombre o verbo legacy prohibido (`GprN`, `Ipr`, `Frf`, `Rax`, `Eax`, `RIP`, `rFlags`, `Mov`, `Ret`, `loadAddress`, las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)`, etc.) con sugerencia al nombre canónico |
+| `FASM3012` | Uso de nombre o verbo legacy prohibido (`GprN`, `Ipr`, `Frf`, `Rax`, `Eax`, `RIP`, `rFlags`, `Mov`, `Ret`, `loadAddress`, las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)` y `gprN.test(...)`, etc.); para `test` indica que ningún GPR se modifica y sugiere la tupla canónica de `frf` |
 | `FASM3013` | Índice de `gpr` fuera de rango (`gpr0`–`gpr15`) |
 | `FASM3014` | Porción inválida (`gpr0:12`, `gpr0:4`), sintaxis antigua con punto (`gpr0.low32`, `gpr0.low8`, ...), miembro de registro (`.value`/`.address`) o `:` aplicado a una unidad que no es `gprN` ni símbolo de `.data` |
 | `FASM3015` | Porción `:8..15` usada en `gpr4`–`gpr15` |
 | `FASM3020` / `FASM3021` | Mezcla inválida de `bit` y `byte` según el contexto |
-| `FASM3022` | Ancho incompatible entre receptor y fuente, o fuente que no cabe en la capacidad de memoria del destino; en `copy`, la fuente más angosta que un registro se extiende con ceros y nunca se trunca (cargar un puerto de 2 bytes en `gprN:8` también lo produce) |
-| `FASM3024` | Magnitud mal formada o fuera de rango: `add(bit:N)` con `N` fuera de `1..127`, o `bitExtract<bit:N>` con `N` distinto de `8`, `16` o `32` |
+| `FASM3022` | Ancho incompatible entre receptor y fuente, máscaras `value`/`mask` de `test`, o fuente que no cabe en la capacidad de memoria del destino; en `copy`, la fuente más angosta que un registro se extiende con ceros y nunca se trunca |
+| `FASM3024` | Magnitud mal formada o fuera de rango: `add(bit:N)` fuera de `1..127`, `bitExtract<bit:N>` fuera de `8`, `16` o `32`, o `test(mask bit:N)` fuera del ancho/`imm32` representable |
 | `FASM3026` | Sintaxis de corchetes `[...]` o `Port[...]` retirada; usar `.value`/`.address`/posición o un puerto con nombre del catálogo (`port.com1`, `port.pic1`, …) |
 | `FASM3027` | Posición o rango de un símbolo de `.data` fuera de su capacidad declarada |
 | `FASM3060` | Acceso directo inválido a `ipr` con `.copy` |
-| `FASM4001` | Verbo no aplicable al receptor, par `(gpr2;gpr0)` ausente/invertido en `multiply`/`divide`, miembro de `.data` fuera de `copy`, argumento de verbo inválido, o operandos de `port.outputIO`/`port.inputIO` fuera de su forma (`address` distinto de `gpr2:16`, puerto de 2 bytes directo en `address`, dato/destino fuera del acumulador `gpr0:8\|16\|32`) |
+| `FASM4001` | Verbo no aplicable al receptor, par `(gpr2;gpr0)` ausente/invertido en `multiply`/`divide`, tupla de efectos `test` distinta de la forma exacta, miembro de `.data` fuera de `copy`, argumento de verbo inválido, o operandos de `port.outputIO`/`port.inputIO` fuera de su forma |
 | `FASM4002` | Escala de direccionamiento inválida (solo 1, 2, 4 u 8) |
 | `FASM4003` | `gpr4` usado como índice en direccionamiento SIB |
 | `FASM4012` | Lectura de bandera en `frf` dejada indefinida por la instrucción previa |
 | `FASM4022` | `LOOP` de `flowLoop` fuera de `rel8` (`-128..127`), o referencia relativa que no cabe en su hueco |
 | `FASM4026` | Copia directa memoria → memoria con `.copy` |
 | `FASM5002` / `FASM5003` | Contrato de `ipr.flowCall` incompleto, lectura de entrada invalidada o pila desalineada |
-| `FASM5006` | Contador `gpr1` de `flowLoop` usado antes de ser cargado, o dirección `gpr2:16`/dato `gpr0` de `port.outputIO`/`port.inputIO` usados antes de ser cargados |
+| `FASM5006` | Contador `gpr1` de `flowLoop`, operandos GPR de `test` o dirección/dato de `port.outputIO`/`port.inputIO` usados antes de ser cargados |
 
 
 ## 9. Elementos Diferidos a Fases Posteriores (2+)

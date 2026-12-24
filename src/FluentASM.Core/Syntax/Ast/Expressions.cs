@@ -89,6 +89,17 @@ public sealed record RegisterPairSyntax(
     ExpressionSyntax Low,
     TextSpan Span) : ExpressionSyntax(Span);
 
+/// <summary>Tupla de efectos receptora, por ejemplo los efectos sobre banderas de <c>test</c>.</summary>
+public sealed record EffectTupleSyntax(
+    IReadOnlyList<ExpressionSyntax> Members,
+    TextSpan Span) : ExpressionSyntax(Span);
+
+/// <summary>Llamada contextual dentro de una tupla, como <c>frf.carry(0)</c>.</summary>
+public sealed record MemberInvocationSyntax(
+    ExpressionSyntax Target,
+    IReadOnlyList<ExpressionSyntax> Arguments,
+    TextSpan Span) : ExpressionSyntax(Span);
+
 /// <summary>Argumento condicionado <c>fuente if condicion</c>.</summary>
 public sealed record ConditionalExpressionSyntax(
     ExpressionSyntax Value,

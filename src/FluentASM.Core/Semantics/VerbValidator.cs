@@ -40,6 +40,12 @@ internal sealed class VerbValidator
             return;
         }
 
+        if (action.Verb.Text == "test")
+        {
+            ValidateTestAction(action);
+            return;
+        }
+
         if (!VerbCatalog.TryGet(action.Verb.Text, out var definition))
         {
             diagnostics.Error(
@@ -131,6 +137,89 @@ internal sealed class VerbValidator
 
         return definition.Flags;
     }
+
+    private void ValidateTestAction(ActionStatementSyntax action)
+    {
+        if (RegisterModel.TryResolve(action.Receiver, out var legacyReceiver) && legacyReceiver.IsGpr)
+        {
+            diagnostics.Error(
+                DiagnosticIds.LegacyName,
+                "Sintaxis retirada: 'test' no modifica el registro receptor, solo actualiza 'frf'. "
+                + "Usa '(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(...)'.",
+                action.Verb.Location,
+                action.Span);
+            return;
+        }
+
+        if (!IsCanonicalTestReceiver(action.Receiver))
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "Receptor inválido para 'test': debe declarar exactamente '(frf.zero; frf.parity; frf.carry(0); frf.overflow(0))'.",
+                action.Receiver);
+            return;
+        }
+
+        if (action.Arguments.Count is < 1 or > 2)
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                "Forma inválida en 'test': usa 'test(reg)' o 'test(value <reg> mask <reg|bit:N>)'.",
+                action.Verb.Location,
+                action.Span);
+            return;
+        }
+
+        if (!RegisterModel.TryResolve(action.Arguments[0], out var value) || !value.IsGpr)
+        {
+            Error(DiagnosticIds.InvalidVerb, "'test' solo admite registros gpr como operando de valor.", action.Arguments[0]);
+        }
+
+        if (action.Arguments.Count == 2
+            && !RegisterModel.TryResolve(action.Arguments[1], out var mask)
+            && action.Arguments[1] is not MagnitudeSyntax { Unit.Magnitude: MagnitudeKind.Bit })
+        {
+            Error(DiagnosticIds.InvalidVerb, "La máscara de 'test' debe ser un registro del mismo ancho o una magnitud 'bit:N'.", action.Arguments[1]);
+        }
+        else if (action.Arguments.Count == 2
+            && RegisterModel.TryResolve(action.Arguments[1], out var maskRegister)
+            && !maskRegister.IsGpr)
+        {
+            Error(DiagnosticIds.InvalidVerb, "La máscara de 'test' debe ser un registro gpr.", action.Arguments[1]);
+        }
+    }
+
+    private static bool IsCanonicalTestReceiver(ExpressionSyntax receiver)
+    {
+        if (receiver is not EffectTupleSyntax { Members.Count: 4 } tuple)
+        {
+            return false;
+        }
+
+        return IsFrfMember(tuple.Members[0], "zero")
+            && IsFrfMember(tuple.Members[1], "parity")
+            && IsFrfConstant(tuple.Members[2], "carry", 0)
+            && IsFrfConstant(tuple.Members[3], "overflow", 0);
+    }
+
+    private static bool IsFrfMember(ExpressionSyntax expression, string name) =>
+        expression is MemberAccessSyntax
+        {
+            Receiver: IdentifierExpressionSyntax { Identifier.Text: "frf" },
+        } member
+        && member.Member.Text == name;
+
+    private static bool IsFrfConstant(ExpressionSyntax expression, string name, long value) =>
+        expression is MemberInvocationSyntax
+        {
+            Target: MemberAccessSyntax
+            {
+                Receiver: IdentifierExpressionSyntax { Identifier.Text: "frf" },
+            } member,
+            Arguments: [IntegerLiteralSyntax literal],
+        }
+        && member.Member.Text == name
+        && literal.Value == value;
 
     private void ValidateSpecialForms(ActionStatementSyntax action)
     {
