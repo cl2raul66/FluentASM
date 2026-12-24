@@ -368,8 +368,8 @@ internal static class ContextualCompletionProvider
                 ? CompletionAnalysis.Member(
                     prefix,
                     scope,
-                    "Port",
-                    "Port",
+                    "port",
+                    "port",
                     "Puerto",
                     section,
                     path)
@@ -378,13 +378,15 @@ internal static class ContextualCompletionProvider
 
         if (path.Shape == ReceiverShape.Pair)
         {
-            return scope.IsInBody && IsCanonicalPair(path)
+            // El par canónico de multiplicación/división es (gpr2;gpr0); la tupla
+            // de efectos de flowLoop es (ipr; gpr1.decrement).
+            return scope.IsInBody && (IsCanonicalPair(path) || IsFlowLoopPair(path))
                 ? CompletionAnalysis.Member(
                     prefix,
                     scope,
                     path.Base,
                     "Pair",
-                    "Par GPR",
+                    IsFlowLoopPair(path) ? "Tupla · flowLoop" : "Par GPR",
                     section,
                     path)
                 : null;
@@ -418,6 +420,28 @@ internal static class ContextualCompletionProvider
         {
             switch (receiver)
             {
+                case "port":
+                    if (!scope.IsInBody)
+                    {
+                        return null;
+                    }
+
+                    // Tras `port.` el contexto decide: dentro de copy( se ofrecen
+                    // los puertos del catálogo; dentro de outputIO(/inputIO( se
+                    // continúa la cláusula 'address'; en nivel de sentencia se
+                    // ofrecen los verbos de E/S por puertos.
+                    int portOpener = FindEnclosingParen(tokens, delimiters, memberDotIndex);
+                    string? portMethod = portOpener >= 0 ? GetMethodName(tokens, portOpener) : null;
+                    return portMethod switch
+                    {
+                        "copy" => CompletionAnalysis.Member(
+                            prefix, scope, "port", "PortNames", "Puerto · catálogo", section, path),
+                        "outputIO" or "inputIO" => AnalyzePortIo(
+                            tokens, portOpener, portMethod, prefix, scope, section),
+                        _ => CompletionAnalysis.Member(
+                            prefix, scope, "port", "PortVerbs", "Puerto · E/S por puertos", section, path),
+                    };
+
                 case "frf":
                     return scope.IsInBody
                         ? CompletionAnalysis.Member(prefix, scope, receiver, "frf", "frf", section, path)
@@ -724,17 +748,19 @@ internal static class ContextualCompletionProvider
                 return CompletionAnalysis.FlowTarget(prefix, scope, "flowCall · target");
             case "flowCall" when receiver == "ipr":
                 return HasFlowContractStart(tokens, openerIndex, prefix.EndOffset)
-                    ? CompletionAnalysis.FlowContract(prefix, scope, "Ipr · flowCall · contrato")
-                    : CompletionAnalysis.FlowCall(prefix, scope, "Ipr · flowCall");
+                    ? CompletionAnalysis.FlowContract(prefix, scope, "ipr · flowCall · contrato")
+                    : CompletionAnalysis.FlowCall(prefix, scope, "ipr · flowCall");
             case "flowJump" when receiver == "ipr":
-                return CompletionAnalysis.FlowTargetLabel(prefix, scope, "Ipr · flowJump");
-            case "flowLoop" when receiver == "ipr":
+                return CompletionAnalysis.FlowTargetLabel(prefix, scope, "ipr · flowJump");
+            // flowLoop solo es válido sobre la tupla de efectos (ipr; gpr1.decrement);
+            // la forma antigua ipr.flowLoop(@etiqueta) se rechaza con FASM4001.
+            case "flowLoop" when receiver == "ipr" && IsFlowLoopPair(receiverPath):
                 return CompletionAnalysis.Argument(
                     prefix,
                     scope,
                     receiver,
                     method,
-                    "Ipr · flowLoop");
+                    "ipr · flowLoop");
             case "inputs" when receiver == "c" && flowCall:
                 return CompletionAnalysis.FlowInputs(
                     prefix,
@@ -789,6 +815,8 @@ internal static class ContextualCompletionProvider
                     receiver,
                     method,
                     "Rutina · cuerpo");
+            case "outputIO" or "inputIO" when receiver == "port":
+                return AnalyzePortIo(tokens, openerIndex, method, prefix, scope, section);
         }
 
         if (VerbCatalog.TryGet(method, out VerbDefinition definition) &&
@@ -843,6 +871,7 @@ internal static class ContextualCompletionProvider
             CompletionKind.FlowInputs => CreateFlowInputCandidates(snapshot, analysis),
             CompletionKind.FlowOutput => CreateFlowOutputCandidates(snapshot, analysis),
             CompletionKind.Argument => CreateArgumentCandidates(snapshot, analysis),
+            CompletionKind.PortIo => CreatePortIoCandidates(analysis),
             _ => Array.Empty<Candidate>(),
         };
     }
@@ -885,22 +914,73 @@ internal static class ContextualCompletionProvider
     private static IReadOnlyList<Candidate> CreateDataCandidates(CompletionAnalysis analysis)
     {
         var candidates = new List<Candidate>();
-        AddDirectiveStatement(candidates, "dt.define", "define", "dt", "01_define");
+        AddSectionReceiver(
+            candidates,
+            "dt",
+            ".data(dt -> { ... })",
+            "Receptor de la sección .data.",
+            "Parámetro de la lambda de .data: el bloque declara símbolos con dt.define<byte:N>(d -> d.id(nombre).value(valor)).",
+            "01_dt");
         return candidates;
     }
 
     private static IReadOnlyList<Candidate> CreateExecuteCandidates(CompletionAnalysis analysis)
     {
         var candidates = new List<Candidate>();
-        AddDirectiveStatement(candidates, "ex.routines", "routines", "ex", "01_routines");
+        AddSectionReceiver(
+            candidates,
+            "ex",
+            ".execute(ex -> { ... })",
+            "Receptor de la sección .execute.",
+            "Parámetro de la lambda de .execute: el bloque agrupa rutinas con ex.routines(rt -> { ... }).",
+            "01_ex");
         return candidates;
     }
 
     private static IReadOnlyList<Candidate> CreateRoutinesBlockCandidates(CompletionAnalysis analysis)
     {
         var candidates = new List<Candidate>();
-        AddDirectiveStatement(candidates, "rt.define", "define", "rt", "01_define");
+        AddSectionReceiver(
+            candidates,
+            "rt",
+            "ex.routines(rt -> { ... })",
+            "Receptor del bloque de rutinas.",
+            "Parámetro de la lambda de ex.routines: el bloque define rutinas con rt.define(d -> { ... }).",
+            "01_rt");
         return candidates;
+    }
+
+    /// <summary>
+    /// Ofrece el receptor de una sección como variable con inserción igual a su
+    /// nombre. La sentencia completa se alcanza tras el punto: <c>dt.</c> ofrece
+    /// <c>define</c>, <c>ex.</c> ofrece <c>routines</c>, etc.
+    /// </summary>
+    private static void AddSectionReceiver(
+        ICollection<Candidate> candidates,
+        string name,
+        string signature,
+        string detail,
+        string documentation,
+        string sortText)
+    {
+        var metadata = new FluentItemMetadata(
+            Category: "Contexto",
+            Signature: signature,
+            Description: detail,
+            Inputs: "Ninguno",
+            Modifies: "Estructura del programa",
+            Returns: "Sección configurada");
+
+        candidates.Add(new Candidate(
+            name,
+            CompletionItemKind.Variable,
+            detail,
+            MarkupContent.Markdown(documentation),
+            name,
+            name,
+            "Contexto",
+            sortText,
+            metadata));
     }
 
     private static IReadOnlyList<Candidate> CreateRoutineDescriptorCandidates(CompletionAnalysis analysis)
@@ -936,7 +1016,7 @@ internal static class ContextualCompletionProvider
         {
             if (unit.Unit is RegisterUnit.None)
             {
-                // Port es un operando de hardware, no un receptor identificable
+                // port es un operando de hardware, no un receptor identificable
                 // por nombre dentro del cuerpo de una rutina.
                 continue;
             }
@@ -975,7 +1055,9 @@ internal static class ContextualCompletionProvider
             "GprSlice" => CreateGprSliceCandidates(analysis),
             "Register" => CreateVerbCandidates(ReceiverShape.Register),
             "Memory" => CreateMemoryMemberCandidates(analysis),
-            "Port" => CreateVerbCandidates(ReceiverShape.Port),
+            "port" => CreateVerbCandidates(ReceiverShape.Port),
+            "PortNames" => CreatePortNameCandidates(),
+            "PortVerbs" => CreatePortIoVerbCandidates(),
             "Pair" => CreatePairCandidates(analysis),
             "frf" => CreateFrfCandidates(),
             "ipr" => CreateIprCandidates(),
@@ -1053,14 +1135,20 @@ internal static class ContextualCompletionProvider
         CompletionAnalysis analysis)
     {
         ReceiverPath path = analysis.ReceiverPath;
-        if (!IsCanonicalPair(path))
+        bool canonical = IsCanonicalPair(path);
+        bool flowLoop = IsFlowLoopPair(path);
+        if (!canonical && !flowLoop)
         {
             return Array.Empty<Candidate>();
         }
 
+        // (gpr2;gpr0) admite multiply/divide; la tupla (ipr; gpr1.decrement)
+        // admite únicamente flowLoop.
         return CreateVerbCandidates(
             ReceiverShape.Pair,
-            definition => definition.Name is "multiply" or "divide");
+            definition => flowLoop
+                ? definition.Name == "flowLoop"
+                : definition.Name is "multiply" or "divide");
     }
 
     private static IReadOnlyList<Candidate> CreateFrfCandidates()
@@ -1070,7 +1158,7 @@ internal static class ContextualCompletionProvider
 
         foreach (FlagDescriptor flag in LanguageCatalog.Flags)
         {
-            string label = "Frf." + flag.Name;
+            string label = "frf." + flag.Name;
             if (!LspCatalog.TryGetItem(label, out LspCompletionItem source))
             {
                 continue;
@@ -1093,7 +1181,7 @@ internal static class ContextualCompletionProvider
                 continue;
             }
 
-            string label = "Frf." + alias.Alias;
+            string label = "frf." + alias.Alias;
             if (!LspCatalog.TryGetItem(label, out LspCompletionItem source))
             {
                 continue;
@@ -1116,11 +1204,11 @@ internal static class ContextualCompletionProvider
     private static IReadOnlyList<Candidate> CreateIprCandidates()
     {
         var candidates = new List<Candidate>();
-        if (LspCatalog.TryGetItem("Ipr.current", out LspCompletionItem current))
+        if (LspCatalog.TryGetItem("ipr.current", out LspCompletionItem current))
         {
             candidates.Add(FromCatalog(
                 current,
-                "Ipr.current",
+                "ipr.current",
                 "current",
                 "current",
                 "Registros",
@@ -1180,40 +1268,60 @@ internal static class ContextualCompletionProvider
         var candidates = new List<Candidate>();
         IReadOnlyList<string> members = analysis.ReceiverPath.Members;
 
+        // Tras el punto la etiqueta es el nombre del miembro (define, id, value,
+        // returns, run, target, inputs, output); la inserción ya lo era.
         switch (analysis.ReceiverPath.Base)
         {
             case "dt" when members.Count == 0:
-                AddDirective(candidates, "dt.define", "define", "define", "01_define");
+                AddContextDirective(
+                    candidates,
+                    "define",
+                    "define",
+                    "01_define",
+                    "dt.define<byte:N>(d -> d.id(nombre).value(valor))",
+                    "Declara un símbolo de datos en .data.",
+                    "La capacidad byte:N reserva N bytes para el símbolo y admite múltiplos binarios (kiloByte…). "
+                    + "El valor se declara con d.value(...) y se lee con símbolo.value; la capacidad con "
+                    + "símbolo.value.length y la dirección con símbolo.address.");
                 break;
             case "ex" when members.Count == 0:
-                AddDirective(candidates, "ex.routines", "routines", "routines", "01_routines");
+                AddDirective(candidates, "routines", "routines", "routines", "01_routines");
                 break;
             case "rt" when members.Count == 0:
-                AddDirective(candidates, "rt.define", "define", "define", "01_define");
+                AddContextDirective(
+                    candidates,
+                    "define",
+                    "define",
+                    "01_define",
+                    "rt.define(d -> { d.id(nombre).returns(gpr0).run(() -> { ... }) })",
+                    "Declara una rutina ejecutable.",
+                    "d.id fija el identificador, d.returns declara el registro de retorno y d.run recibe el "
+                    + "cuerpo; los parámetros de entrada se tipan con byte:N (arg1<byte:N>… en gpr1, gpr2, "
+                    + "gpr8 y gpr9).");
                 break;
             case "d" when analysis.Section.Kind == SectionKind.Data && members.Count == 0:
-                AddDirective(candidates, "d.id", "id", "id", "01_id");
+                AddDirective(candidates, "id", "id", "id", "01_id");
                 break;
             case "d" when analysis.Section.Kind == SectionKind.Data &&
                 members.SequenceEqual(new[] { "id" }):
-                AddDirective(candidates, "d.value", "value", "value", "01_value");
+                AddDirective(candidates, "value", "value", "value", "01_value");
                 break;
             case "d" when analysis.Section.Kind != SectionKind.Data && members.Count == 0:
-                AddDirective(candidates, "d.id", "id", "id", "01_id");
-                AddDirective(candidates, "d.returns", "returns", "returns", "02_returns");
-                AddDirective(candidates, "d.run", "run", "run", "03_run");
+                AddDirective(candidates, "id", "id", "id", "01_id");
+                AddDirective(candidates, "returns", "returns", "returns", "02_returns");
+                AddDirective(candidates, "run", "run", "run", "03_run");
                 break;
             case "d" when analysis.Section.Kind != SectionKind.Data &&
                 members.SequenceEqual(new[] { "id" }):
-                AddDirective(candidates, "d.returns", "returns", "returns", "01_returns");
-                AddDirective(candidates, "d.run", "run", "run", "02_run");
+                AddDirective(candidates, "returns", "returns", "returns", "01_returns");
+                AddDirective(candidates, "run", "run", "run", "02_run");
                 break;
             case "d" when analysis.Section.Kind != SectionKind.Data &&
                 members.SequenceEqual(new[] { "id", "returns" }):
-                AddDirective(candidates, "d.run", "run", "run", "01_run");
+                AddDirective(candidates, "run", "run", "run", "01_run");
                 break;
             case "c" when members.Count == 0:
-                AddDirective(candidates, "c.target", "target", "target", "01_target");
+                AddDirective(candidates, "target", "target", "target", "01_target");
                 break;
             case "c" when members.SequenceEqual(new[] { "target" }):
                 AddFlowContractMembers(candidates, snapshot, analysis.TargetName);
@@ -1222,12 +1330,53 @@ internal static class ContextualCompletionProvider
                 LocalRoutine? target = FindLocalRoutine(snapshot, analysis.TargetName);
                 if (target?.HasReturn == true)
                 {
-                    AddDirective(candidates, "c.output", "output", "output", "01_output");
+                    AddDirective(candidates, "output", "output", "output", "01_output");
                 }
                 break;
         }
 
         return candidates;
+    }
+
+    /// <summary>
+    /// Ofrece una directiva con firma, detalle y documentación propios del
+    /// contexto (.data o .execute): una única firma según la sección, una frase
+    /// de detalle, documentación que explica la Unidad/Tamaño sin repetir la
+    /// descripción y sin Markdown (la tarjeta del IDE la pinta como texto
+    /// plano).
+    /// </summary>
+    private static void AddContextDirective(
+        ICollection<Candidate> candidates,
+        string directiveName,
+        string filter,
+        string sortText,
+        string signature,
+        string detail,
+        string documentation)
+    {
+        if (!LspCatalog.TryGetItem(directiveName, out LspCompletionItem source))
+        {
+            return;
+        }
+
+        var metadata = new FluentItemMetadata(
+            Category: "Directivas",
+            Signature: signature,
+            Description: detail,
+            Inputs: "Según sintaxis",
+            Modifies: "Estructura del programa",
+            Returns: "Símbolo configurado");
+
+        candidates.Add(new Candidate(
+            directiveName,
+            source.Kind,
+            detail,
+            MarkupContent.Markdown(documentation),
+            directiveName,
+            filter,
+            "Directivas",
+            sortText,
+            metadata));
     }
 
     private static void AddFlowContractMembers(
@@ -1246,13 +1395,13 @@ internal static class ContextualCompletionProvider
             // Core exige declarar `.inputs(...)` antes de `.output(...)` cuando
             // la rutina recibe parámetros. No se ofrece una salida prematura
             // que produciría un contrato incompleto.
-            AddDirective(candidates, "c.inputs", "inputs", "inputs", "01_inputs");
+            AddDirective(candidates, "inputs", "inputs", "inputs", "01_inputs");
             return;
         }
 
         if (target.HasReturn)
         {
-            AddDirective(candidates, "c.output", "output", "output", "01_output");
+            AddDirective(candidates, "output", "output", "output", "01_output");
         }
     }
 
@@ -1298,7 +1447,7 @@ internal static class ContextualCompletionProvider
                     Signature: label.Name + ":",
                     Description: "Punto de anclaje de flujo local.",
                     Inputs: "Ninguno",
-                    Modifies: "Ipr",
+                    Modifies: "ipr",
                     Returns: "Destino de salto")));
         }
 
@@ -1383,6 +1532,356 @@ internal static class ContextualCompletionProvider
                 "00_gpr2:16",
                 source.Metadata?.Category ?? "Registros"),
         };
+    }
+
+    // ────────────────── E/S por puertos (port.outputIO/inputIO) ──────────────────
+
+    /// <summary>
+    /// Analiza el contexto dentro de <c>port.outputIO(...)</c> o
+    /// <c>port.inputIO(...)</c>: la cláusula en la que está el cursor decide
+    /// entre la palabra clave <c>address</c>, la dirección (<c>gpr2:16</c> o
+    /// puertos de 1 byte), la cláusula de dato (<c>value</c>/<c>into</c>) y el
+    /// acumulador (<c>gpr0:8/16/32</c>).
+    /// </summary>
+    private static CompletionAnalysis? AnalyzePortIo(
+        IReadOnlyList<Token> tokens,
+        int openerIndex,
+        string method,
+        PrefixInfo prefix,
+        RoutineScope scope,
+        SectionInfo section)
+    {
+        if (!scope.IsInBody)
+        {
+            return null;
+        }
+
+        PortIoClause clause = ClassifyPortIoClause(tokens, openerIndex, prefix);
+        return CompletionAnalysis.PortIo(
+            prefix,
+            scope,
+            section,
+            method,
+            clause,
+            openerIndex,
+            $"Puerto · {method} · {GetPortIoClauseLabel(clause)}");
+    }
+
+    private static string GetPortIoClauseLabel(PortIoClause clause) => clause switch
+    {
+        PortIoClause.AddressKeyword => "address",
+        PortIoClause.AddressOperand => "dirección",
+        PortIoClause.DataClause => "cláusula de dato",
+        PortIoClause.DataOperand => "acumulador",
+        _ => "sentencia completa",
+    };
+
+    /// <summary>
+    /// Clasifica la cláusula de <c>port.outputIO</c>/<c>port.inputIO</c> a partir
+    /// de los tokens completados antes del prefijo del cursor.
+    /// </summary>
+    private static PortIoClause ClassifyPortIoClause(
+        IReadOnlyList<Token> tokens,
+        int openerIndex,
+        PrefixInfo prefix)
+    {
+        int boundary = prefix.StartOffset;
+        int addressIndex = -1;
+        int dataClauseIndex = -1;
+
+        for (int index = openerIndex + 1; index < tokens.Count; index++)
+        {
+            Token token = tokens[index];
+            if (token.Span.End > boundary || token.Kind == TokenKind.CloseParen)
+            {
+                break;
+            }
+
+            if (!IsIdentifierToken(token.Kind))
+            {
+                continue;
+            }
+
+            if (addressIndex < 0 && token.Text == "address")
+            {
+                addressIndex = index;
+            }
+            else if (addressIndex >= 0 && dataClauseIndex < 0 && token.Text is "value" or "into")
+            {
+                dataClauseIndex = index;
+            }
+        }
+
+        if (addressIndex < 0)
+        {
+            return PortIoClause.AddressKeyword;
+        }
+
+        if (dataClauseIndex >= 0)
+        {
+            bool hasDataOperand = false;
+            for (int index = dataClauseIndex + 1; index < tokens.Count; index++)
+            {
+                Token token = tokens[index];
+                if (token.Span.End > boundary || token.Kind == TokenKind.CloseParen)
+                {
+                    break;
+                }
+
+                hasDataOperand = true;
+            }
+
+            return hasDataOperand ? PortIoClause.Done : PortIoClause.DataOperand;
+        }
+
+        int last = LastCompletedTokenIndex(tokens, boundary);
+        if (last == addressIndex)
+        {
+            return PortIoClause.AddressOperand;
+        }
+
+        if (last > addressIndex)
+        {
+            Token token = tokens[last];
+            bool dotAfterPort = token.Kind == TokenKind.Dot
+                && last > 0
+                && tokens[last - 1].Kind == TokenKind.Port;
+            bool colonAfterGpr = token.Kind == TokenKind.Colon
+                && last > 0
+                && IsIdentifierToken(tokens[last - 1].Kind)
+                && RegisterModel.TryGetGprIndex(tokens[last - 1].Text, out _);
+
+            if (token.Kind == TokenKind.Port || dotAfterPort || colonAfterGpr)
+            {
+                return PortIoClause.AddressOperand;
+            }
+        }
+
+        return PortIoClause.DataClause;
+    }
+
+    /// <summary>Índice del último token completo (Span.End ≤ límite) o -1.</summary>
+    private static int LastCompletedTokenIndex(IReadOnlyList<Token> tokens, int boundary)
+    {
+        int last = -1;
+        for (int index = 0; index < tokens.Count; index++)
+        {
+            Token token = tokens[index];
+            if (token.Kind == TokenKind.EndOfFile || token.Span.End > boundary)
+            {
+                break;
+            }
+
+            last = index;
+        }
+
+        return last;
+    }
+
+    /// <summary>Paréntesis abierto más interno que contiene el índice indicado.</summary>
+    private static int FindEnclosingParen(
+        IReadOnlyList<Token> tokens,
+        IReadOnlyList<DelimiterFrame> delimiters,
+        int beforeIndex)
+    {
+        for (int index = delimiters.Count - 1; index >= 0; index--)
+        {
+            if (delimiters[index].Kind == TokenKind.OpenParen
+                && delimiters[index].TokenIndex < beforeIndex)
+            {
+                return delimiters[index].TokenIndex;
+            }
+        }
+
+        return -1;
+    }
+
+    private static IReadOnlyList<Candidate> CreatePortIoCandidates(CompletionAnalysis analysis)
+    {
+        return analysis.PortIoClause switch
+        {
+            PortIoClause.AddressKeyword => CreatePortIoKeywordCandidates("address"),
+            PortIoClause.AddressOperand => CreatePortAddressClauseCandidates(),
+            PortIoClause.DataClause => CreatePortIoKeywordCandidates(
+                analysis.Method == "outputIO" ? "value" : "into"),
+            PortIoClause.DataOperand => CreatePortDataClauseCandidates(),
+            _ => Array.Empty<Candidate>(),
+        };
+    }
+
+    private static IReadOnlyList<Candidate> CreatePortIoKeywordCandidates(string keyword)
+    {
+        // La búsqueda por categoría evita mezclar la palabra contextual con la
+        // directiva `d.value` de .data, que comparte etiqueta.
+        if (!LspCatalog.TryGetItem(keyword, "Contexto", out LspCompletionItem source))
+        {
+            return Array.Empty<Candidate>();
+        }
+
+        return new[]
+        {
+            FromCatalog(
+                source,
+                keyword,
+                keyword,
+                keyword,
+                "Contexto",
+                "00_" + keyword,
+                "Contexto"),
+        };
+    }
+
+    /// <summary>
+    /// Direcciones válidas de la cláusula <c>address</c>: <c>gpr2:16</c> (DX,
+    /// puertos de 1 o 2 bytes) y únicamente los puertos de 1 byte del catálogo
+    /// (inmediato imm8); los puertos de 2 bytes se excluyen.
+    /// </summary>
+    private static IReadOnlyList<Candidate> CreatePortAddressClauseCandidates()
+    {
+        var candidates = new List<Candidate>
+        {
+            new(
+                "gpr2:16",
+                CompletionItemKind.Field,
+                "Registro de dirección de puerto (DX) para puertos de 1 o 2 bytes",
+                MarkupContent.Markdown(
+                    "Registro de dirección de puerto (`DX`): admite puertos de 1 o 2 bytes "
+                    + "cargados previamente con `gpr2.copy(port.X)` o `gpr2:16.copy(port.X)`."),
+                "gpr2:16",
+                "gpr2:16",
+                "Registros",
+                "00_gpr2:16",
+                new FluentItemMetadata(
+                    Category: "Registros",
+                    Signature: "gpr2:16: dirección de puerto (DX)",
+                    Description: "Registro de dirección de puerto (DX) para puertos de 1 o 2 bytes",
+                    Inputs: "gpr2.copy(port.X)",
+                    Modifies: "Lectura",
+                    Returns: "DX (16 bits)")),
+        };
+
+        foreach (PortDescriptor port in LanguageCatalog.Ports)
+        {
+            if (!port.SupportsDirectAddress ||
+                !LspCatalog.TryGetItem(port.CanonicalName, out LspCompletionItem source))
+            {
+                continue;
+            }
+
+            candidates.Add(FromCatalog(
+                source,
+                port.CanonicalName,
+                port.CanonicalName,
+                port.CanonicalName,
+                "Puertos",
+                "10_" + port.Name,
+                source.Metadata?.Category ?? "Puertos"));
+        }
+
+        return candidates;
+    }
+
+    /// <summary>
+    /// Datos válidos de <c>value</c>/<c>into</c>: únicamente el acumulador
+    /// <c>gpr0:8</c> (AL), <c>gpr0:16</c> (AX) o <c>gpr0:32</c> (EAX).
+    /// </summary>
+    private static IReadOnlyList<Candidate> CreatePortDataClauseCandidates()
+    {
+        var candidates = new List<Candidate>();
+        int order = 0;
+        foreach (var (label, hardware, size) in new[]
+                 {
+                     ("gpr0:8", "AL", "1 byte"),
+                     ("gpr0:16", "AX", "2 bytes"),
+                     ("gpr0:32", "EAX", "4 bytes"),
+                 })
+        {
+            order++;
+            candidates.Add(new Candidate(
+                label,
+                CompletionItemKind.Field,
+                hardware + " · " + size,
+                MarkupContent.Markdown(
+                    $"Acumulador `{hardware}` ({size}) para la cláusula de dato de "
+                    + "`port.outputIO`/`port.inputIO`."),
+                label,
+                label,
+                "Registros",
+                order.ToString("D2") + "_" + label,
+                new FluentItemMetadata(
+                    Category: "Registros",
+                    Signature: label + ": " + hardware,
+                    Description: hardware + " · " + size,
+                    Inputs: "Puerto E/S",
+                    Modifies: "Acumulador " + hardware,
+                    Returns: hardware)));
+        }
+
+        return candidates;
+    }
+
+    /// <summary>
+    /// Catálogo completo de puertos (1 y 2 bytes) con su dirección hexadecimal y
+    /// tamaño en el detalle: se ofrece dentro de <c>gprN.copy(port.</c>.
+    /// </summary>
+    private static IReadOnlyList<Candidate> CreatePortNameCandidates()
+    {
+        var candidates = new List<Candidate>();
+        foreach (PortDescriptor port in LanguageCatalog.Ports)
+        {
+            if (!LspCatalog.TryGetItem(port.CanonicalName, out LspCompletionItem source))
+            {
+                continue;
+            }
+
+            candidates.Add(FromCatalog(
+                source,
+                port.CanonicalName,
+                port.CanonicalName,
+                port.CanonicalName,
+                "Puertos",
+                "03_" + port.CanonicalName,
+                source.Metadata?.Category ?? "Puertos"));
+        }
+
+        return candidates;
+    }
+
+    /// <summary>
+    /// Verbos de E/S por puertos tras <c>port.</c> en nivel de sentencia, con
+    /// plantilla de inserción de la cláusula <c>address</c>.
+    /// </summary>
+    private static IReadOnlyList<Candidate> CreatePortIoVerbCandidates()
+    {
+        var candidates = new List<Candidate>();
+        foreach (string verb in new[] { "outputIO", "inputIO" })
+        {
+            if (!LspCatalog.TryGetItem(verb + "($0)", out LspCompletionItem source))
+            {
+                continue;
+            }
+
+            string insertion = verb + "(address $0)";
+            candidates.Add(FromCatalog(
+                source,
+                verb,
+                insertion,
+                verb,
+                "Verbos",
+                "01_" + verb,
+                source.Metadata?.Category ?? "Verbos"));
+        }
+
+        return candidates;
+    }
+
+    private enum PortIoClause
+    {
+        AddressKeyword,
+        AddressOperand,
+        DataClause,
+        DataOperand,
+        Done,
     }
 
     private static IReadOnlyList<Candidate> CreateMemoryDataCandidates(DocumentSnapshot snapshot)
@@ -1707,7 +2206,8 @@ internal static class ContextualCompletionProvider
             "push" => CreateStackPushArgumentCandidates(snapshot, analysis),
             "pop" => CreateStackPopArgumentCandidates(analysis),
             "reserve" or "release" => CreateMagnitudeCandidates(MagnitudeUnitKind.Byte),
-            "flowLoop" => CreateFlowAddressCandidates(analysis),
+            // flowLoop solo admite una etiqueta local como destino.
+            "flowLoop" => CreateLabelCandidates(analysis),
             _ => Array.Empty<Candidate>(),
         };
     }
@@ -1736,15 +2236,15 @@ internal static class ContextualCompletionProvider
         }
         else if (isRegisterReceiver &&
             TryGetReceiverBits(analysis) == 64 &&
-            LspCatalog.TryGetItem("Ipr.current", out LspCompletionItem current))
+            LspCatalog.TryGetItem("ipr.current", out LspCompletionItem current))
         {
             candidates.Add(FromCatalog(
                 current,
-                "Ipr.current",
-                "Ipr.current",
-                "Ipr.current",
+                "ipr.current",
+                "ipr.current",
+                "ipr.current",
                 "Registros",
-                "02_Ipr.current",
+                "02_ipr.current",
                 current.Metadata?.Category ?? "Registros"));
         }
 
@@ -2032,8 +2532,8 @@ internal static class ContextualCompletionProvider
         CompletionAnalysis analysis)
     {
         var conditions = LanguageCatalog.Flags
-            .Select(flag => "Frf." + flag.Name)
-            .Concat(LanguageCatalog.FlagAliases.Select(alias => "Frf." + alias.Alias))
+            .Select(flag => "frf." + flag.Name)
+            .Concat(LanguageCatalog.FlagAliases.Select(alias => "frf." + alias.Alias))
             .Distinct(StringComparer.Ordinal)
             .OrderBy(condition => condition, StringComparer.Ordinal)
             .ToArray();
@@ -2206,7 +2706,7 @@ internal static class ContextualCompletionProvider
                     Signature: "0",
                     Description: "Estado apagado de la bandera.",
                     Inputs: "Ninguno",
-                    Modifies: "Frf",
+                    Modifies: "frf",
                     Returns: "0")),
             new(
                 "1",
@@ -2222,7 +2722,7 @@ internal static class ContextualCompletionProvider
                     Signature: "1",
                     Description: "Estado encendido de la bandera.",
                     Inputs: "Ninguno",
-                    Modifies: "Frf",
+                    Modifies: "frf",
                     Returns: "1")),
         };
 
@@ -3157,7 +3657,7 @@ internal static class ContextualCompletionProvider
         {
             return TryParsePortAddress(tokens, opener, closerIndex)
                 ? new ReceiverPath(
-                    "Port",
+                    "port",
                     Array.Empty<string>(),
                     ReceiverShape.Port,
                     Bits: 16)
@@ -3282,9 +3782,19 @@ internal static class ContextualCompletionProvider
             return false;
         }
 
+        // El segundo elemento puede ser un miembro de efecto (gpr1.decrement);
+        // se captura junto al registro para reconocer la tupla de flowLoop.
+        string low = tokens[semicolon + 1].Text;
+        if (semicolon + 3 < closerIndex &&
+            tokens[semicolon + 2].Kind == TokenKind.Dot &&
+            IsIdentifierToken(tokens[semicolon + 3].Kind))
+        {
+            low += "." + tokens[semicolon + 3].Text;
+        }
+
         pair = new ReceiverPath(
             tokens[semicolon - 1].Text,
-            new[] { tokens[semicolon + 1].Text },
+            new[] { low },
             ReceiverShape.Pair,
             Bits: 128);
         return true;
@@ -3506,7 +4016,7 @@ internal static class ContextualCompletionProvider
         if (path.Shape == ReceiverShape.Pair)
         {
             shape = ReceiverShape.Pair;
-            return IsCanonicalPair(path);
+            return IsCanonicalPair(path) || IsFlowLoopPair(path);
         }
 
         string receiver = path.Base;
@@ -3560,13 +4070,24 @@ internal static class ContextualCompletionProvider
 
     private static bool IsPairVerbAllowed(ReceiverPath path, string method)
     {
-        if (!IsCanonicalPair(path))
+        if (IsCanonicalPair(path))
         {
-            return false;
+            return method is "multiply" or "divide";
         }
 
-        return method is "multiply" or "divide";
+        return IsFlowLoopPair(path) && method == "flowLoop";
     }
+
+    /// <summary>
+    /// Reconoce la tupla de efectos canónica de <c>flowLoop</c>:
+    /// <c>(ipr; gpr1.decrement)</c>. La forma antigua <c>ipr.flowLoop(...)</c>
+    /// no es un par y el compilador la rechaza con <c>FASM4001</c>.
+    /// </summary>
+    private static bool IsFlowLoopPair(ReceiverPath path) =>
+        path.Shape == ReceiverShape.Pair &&
+        path.Base == "ipr" &&
+        path.Members.Count == 1 &&
+        path.Members[0] == "gpr1.decrement";
 
     private static string? FindFlowTargetName(IReadOnlyList<Token> tokens, int beforeIndex)
     {
@@ -3733,6 +4254,7 @@ internal static class ContextualCompletionProvider
         FlowInputs,
         FlowOutput,
         Argument,
+        PortIo,
     }
 
     private sealed record CompletionAnalysis
@@ -3751,7 +4273,9 @@ internal static class ContextualCompletionProvider
             string? targetName = null,
             MagnitudeUnitKind magnitudeKind = MagnitudeUnitKind.Any,
             bool hasExplicitCapacity = false,
-            bool isLabelDeclaration = false)
+            bool isLabelDeclaration = false,
+            PortIoClause portIoClause = PortIoClause.AddressKeyword,
+            int portIoOpener = -1)
         {
             Kind = kind;
             Prefix = prefix;
@@ -3767,6 +4291,8 @@ internal static class ContextualCompletionProvider
             MagnitudeKind = magnitudeKind;
             HasExplicitCapacity = hasExplicitCapacity;
             IsLabelDeclaration = isLabelDeclaration;
+            PortIoClause = portIoClause;
+            PortIoOpener = portIoOpener;
         }
 
         public CompletionKind Kind { get; }
@@ -3783,6 +4309,8 @@ internal static class ContextualCompletionProvider
         public MagnitudeUnitKind MagnitudeKind { get; }
         public bool HasExplicitCapacity { get; }
         public bool IsLabelDeclaration { get; }
+        public PortIoClause PortIoClause { get; }
+        public int PortIoOpener { get; }
         public string PrefixText => Prefix.Text;
         public int ReplaceStart => Prefix.StartOffset;
         public int ReplaceEnd => Prefix.EndOffset;
@@ -4070,5 +4598,25 @@ internal static class ContextualCompletionProvider
                 method,
                 false,
                 receiverPath);
+
+        public static CompletionAnalysis PortIo(
+            PrefixInfo prefix,
+            RoutineScope scope,
+            SectionInfo section,
+            string method,
+            PortIoClause clause,
+            int openerIndex,
+            string contextLabel) => new(
+                CompletionKind.PortIo,
+                prefix,
+                scope,
+                section,
+                contextLabel,
+                "port",
+                "port",
+                method,
+                false,
+                portIoClause: clause,
+                portIoOpener: openerIndex);
     }
 }

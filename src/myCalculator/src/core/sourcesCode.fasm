@@ -20,22 +20,24 @@ core
                     gpr1.copy(numA.value)
                     gpr2.copy(numB.value)
                     ipr.flowCall(c -> c.target(sumar).inputs(gpr1, gpr2).output(gpr0))
+                    gpr2.copy(port.com1)               // flowCall invalidó gpr2: recarga la dirección
                     gpr8.copy(asciiZero.value)
                     gpr0:8.add(gpr8:8)
-                    port.com1.copy(gpr0:8)
-                    
+                    port.outputIO(address gpr2:16 value gpr0:8)
+
                     gpr0:8.copy(cr.value)
-                    port.com1.copy(gpr0:8)
+                    port.outputIO(address gpr2:16 value gpr0:8)
                     gpr0:8.copy(lf.value)
-                    port.com1.copy(gpr0:8)
+                    port.outputIO(address gpr2:16 value gpr0:8)
 
                     // 5 - 3 = 2: la parte subtractionOperation define restar.
                     gpr1.copy(numA.value)
                     gpr2.copy(numB.value)
                     ipr.flowCall(c -> c.target(restar).inputs(gpr1, gpr2).output(gpr0))
+                    gpr2.copy(port.com1)               // flowCall invalidó gpr2: recarga la dirección
                     gpr8.copy(asciiZero.value)
                     gpr0:8.add(gpr8:8)
-                    port.com1.copy(gpr0:8)
+                    port.outputIO(address gpr2:16 value gpr0:8)
 
                     cpu.halt()
                 })
@@ -44,5 +46,3 @@ core
         })
     })
     .initialize()
-
-

@@ -105,7 +105,7 @@ frf.interrupt(1)    // STI — IF = 1 (habilita interrupciones)
 - **`ipr`:** Puntero de instrucción (`RIP`). No se lee ni escribe con `.copy(...)` (`FASM3060`). Solo cambia mediante `ipr.flow*` y se puede obtener su dirección actual con `gpr0.copy(ipr.current)` (`LEA RAX, [RIP]`).
 - **`Stack`:** Unidad virtual sobre `gpr4` (RSP) y la pila de memoria. Crece hacia abajo. Debe estar alineada a **16 bytes** en el momento de ejecutar `ipr.flowCall(...)`.
 - **`cpu`:** Unidad física para instrucciones sin receptor de registro (`cpu.noOperation()`, `cpu.pause()`, `cpu.halt()`).
-- **`port`:** Puertos de E/S hardware de 16 bits con catálogo fijo en el núcleo: `port.com1` (`0x03F8`) y `port.com2` (`0x02F8`). No se declaran en `.data`. La salida se escribe `port.com1.copy(gpr0:8)` (`OUT` con `AL`) y la entrada `gpr0:8.copy(port.com1)` (`IN` con `AL`/`AX`/`EAX`). Un puerto fuera del catálogo como `port.com3` produce `FASM2013`; la forma retirada `Port[...]` produce `FASM3026`.
+- **`port`:** Puertos de E/S hardware de 16 bits con catálogo tipado por ancho en el núcleo: puertos de **1 byte** (`byte:1`, `0x00`–`0xFF`: `port.pic1`, `port.pic1Data`, `port.pitChannel0`, `port.pitCommand`, `port.ps2Data`, `port.ps2Status`, `port.cmosAddr`, `port.cmosData`, `port.postDebug`, `port.pic2`, `port.pic2Data`) y de **2 bytes** (`byte:2`, `0x0100`–`0xFFFF`: `port.com1` `0x03F8`, `port.com2` `0x02F8`). No se declaran en `.data`. La E/S explícita usa `port.outputIO(address <direccion> value gpr0:8|16|32)` (`OUT`) y `port.inputIO(address <direccion> into gpr0:8|16|32)` (`IN`); la dirección del puerto se carga de forma explícita con `gpr2.copy(port.X)` (`proposal-0038`). Un puerto fuera del catálogo como `port.com3` produce `FASM2013`; la forma retirada `Port[...]` produce `FASM3026` y las formas antiguas `port.X.copy(...)` / `gpr0:N.copy(port.X)` producen `FASM3012`.
 
 
 ## 3. Modos de Direccionamiento x64
@@ -209,15 +209,13 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 | `setBit` | `gpr0.setBit(bit:7)` | `BTS r/m64, imm8` (`48 0F BA /5 ib`) | ● `CF` | Lee el bit a `CF` y lo pone en `1` |
 | `clearBit` | `gpr0.clearBit(bit:7)` | `BTR r/m64, imm8` (`48 0F BA /6 ib`) | ● `CF` | Lee el bit a `CF` y lo pone en `0` |
 | `toggleBit` | `gpr0.toggleBit(bit:7)` | `BTC r/m64, imm8` (`48 0F BA /7 ib`) | ● `CF` | Lee el bit a `CF` y lo invierte |
-| `bitExtract` | `gpr0.bitExtract<bit:8>(from gpr3 start gpr9)` | `SHRX` + `MOVZX` (VEX `C4 ... F7 /r` + `48 0F B6 /r`) | — | Extrae un campo de `N ∈ {8, 16, 32}` bits de `gpr3` empezando en la posición dinámica de `gpr9` (mod 64); requiere BMI2 en el target (`FASM4027`) |
+| `bitExtract` | `gpr0.bitExtract<bit:8>(from gpr3 control gpr9)` | `SHRX` + `MOVZX` (VEX `C4 ... F7 /r` + `48 0F B6 /r`) | — | Extrae un campo de `N ∈ {8, 16, 32}` bits de `gpr3` empezando en la posición dinámica de `gpr9` (mod 64); emite `SHRX` (BMI2), siempre disponible en el target estándar |
 
-> **`bitExtract` — extracción de bits con posición dinámica.** `destino.bitExtract<bit:N>(from origen start posicion)` copia al destino un campo de `N` bits del origen empezando en la posición (en bits) que indica el registro `posicion`; el destino recibe los `N` bits extraídos y **ceros en el resto**, y `origen`/`posicion` no cambian. Los tres operandos deben ser registros completos `gpr0`–`gpr15` (`FASM4001` si llevan porción `:`); `N` solo puede ser `bit:8`, `bit:16` o `bit:32` (`FASM3024` en otro caso). La CPU usa los 6 bits bajos de la posición (envuelve mod 64): un campo que cruce el bit 63 se rellena con ceros, y esa posición dinámica es responsabilidad del programador (Seguridad Tipo 1, no proable estáticamente).
+> **`bitExtract` — extracción de bits con posición dinámica.** `destino.bitExtract<bit:N>(from origen control posicion)` copia al destino un campo de `N` bits del origen empezando en la posición (en bits) que indica el registro `posicion`; el destino recibe los `N` bits extraídos y **ceros en el resto**, y `origen`/`posicion` no cambian. Los tres operandos deben ser registros completos `gpr0`–`gpr15` (`FASM4001` si llevan porción `:`); `N` solo puede ser `bit:8`, `bit:16` o `bit:32` (`FASM3024` en otro caso). La CPU usa los 6 bits bajos de la posición (envuelve mod 64): un campo que cruce el bit 63 se rellena con ceros, y esa posición dinámica es responsabilidad del programador (Seguridad Tipo 1, no proable estáticamente). `control` sustituye al nombre original `start` (Decisión 0039); usar `start` produce un diagnóstico dedicado.
 >
 > La codificación es una secuencia fija de dos instrucciones: `SHRX destino, origen, posicion` (`VEX.LZ.F2.0F38.W1 F7 /r`, BMI2) seguida del zero-extend unificado del destino (`MOVZX r64, r8` para `bit:8`, `MOVZX r64, r16` para `bit:16` o `MOV r32, r32` para `bit:32`, que ya pone a cero los 32 bits altos). `frf` no cambia.
 >
-> **Gateo por descriptor de CPU:** el verbo exige BMI2 en el target. El `.fproj` declara el nivel de características con `cpu = baseline | haswell | max` (preset) y/o `features = bmi1,bmi2,avx2` (lista explícita); un preset o característica desconocida produce `FASM2022`. Sin BMI2 declarado, `bitExtract` se rechaza con `FASM4027` **sin que el compilador emule la instrucción**: la autoridad es la especificación de la arquitectura, y QEMU se lanza con `-cpu max` como entorno de pruebas (ver `proposal-0037-bitExtract.md`).
->
-> **Aviso `gpr2` (`FASM4028`, advertencia):** el codificador emite `MOV DX, imm16` para `port.com1`/`port.com2` (dirección superior a `0xFF`) y pisa `gpr2`; si la posición del `bitExtract` es `gpr2` y la rutina accede a puertos, se emite una advertencia porque la posición podría modificarse en tiempo de ejecución. Use otro registro como posición.
+> **ISA completa por defecto (Decisión 0039):** el compilador asume siempre el nivel de características más completo (equivalente a QEMU `-cpu max`); el descriptor de CPU en `.fproj` (claves `cpu`/`features` de la Decisión 0037) se retiró y `bitExtract` no requiere declaración alguna. La autoridad sigue siendo la especificación de la arquitectura y QEMU se lanza con `-cpu max` como entorno de pruebas (fuente única: `QemuRuntime`).
 
 ### 5.4 Pila (`Stack`)
 
@@ -266,8 +264,36 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 | `cpu.noOperation()` | `cpu.noOperation()` | `NOP` (`90`) | No altera estado |
 | `cpu.pause()` | `cpu.pause()` | `PAUSE` (`F3 90`) | Espera eficiente en bucles |
 | `cpu.halt()` | `cpu.halt()` | `HLT` (`F4`) | Detiene la CPU hasta interrupción |
-| `port.N.copy` | `port.com1.copy(gpr0:8)` | `OUT DX, AL` / `OUT imm8, AL` (`EE`/`E6`) | Catálogo fijo: `port.com1` (`0x03F8`) y `port.com2` (`0x02F8`). Solo acepta `gpr0:8` (`AL`); x86 fija el acumulador como operando de salida. El codificador gestiona DX internamente para puertos `> 0xFF`. Otros registros se rechazan con `FASM4001` |
-| `copy(port.N)` | `gpr0:8.copy(port.com1)` | `IN AL, DX` / `IN AL, imm8` (`EC`/`E4`) | Solo acepta `gpr0:8` (`AL`), `gpr0:16` (`AX`) o `gpr0:32` (`EAX`); x86 fija el acumulador como destino. Otros registros y `gpr0` de 64 bits se rechazan con `FASM4001` |
+| `outputIO` | `port.outputIO(address <direccion> value gpr0:8\|16\|32)` | `OUT` (`E4`–`E7`/`EC`–`EF`, `0x66` en `:16`) | Escritura explícita a puerto: **una única instrucción**, sin `MOV DX` oculto. `address` solo admite `gpr2:16` (DX) o puertos de 1 byte (`imm8`); `value` solo admite `gpr0:8` (`AL`), `gpr0:16` (`AX`) o `gpr0:32` (`EAX`). No modifica `frf` ni `gpr2` |
+| `inputIO` | `port.inputIO(address <direccion> into gpr0:8\|16\|32)` | `IN` (`E4`–`E7`/`EC`–`EF`, `0x66` en `:16`) | Lectura explícita de puerto: el acumulador indicado queda **escrito** con el dato leído (`gpr0:32` cero-extiende; `:8`/`:16` hacen *merge*). Mismas reglas de `address` y que no modifica `frf` ni `gpr2` |
+| `copy` | `gpr2.copy(port.com1)` | `MOV rN32, imm32` (`B8+rd`, cero-extiende a 64) | Carga explícita de la **dirección** del puerto en un registro: `gprN`, `gprN:32`, `gprN:16` (`66 B8+rd imm16`) o `gprN:8` (solo puertos de 1 byte). Un puerto de 2 bytes en `:8` produce `FASM3022`; un receptor que no sea `gpr` produce `FASM4001` |
+
+> **Cláusulas contextuales (`proposal-0038`, Decisión 0038):** `address`, `value` e `into` son palabras clave contextuales reconocidas solo dentro de `port.outputIO(...)`/`port.inputIO(...)`, en orden obligatorio (`address` primero; `value`/`into` después).
+>
+> **Dirección según ancho físico:** los puertos de 1 byte (`0x00`–`0xFF`) caben en el inmediato `imm8` y admiten `address` directo sin tocar `gpr2`; los de 2 bytes (`0x0100`–`0xFFFF`, como `port.com1`/`port.com2`) solo se direccionan con `DX`: pasarlos directos a `address` produce `FASM4001` con sugerencia de `gpr2.copy(port.X)` + `address gpr2:16`. `address gpr2:16` exige `gpr2` cargado (`FASM5006`) y no invalidado por `ipr.flowCall(...)` (`FASM5003`).
+>
+> **Codificación exacta** (una instrucción por sentencia, contrastada byte a byte):
+>
+> | Sintaxis | Instrucción | Bytes |
+> |---|---|---|
+> | `port.outputIO(address port.<1B> value gpr0:8)` | `OUT imm8, AL` | `E6 ib` |
+> | `port.outputIO(address port.<1B> value gpr0:16)` | `OUT imm8, AX` | `66 E7 ib` |
+> | `port.outputIO(address port.<1B> value gpr0:32)` | `OUT imm8, EAX` | `E7 ib` |
+> | `port.outputIO(address gpr2:16 value gpr0:8)` | `OUT DX, AL` | `EE` |
+> | `port.outputIO(address gpr2:16 value gpr0:16)` | `OUT DX, AX` | `66 EF` |
+> | `port.outputIO(address gpr2:16 value gpr0:32)` | `OUT DX, EAX` | `EF` |
+> | `port.inputIO(address port.<1B> into gpr0:8)` | `IN AL, imm8` | `E4 ib` |
+> | `port.inputIO(address port.<1B> into gpr0:16)` | `IN AX, imm8` | `66 E5 ib` |
+> | `port.inputIO(address port.<1B> into gpr0:32)` | `IN EAX, imm8` | `E5 ib` |
+> | `port.inputIO(address gpr2:16 into gpr0:8)` | `IN AL, DX` | `EC` |
+> | `port.inputIO(address gpr2:16 into gpr0:16)` | `IN AX, DX` | `66 ED` |
+> | `port.inputIO(address gpr2:16 into gpr0:32)` | `IN EAX, DX` | `ED` |
+>
+> Para la carga explícita: `gpr2.copy(port.com1)` emite `BA F8 03 00 00` (`MOV edx, 0x03F8`) y `gpr2:16.copy(port.com1)` emite `66 BA F8 03` (`MOV dx, 0x03F8`).
+>
+> **Formas retiradas (`FASM3012`):** `port.com1.copy(gpr0:8)` y `gpr0:8.copy(port.com1)` ocultaban un `MOV DX, 0x03F8` antes de cada `OUT`/`IN` (pisando `gpr2` —origen de la advertencia `FASM4028`, ahora retirada— y repitiéndolo en cada iteración de bucle). La migración canónica es `gpr2.copy(port.X)` una sola vez + `port.outputIO`/`port.inputIO` con `address gpr2:16`.
+>
+> **Portabilidad (Decisión 0024):** `outputIO`/`inputIO` son verbos específicos de x64 (E/S por bus de puertos). En arquitecturas sin espacio de puertos I/O el descriptor por arquitectura del futuro los rechazará sin emulación silenciosa; la Fase 1 solo admite `x64`.
 
 
 ## 6. Reglas de Codificación y Salida `.x64` (Fase 1)
@@ -368,8 +394,9 @@ serialBareMetal
                 d.id(main)
                 d.run(() -> {
                     frf.interrupt(0)                    // desactiva interrupciones al iniciar
+                    gpr2.copy(port.com1)                // DX = 0x03F8 (carga explícita de la dirección)
                     gpr0:8.copy(letra.value)            // gpr0:8 (AL) = 'A'
-                    port.com1.copy(gpr0:8)              // OUT DX, AL con DX = 0x03F8
+                    port.outputIO(address gpr2:16 value gpr0:8) // OUT DX, AL (EE); no pisa gpr2 ni frf
                     cpu.halt()                          // detiene la CPU limpiamente
                 })
             })
@@ -388,12 +415,14 @@ gpr2.copy(defaultValue)              // RDX = 0 (parte alta del dividendo)
 Stack.push(gpr2)                     // guarda el resto
 gpr3.copy(asciiCero.value)
 gpr0.add(gpr3)
-port.com1.copy(gpr0:8)               // imprime el dígito del cociente
+gpr2.copy(port.com1)                 // DX = 0x03F8 (dirección del puerto)
+port.outputIO(address gpr2:16 value gpr0:8) // imprime el dígito del cociente
 gpr2.pop(Stack)
 gpr0.copy(gpr2)
 gpr3.copy(asciiCero.value)
 gpr0.add(gpr3)
-port.com1.copy(gpr0:8)               // imprime el dígito del resto
+gpr2.copy(port.com1)                 // gpr2 se usó como resto: se recarga la dirección
+port.outputIO(address gpr2:16 value gpr0:8) // imprime el dígito del resto
 ```
 
 ### 7.5 Bucle con contador completo (`flowLoop`)
@@ -439,10 +468,10 @@ bitExtractDemo
                 d.id(main)
                 d.returns(gpr0)
                 d.run(() -> {
-                    gpr10.copy(valor.value)                       // 0x1234567890ABCDEF
-                    gpr9.copy(defaultValue)                       // posición = 0
-                    gpr0.bitExtract<bit:8>(from gpr10 start gpr9) // byte bajo = 0xEF, ceros arriba
-                    gpr0.add(bit:8)                               // 0xEF + 8 = 0xF7
+                    gpr10.copy(valor.value)                        // 0x1234567890ABCDEF
+                    gpr9.copy(defaultValue)                        // posición = 0
+                    gpr0.bitExtract<bit:8>(from gpr10 control gpr9) // byte bajo = 0xEF, ceros arriba
+                    gpr0.add(bit:8)                                // 0xEF + 8 = 0xF7
                     ipr.flowStackJump()
                 })
             })
@@ -451,9 +480,9 @@ bitExtractDemo
     .initialize()
 ```
 
-`gpr0.bitExtract<bit:8>(from gpr10 start gpr9)` emite `C4 C2 B3 F7 C2` (`SHRX rax, r10, r9`, VEX) seguido de `48 0F B6 C0` (`MOVZX rax, al`): `gpr0` recibe el byte en la posición dinámica de `gpr9` con ceros en los 56 bits altos, y `gpr10` conserva el texto. `gpr0.add(bit:8)` emite `48 83 C0 08` (`ADD rax, imm8`): la forma inmediata cierra el hueco de sumar una constante de compilación sin `.data` (los literales en `.execute` son `FASM2007` y `increment()` solo suma 1).
+`gpr0.bitExtract<bit:8>(from gpr10 control gpr9)` emite `C4 C2 B3 F7 C2` (`SHRX rax, r10, r9`, VEX) seguido de `48 0F B6 C0` (`MOVZX rax, al`): `gpr0` recibe el byte en la posición dinámica de `gpr9` con ceros en los 56 bits altos, y `gpr10` conserva el texto. `gpr0.add(bit:8)` emite `48 83 C0 08` (`ADD rax, imm8`): la forma inmediata cierra el hueco de sumar una constante de compilación sin `.data` (los literales en `.execute` son `FASM2007` y `increment()` solo suma 1).
 
-La variante *bare metal* `bitExtractSerial` recorre `"hola"` byte a byte por COM1 (`gpr9.add(bit:8)` avanza la posición 8 bits por vuelta) sin destruir `gpr3` ni gastar un registro de copia de trabajo; requiere un target con BMI2 (`cpu = haswell`/`max` o `features = bmi2` en el `.fproj`) y se valida en QEMU con `-cpu max`.
+La variante *bare metal* `bitExtractSerial` recorre `"hola"` byte a byte por COM1 (`gpr9.add(bit:8)` avanza la posición 8 bits por vuelta) sin destruir `gpr3` ni gastar un registro de copia de trabajo: carga `gpr2.copy(port.com1)` una sola vez antes del bucle y emite solo `OUT DX, AL` (`EE`) por vuelta con `port.outputIO(address gpr2:16 value gpr0:8)`; se valida en QEMU con `-cpu max`.
 
 
 ## 8. Diagnósticos x64 (Fase 1)
@@ -461,30 +490,27 @@ La variante *bare metal* `bitExtractSerial` recorre `"hola"` byte a byte por COM
 | Código | Situación |
 |---|---|
 | `FASM2007` | Dato literal prohibido escrito dentro de `.execute(...)` |
-| `FASM2013` | Puerto fuera del catálogo fijo (`port.com1`, `port.com2`) o símbolo desconocido |
+| `FASM2013` | Puerto fuera del catálogo (`port.com3`, …) o símbolo desconocido |
 | `FASM2021` | Miembro inválido de un símbolo de `.data` (solo `.value`, `.value.length`, `.address`, o antiguo `.length` con sugerencia a `.value.length`) |
-| `FASM2022` | Valor no válido de las claves `cpu` o `features` del `.fproj` (preset o característica de CPU desconocida) |
 | `FASM3002` | Conflicto entre `gpr0:8..15`–`gpr3:8..15` y un operando que exige prefijo `REX` (`gpr8`–`gpr15`, `gpr4:8`–`gpr7:8`, operandos de 64 bits) |
-| `FASM3012` | Uso de nombre o verbo legacy prohibido (`GprN`, `Ipr`, `Frf`, `Rax`, `Eax`, `RIP`, `rFlags`, `Mov`, `Ret`, `loadAddress`, etc.) con sugerencia al nombre canónico |
+| `FASM3012` | Uso de nombre o verbo legacy prohibido (`GprN`, `Ipr`, `Frf`, `Rax`, `Eax`, `RIP`, `rFlags`, `Mov`, `Ret`, `loadAddress`, las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)`, etc.) con sugerencia al nombre canónico |
 | `FASM3013` | Índice de `gpr` fuera de rango (`gpr0`–`gpr15`) |
 | `FASM3014` | Porción inválida (`gpr0:12`, `gpr0:4`), sintaxis antigua con punto (`gpr0.low32`, `gpr0.low8`, ...), miembro de registro (`.value`/`.address`) o `:` aplicado a una unidad que no es `gprN` ni símbolo de `.data` |
 | `FASM3015` | Porción `:8..15` usada en `gpr4`–`gpr15` |
 | `FASM3020` / `FASM3021` | Mezcla inválida de `bit` y `byte` según el contexto |
-| `FASM3022` | Ancho incompatible entre receptor y fuente, o fuente que no cabe en la capacidad de memoria del destino; en `copy`, la fuente más angosta que un registro se extiende con ceros y nunca se trunca |
+| `FASM3022` | Ancho incompatible entre receptor y fuente, o fuente que no cabe en la capacidad de memoria del destino; en `copy`, la fuente más angosta que un registro se extiende con ceros y nunca se trunca (cargar un puerto de 2 bytes en `gprN:8` también lo produce) |
 | `FASM3024` | Magnitud mal formada o fuera de rango: `add(bit:N)` con `N` fuera de `1..127`, o `bitExtract<bit:N>` con `N` distinto de `8`, `16` o `32` |
-| `FASM3026` | Sintaxis de corchetes `[...]` o `Port[...]` retirada; usar `.value`/`.address`/posición o `port.com1`/`port.com2` |
+| `FASM3026` | Sintaxis de corchetes `[...]` o `Port[...]` retirada; usar `.value`/`.address`/posición o un puerto con nombre del catálogo (`port.com1`, `port.pic1`, …) |
 | `FASM3027` | Posición o rango de un símbolo de `.data` fuera de su capacidad declarada |
 | `FASM3060` | Acceso directo inválido a `ipr` con `.copy` |
-| `FASM4001` | Verbo no aplicable al receptor, par `(gpr2;gpr0)` ausente/invertido en `multiply`/`divide`, miembro de `.data` fuera de `copy`, o argumento de verbo inválido |
+| `FASM4001` | Verbo no aplicable al receptor, par `(gpr2;gpr0)` ausente/invertido en `multiply`/`divide`, miembro de `.data` fuera de `copy`, argumento de verbo inválido, o operandos de `port.outputIO`/`port.inputIO` fuera de su forma (`address` distinto de `gpr2:16`, puerto de 2 bytes directo en `address`, dato/destino fuera del acumulador `gpr0:8\|16\|32`) |
 | `FASM4002` | Escala de direccionamiento inválida (solo 1, 2, 4 u 8) |
 | `FASM4003` | `gpr4` usado como índice en direccionamiento SIB |
 | `FASM4012` | Lectura de bandera en `frf` dejada indefinida por la instrucción previa |
 | `FASM4022` | `LOOP` de `flowLoop` fuera de `rel8` (`-128..127`), o referencia relativa que no cabe en su hueco |
 | `FASM4026` | Copia directa memoria → memoria con `.copy` |
-| `FASM4027` | El verbo exige una característica de ISA que el descriptor de CPU del target no declara (`bitExtract` sin BMI2); declarar `cpu = haswell`/`max` o `features = bmi2` en el `.fproj` |
-| `FASM4028` | **Advertencia:** la posición de `bitExtract` usa `gpr2` (DX) y la rutina accede a puertos; el codificador escribe DX internamente para `port.com1`/`port.com2` y la posición podría modificarse |
 | `FASM5002` / `FASM5003` | Contrato de `ipr.flowCall` incompleto, lectura de entrada invalidada o pila desalineada |
-| `FASM5006` | Contador `gpr1` de `flowLoop` usado antes de ser cargado |
+| `FASM5006` | Contador `gpr1` de `flowLoop` usado antes de ser cargado, o dirección `gpr2:16`/dato `gpr0` de `port.outputIO`/`port.inputIO` usados antes de ser cargados |
 
 
 ## 9. Elementos Diferidos a Fases Posteriores (2+)

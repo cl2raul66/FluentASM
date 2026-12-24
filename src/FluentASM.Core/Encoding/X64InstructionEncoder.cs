@@ -341,6 +341,11 @@ internal sealed class X64InstructionEncoder
                     AddSimple([0xF4], "hlt");
                     break;
 
+                case "outputIO":
+                case "inputIO":
+                    EncodePortIo();
+                    break;
+
                 default:
                     Report(
                         DiagnosticIds.InvalidVerb,
@@ -369,15 +374,20 @@ internal sealed class X64InstructionEncoder
                 return;
             }
 
-            if (action.Receiver is NamedPortSyntax port)
+            if (action.Receiver is NamedPortSyntax legacyPort)
             {
-                EncodePortOut(port, argument);
+                // Forma retirada (FASM3012 en el validador semántico); el
+                // codificador sólo llega aquí con código válido.
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    $"La escritura a puertos con 'port.{legacyPort.Name.Text}.copy(...)' está retirada; "
+                    + "usa 'port.outputIO(address <direccion> value gpr0:8|16|32)'.");
                 return;
             }
 
-            if (argument is NamedPortSyntax inPort)
+            if (argument is NamedPortSyntax outPort)
             {
-                EncodePortIn(inPort);
+                EncodeCopyPortAddress(outPort);
                 return;
             }
 
@@ -1275,7 +1285,7 @@ internal sealed class X64InstructionEncoder
         }
 
         /// <summary>
-        /// Codifica <c>destino.bitExtract&lt;bit:N&gt;(from origen start posicion)</c>
+        /// Codifica <c>destino.bitExtract&lt;bit:N&gt;(from origen control posicion)</c>
         /// como la secuencia fija <c>SHRX destino, origen, posicion</c> (BMI2,
         /// VEX.LZ.F2.0F38.W1 F7 /r) seguida del zero-extend unificado del destino:
         /// <c>MOVZX r64, r8</c> / <c>MOVZX r64, r16</c> para bit:8 y bit:16, o
@@ -1292,15 +1302,15 @@ internal sealed class X64InstructionEncoder
             {
                 Report(
                     DiagnosticIds.InvalidMagnitude,
-                    "'bitExtract' exige '<bit:N>' con N en {8, 16, 32} y dos operandos 'from origen start posicion'.");
+                    "'bitExtract' exige '<bit:N>' con N en {8, 16, 32} y dos operandos 'from origen control posicion'.");
                 return;
             }
 
             if (!TryResolveFullGpr(action.Receiver, out var destination)
                 || action.Arguments[0] is not ExpressionSyntax from
                 || !TryResolveFullGpr(from, out var source)
-                || action.Arguments[1] is not ExpressionSyntax start
-                || !TryResolveFullGpr(start, out var position))
+                || action.Arguments[1] is not ExpressionSyntax control
+                || !TryResolveFullGpr(control, out var position))
             {
                 Report(
                     DiagnosticIds.InvalidVerb,
@@ -1711,103 +1721,178 @@ internal sealed class X64InstructionEncoder
 
         // ─────────────────────────── Puertos ───────────────────────────
 
-        private void EncodePortOut(NamedPortSyntax port, ExpressionSyntax value)
+        /// <summary>
+        /// Carga la dirección de un puerto del catálogo en un registro con
+        /// <c>copy</c> (proposal-0038): <c>gpr2.copy(port.com1)</c> emite
+        /// <c>MOV edx, imm32</c> (extensión a ceros a 64 bits),
+        /// <c>gpr2:16.copy(port.com1)</c> emite <c>MOV dx, imm16</c> con prefijo
+        /// <c>0x66</c> y <c>gpr2:8.copy(port.pic1)</c> emite <c>MOV dl, imm8</c>
+        /// (sólo puertos de 1 byte). Las formas de ancho incompatibles las
+        /// rechaza antes el validador semántico.
+        /// </summary>
+        private void EncodeCopyPortAddress(NamedPortSyntax port)
         {
-            if (!TryGetPortAccumulator(value, allowWordAndDword: false, out _))
-            {
-                Report(
-                    DiagnosticIds.InvalidVerb,
-                    "OUT solo admite el acumulador gpr0:8 (AL) como fuente.");
-                return;
-            }
-
             if (!PortCatalog.TryGetAddress(port.Name.Text, out var portAddress))
             {
                 Report(DiagnosticIds.UnknownSymbol, $"El puerto 'port.{port.Name.Text}' no existe en el catálogo de Fase 1.");
                 return;
             }
 
-            if (portAddress <= byte.MaxValue)
+            if (!TryResolveRegister(action.Receiver, out _, out var destination))
             {
-                var builder = new InstructionBuilder();
-                builder.Add(0xE6);
-                builder.Add((byte)portAddress);
-                output.Add(builder.Build($"out 0x{portAddress:X2}, al"));
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    "'copy' de un puerto sólo carga la dirección en un registro gpr; "
+                    + "para leer o escribir el puerto usa port.outputIO/port.inputIO.");
                 return;
             }
 
-            output.AddRange(EmitPortAddress(portAddress));
-            AddSimple([0xEE], "out dx, al");
+            // El destino completo (64 bits) usa la forma inmediata de 32 bits:
+            // MOV rN32, imm32 cero-extiende automáticamente a 64 bits.
+            var immediate = destination.Size == 8
+                ? new X64Register(destination.Number, 4)
+                : destination;
+
+            if (immediate.Size == 1 && portAddress > byte.MaxValue)
+            {
+                Report(
+                    DiagnosticIds.WidthMismatch,
+                    $"El puerto 'port.{port.Name.Text}' (0x{portAddress:X4}) no cabe en una porción :8; "
+                    + "usa gprN, gprN:16 o gprN:32 como destino de la carga.");
+                return;
+            }
+
+            EmitMoveImmediate(
+                immediate,
+                portAddress,
+                $"mov {Describe(action.Receiver)}, 0x{portAddress:X}");
         }
 
-        private void EncodePortIn(NamedPortSyntax port)
+        /// <summary>
+        /// Codifica <c>port.outputIO(address &lt;dir&gt; value &lt;dato&gt;)</c> y
+        /// <c>port.inputIO(address &lt;dir&gt; into &lt;dato&gt;)</c> como una única
+        /// instrucción máquina <c>OUT</c>/<c>IN</c> (E4–E7 o EC–EF, con prefijo
+        /// <c>0x66</c> en la forma de 16 bits), sin <c>MOV DX</c> oculto:
+        /// <list type="bullet">
+        ///   <item>Dirección de puerto de 1 byte: inmediato imm8 (OUT imm8, AL = E6 ib…).</item>
+        ///   <item>Dirección <c>gpr2:16</c> (DX): forma directa (OUT DX, AL = EE…).</item>
+        /// </list>
+        /// El dato es siempre el acumulador <c>gpr0:8</c> (AL), <c>gpr0:16</c> (AX)
+        /// o <c>gpr0:32</c> (EAX); ninguna de las dos instrucciones modifica frf.
+        /// </summary>
+        private void EncodePortIo()
         {
-            if (!TryGetPortAccumulator(action.Receiver, allowWordAndDword: true, out var destination))
+            bool writing = action.Verb.Text == "outputIO";
+            if (action.Receiver is not IdentifierExpressionSyntax { Identifier.Text: "port" })
             {
                 Report(
                     DiagnosticIds.InvalidVerb,
-                    "IN solo admite gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX) como destino.");
+                    $"'{action.Verb.Text}' sólo se aplica a la unidad de puertos 'port'.");
                 return;
             }
 
-            if (!PortCatalog.TryGetAddress(port.Name.Text, out var portAddress))
+            if (action.Arguments.Count != 2)
             {
-                Report(DiagnosticIds.UnknownSymbol, $"El puerto 'port.{port.Name.Text}' no existe en el catálogo de Fase 1.");
+                Report(
+                    DiagnosticIds.InvalidArgumentCount,
+                    $"'{action.Verb.Text}' espera dos operandos: "
+                    + $"'address <direccion> {(writing ? "value" : "into")} <dato>'.");
                 return;
             }
 
-            var size = destination.Size;
-            var destinationText = size switch
+            if (!TryGetPortIoData(action.Arguments[1], out var dataSize))
+            {
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    $"La cláusula '{(writing ? "value" : "into")}' de '{action.Verb.Text}' "
+                    + "sólo admite el acumulador gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX).");
+                return;
+            }
+
+            string accumulator = dataSize switch
             {
                 1 => "al",
                 2 => "ax",
                 _ => "eax",
             };
 
-            if (portAddress <= byte.MaxValue)
+            var address = action.Arguments[0];
+            if (address is NamedPortSyntax namedPort)
             {
-                var builder = new InstructionBuilder();
-                WriteOperandSize(builder, size);
-                builder.Add(size == 1 ? (byte)0xE4 : (byte)0xE5);
-                builder.Add((byte)portAddress);
-                output.Add(builder.Build($"in {destinationText}, 0x{portAddress:X2}"));
+                if (!PortCatalog.TryGetAddress(namedPort.Name.Text, out var portAddress)
+                    || portAddress > byte.MaxValue)
+                {
+                    Report(
+                        DiagnosticIds.InvalidVerb,
+                        $"La cláusula 'address' sólo admite gpr2:16 (DX) o un puerto de 1 byte "
+                        + "del catálogo (0x00–0xFF); carga la dirección con gpr2.copy(port.X).");
+                    return;
+                }
+
+                var immediate = new InstructionBuilder();
+                if (dataSize == 2)
+                {
+                    immediate.Add(0x66);
+                }
+
+                immediate.Add(writing
+                    ? dataSize == 1 ? (byte)0xE6 : (byte)0xE7
+                    : dataSize == 1 ? (byte)0xE4 : (byte)0xE5);
+                immediate.Add((byte)portAddress);
+                output.Add(immediate.Build(writing
+                    ? $"out 0x{portAddress:X2}, {accumulator}"
+                    : $"in {accumulator}, 0x{portAddress:X2}"));
                 return;
             }
 
-            output.AddRange(EmitPortAddress(portAddress));
-            var reader = new InstructionBuilder();
-            WriteOperandSize(reader, size);
-            reader.Add(size == 1 ? (byte)0xEC : (byte)0xED);
-            output.Add(reader.Build($"in {destinationText}, dx"));
+            if (TryGetPortIoDxAddress(address))
+            {
+                var direct = new InstructionBuilder();
+                if (dataSize == 2)
+                {
+                    direct.Add(0x66);
+                }
+
+                direct.Add(writing
+                    ? dataSize == 1 ? (byte)0xEE : (byte)0xEF
+                    : dataSize == 1 ? (byte)0xEC : (byte)0xED);
+                output.Add(direct.Build(writing
+                    ? $"out dx, {accumulator}"
+                    : $"in {accumulator}, dx"));
+                return;
+            }
+
+            Report(
+                DiagnosticIds.InvalidVerb,
+                "La cláusula 'address' sólo admite gpr2:16 (DX) o un puerto de 1 byte "
+                + "del catálogo (0x00–0xFF); carga la dirección con gpr2.copy(port.X).");
         }
 
-        private bool TryGetPortAccumulator(
-            ExpressionSyntax expression,
-            bool allowWordAndDword,
-            out X64Register register)
+        /// <summary>
+        /// Resuelve el dato de <c>outputIO</c>/<c>inputIO</c>: acumulador
+        /// <c>gpr0:8</c>, <c>gpr0:16</c> o <c>gpr0:32</c>; devuelve su tamaño en bytes.
+        /// </summary>
+        private bool TryGetPortIoData(ExpressionSyntax expression, out int sizeBytes)
         {
-            if (TryResolveRegister(expression, out var reference, out register)
+            if (TryResolveRegister(expression, out var reference, out var register)
                 && reference.Unit == RegisterUnit.Gpr
                 && reference.Index == 0
-                && (reference.View == RegisterView.Low8
-                    || (allowWordAndDword
-                        && reference.View is RegisterView.Low16 or RegisterView.Low32)))
+                && reference.View is RegisterView.Low8 or RegisterView.Low16 or RegisterView.Low32)
             {
+                sizeBytes = register.Size;
                 return true;
             }
 
-            register = default;
+            sizeBytes = 0;
             return false;
         }
 
-        private IReadOnlyList<EncodedInstruction> EmitPortAddress(int portAddress)
-        {
-            var builder = new InstructionBuilder();
-            builder.Add(0x66);
-            builder.Add(0xBA);
-            builder.AddImmediate(portAddress, 2);
-            return [builder.Build($"mov dx, 0x{portAddress:X4}")];
-        }
+        /// <summary>Resuelve la dirección <c>gpr2:16</c> (DX) de la cláusula 'address'.</summary>
+        private bool TryGetPortIoDxAddress(ExpressionSyntax expression) =>
+            TryResolveRegister(expression, out var reference, out _)
+            && reference.Unit == RegisterUnit.Gpr
+            && reference.Index == 2
+            && reference.View == RegisterView.Low16;
 
         // ───────────────────────────── Auxiliares ─────────────────────────────
 

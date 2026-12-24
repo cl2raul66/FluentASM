@@ -1,3 +1,4 @@
+using FluentASM.Core.Syntax;
 using FluentASM.Core.Syntax.Ast;
 
 namespace FluentASM.Core.Semantics;
@@ -15,6 +16,9 @@ public enum ReceiverShape
     Ipr = 1 << 5,
     Cpu = 1 << 6,
     Pair = 1 << 7,
+
+    /// <summary>Unidad de puertos <c>port</c> (<c>port.outputIO</c>/<c>port.inputIO</c>).</summary>
+    PortIo = 1 << 8,
 }
 
 /// <summary>Conjunto de banderas de <c>frf</c>.</summary>
@@ -98,6 +102,13 @@ public static class VerbCatalog
                 return ReceiverShape.Port;
 
             case IdentifierExpressionSyntax identifier:
+                // La unidad `port` llega con su token léxico propio (TokenKind.Port):
+                // es el receptor de port.outputIO/port.inputIO, no un registro.
+                if (identifier.Identifier.Kind == TokenKind.Port)
+                {
+                    return ReceiverShape.PortIo;
+                }
+
                 if (RegisterModel.TryResolveName(identifier.Identifier, out var register))
                 {
                     return register.Unit switch
@@ -142,7 +153,7 @@ public static class VerbCatalog
         var definitions = new Dictionary<string, VerbDefinition>(StringComparer.Ordinal)
         {
             // 5.1 Transferencia y memoria.
-            ["copy"] = new("copy", ReceiverShape.Register | ReceiverShape.Memory | ReceiverShape.Port, 1, 1, FlagEffect.Preserve),
+            ["copy"] = new("copy", ReceiverShape.Register | ReceiverShape.Memory, 1, 1, FlagEffect.Preserve),
             ["exchange"] = new("exchange", ReceiverShape.Register | ReceiverShape.Memory, 1, 1, FlagEffect.Preserve),
             ["conditionalCopy"] = new("conditionalCopy", ReceiverShape.Register, 1, 1, FlagEffect.Preserve),
             ["copyBlock"] = new("copyBlock", ReceiverShape.Memory, 1, 1, FlagEffect.Preserve),
@@ -212,6 +223,10 @@ public static class VerbCatalog
             ["noOperation"] = new("noOperation", ReceiverShape.Cpu, 0, 0, FlagEffect.Preserve),
             ["pause"] = new("pause", ReceiverShape.Cpu, 0, 0, FlagEffect.Preserve),
             ["halt"] = new("halt", ReceiverShape.Cpu, 0, 0, FlagEffect.Preserve),
+
+            // E/S explícita por puertos (proposal-0038): address + value/into.
+            ["outputIO"] = new("outputIO", ReceiverShape.PortIo, 2, 2, FlagEffect.Preserve),
+            ["inputIO"] = new("inputIO", ReceiverShape.PortIo, 2, 2, FlagEffect.Preserve),
 
             // 2.3 Manipulación directa de banderas.
             ["carry"] = FlagState("carry", FlagSet.Carry),

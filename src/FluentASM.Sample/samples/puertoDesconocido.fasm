@@ -4,7 +4,8 @@ puertoDesconocido
             rt.define(d -> {
                 d.id(main)
                 d.run(() -> {
-                    port.com3.copy(gpr0:8)
+                    gpr0.copy(defaultValue)
+                    port.outputIO(address port.com3 value gpr0:8)
                     ipr.flowStackJump()
                 })
             })

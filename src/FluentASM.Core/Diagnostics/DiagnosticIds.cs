@@ -117,9 +117,6 @@ public static class DiagnosticIds
     /// </summary>
     public const string InvalidDataMember = "FASM2021";
 
-    /// <summary>Valor no válido de las claves <c>cpu</c> o <c>features</c> del <c>.fproj</c>.</summary>
-    public const string ProjectCpuInvalid = "FASM2022";
-
     // FASM3xxx — ATM (Bit/Byte), registros, porciones y banderas.
 
     /// <summary>Conflicto entre <c>gprN:8..15</c> y <c>gprM:8</c> con prefijo <c>REX</c> en la misma instrucción.</summary>
@@ -194,19 +191,6 @@ public static class DiagnosticIds
 
     /// <summary>Copia directa memoria → memoria con <c>.copy(...)</c>.</summary>
     public const string MemoryToMemoryCopy = "FASM4026";
-
-    /// <summary>
-    /// El verbo exige una característica de ISA que el descriptor de CPU del
-    /// target no declara (por ejemplo <c>bitExtract</c> sin BMI2).
-    /// </summary>
-    public const string CpuFeatureUnsupported = "FASM4027";
-
-    /// <summary>
-    /// Aviso: la posición de <c>bitExtract</c> usa <c>gpr2</c> (DX) y la rutina
-    /// accede a puertos; el codificador escribe DX internamente para
-    /// <c>port.com1</c>/<c>port.com2</c> y la posición podría modificarse.
-    /// </summary>
-    public const string PortRegisterClobberWarning = "FASM4028";
 
     // FASM5xxx — Contratos de llamada (flowCall), pila y cierre de rutinas.
 

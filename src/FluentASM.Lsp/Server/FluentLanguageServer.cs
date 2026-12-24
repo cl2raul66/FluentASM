@@ -288,6 +288,32 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             return sliceHover;
         }
 
+        // 0b. Tupla de efectos como receptor: (ipr; gpr1.decrement).flowLoop
+        if (token.Kind == TokenKind.Identifier &&
+            index >= 2 &&
+            tokens[index - 1].Kind == TokenKind.Dot &&
+            tokens[index - 2].Kind == TokenKind.CloseParen)
+        {
+            var hover = GetEffectTupleHover(snapshot, tokens, index - 2, token, offset);
+            if (hover != null)
+            {
+                return hover;
+            }
+        }
+
+        // 0c. Puerto con nombre del catálogo: port.<nombre>
+        if (token.Kind == TokenKind.Identifier &&
+            index >= 2 &&
+            tokens[index - 1].Kind == TokenKind.Dot &&
+            tokens[index - 2].Kind == TokenKind.Port)
+        {
+            var portHover = GetNamedPortHover(snapshot, tokens[index - 2], token, offset);
+            if (portHover is not null)
+            {
+                return portHover;
+            }
+        }
+
         // 1. Member access: caret en el miembro (ej. copy en gpr1.copy)
         if (token.Kind == TokenKind.Identifier &&
             index >= 2 &&
@@ -364,6 +390,175 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         return false;
     }
 
+    /// <summary>
+    /// Quick Info de un verbo recibido sobre la tupla de efectos
+    /// <c>(ipr; gpr1.decrement)</c>: hoy solo <c>flowLoop</c> es verbo de par en
+    /// el catálogo. El hover explica el contrato completo (contador gpr1 de 64
+    /// bits, carga previa FASM5006 y recarga tras flowCall FASM5003) porque el
+    /// receptor no es un identificador simple y el hover genérico de verbo no
+    /// llega a él.
+    /// </summary>
+    private static Hover? GetEffectTupleHover(
+        DocumentSnapshot snapshot,
+        IReadOnlyList<Token> tokens,
+        int closerIndex,
+        Token memberToken,
+        int offset)
+    {
+        if (!TryParseEffectTuple(tokens, closerIndex, out string high, out string low))
+        {
+            return null;
+        }
+
+        if (high != "ipr" || low != "gpr1.decrement" ||
+            !memberToken.Text.Equals("flowLoop", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        int openerIndex = FindMatchingOpenParen(tokens, closerIndex);
+        if (openerIndex < 0)
+        {
+            return null;
+        }
+
+        var range = new LspRange(
+            snapshot.Lines.ToPosition(tokens[openerIndex].Span.Start),
+            snapshot.Lines.ToPosition(memberToken.Span.End));
+
+        string markdown =
+            "**(ipr; gpr1.decrement).flowLoop(@etiqueta)**\n\n---\n" +
+            "- **Categoría:** Verbos (flujo)\n" +
+            "- **Instrucción:** LOOP (`48 E2 rel8`)\n" +
+            "- **Descripción:** Decrementa el contador completo gpr1 (64 bits, REX.W) y salta a @etiqueta mientras no sea cero; no modifica frf.\n" +
+            "- **Contador:** gpr1 completo — debe cargarse antes del bucle (FASM5006) y recargarse si ipr.flowCall(...) lo invalidó (FASM5003).\n" +
+            "- **Forma antigua:** ipr.flowLoop(@etiqueta) se rechaza con FASM4001; la tupla de efectos es obligatoria.";
+
+        return new Hover(MarkupContent.Markdown(markdown), range);
+    }
+
+    /// <summary>
+    /// Quick Info de un puerto con nombre del catálogo (<c>port.com1</c>):
+    /// dirección hexadecimal, ancho físico, modo de uso (directo en
+    /// <c>address</c> o solo vía <c>gpr2.copy(...)</c> + <c>gpr2:16</c>) y
+    /// descripción hardware (proposal-0038).
+    /// </summary>
+    private static Hover? GetNamedPortHover(
+        DocumentSnapshot snapshot,
+        Token portToken,
+        Token nameToken,
+        int offset)
+    {
+        if (offset < nameToken.Span.Start || offset > nameToken.Span.End)
+        {
+            return null;
+        }
+
+        if (!PortCatalog.TryGetEntry(nameToken.Text, out PortEntry entry))
+        {
+            return null;
+        }
+
+        var range = new LspRange(
+            snapshot.Lines.ToPosition(portToken.Span.Start),
+            snapshot.Lines.ToPosition(nameToken.Span.End));
+
+        string usage = entry.SupportsDirectAddress
+            ? "Admite 'address' directo en port.outputIO/port.inputIO (inmediato imm8); su dirección también se carga en un gpr con copy."
+            : $"Su dirección ({entry.AddressHex}) no cabe en el inmediato imm8: cárguela con 'gpr2.copy({entry.QualifiedName})' y use 'address gpr2:16'.";
+
+        string markdown =
+            $"**{entry.QualifiedName}**\n\n---\n" +
+            "- **Categoría:** Puertos (E/S)\n" +
+            $"- **Dirección:** `{entry.AddressHex}`\n" +
+            $"- **Ancho físico:** `{entry.WidthDisplay}`\n" +
+            $"- **Uso:** {usage}\n" +
+            $"- **Hardware:** {entry.Description}";
+
+        return new Hover(MarkupContent.Markdown(markdown), range);
+    }
+
+    /// <summary>
+    /// Interpreta <c>(alto; bajo[.miembro])</c> terminado en <c>closerIndex</c>
+    /// y devuelve sus dos elementos canónicos.
+    /// </summary>
+    private static bool TryParseEffectTuple(
+        IReadOnlyList<Token> tokens,
+        int closerIndex,
+        out string high,
+        out string low)
+    {
+        high = string.Empty;
+        low = string.Empty;
+
+        int openerIndex = FindMatchingOpenParen(tokens, closerIndex);
+        if (openerIndex < 0)
+        {
+            return false;
+        }
+
+        int depth = 0;
+        int semicolon = -1;
+        for (int index = openerIndex + 1; index < closerIndex; index++)
+        {
+            Token token = tokens[index];
+            if (token.Kind == TokenKind.OpenParen)
+            {
+                depth++;
+            }
+            else if (token.Kind == TokenKind.CloseParen)
+            {
+                depth--;
+            }
+            else if (token.Kind == TokenKind.Semicolon && depth == 0)
+            {
+                semicolon = index;
+                break;
+            }
+        }
+
+        if (semicolon <= openerIndex || semicolon + 1 >= closerIndex ||
+            tokens[semicolon - 1].Kind != TokenKind.Identifier ||
+            tokens[semicolon + 1].Kind != TokenKind.Identifier)
+        {
+            return false;
+        }
+
+        high = tokens[semicolon - 1].Text;
+        low = tokens[semicolon + 1].Text;
+        if (semicolon + 3 < closerIndex &&
+            tokens[semicolon + 2].Kind == TokenKind.Dot &&
+            tokens[semicolon + 3].Kind == TokenKind.Identifier)
+        {
+            low += "." + tokens[semicolon + 3].Text;
+        }
+
+        return true;
+    }
+
+    private static int FindMatchingOpenParen(IReadOnlyList<Token> tokens, int closerIndex)
+    {
+        int depth = 0;
+        for (int index = closerIndex; index >= 0; index--)
+        {
+            Token token = tokens[index];
+            if (token.Kind == TokenKind.CloseParen)
+            {
+                depth++;
+            }
+            else if (token.Kind == TokenKind.OpenParen)
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    return index;
+                }
+            }
+        }
+
+        return -1;
+    }
+
     private static Hover? GetMemberHover(DocumentSnapshot snapshot, Token receiverToken, Token memberToken, int offset)
     {
         string receiver = receiverToken.Text;
@@ -400,26 +595,26 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                     return flagHover;
                 }
 
-                // Luego intentar como verbo de Frf
-                var verbHover = GetVerbForReceiverHover("Frf", -1, member, range);
+                // Luego intentar como verbo de frf
+                var verbHover = GetVerbForReceiverHover("frf", -1, member, range);
                 if (verbHover != null)
                 {
                     return verbHover;
                 }
             }
 
-            // Ipr
+            // ipr
             if (receiverRef.Unit == RegisterUnit.Ipr)
             {
-                // Miembros directos de Ipr
+                // Miembros directos de ipr
                 var iprHover = GetIprMemberHover(member, range);
                 if (iprHover != null)
                 {
                     return iprHover;
                 }
 
-                // Verbos de Ipr
-                var verbHover = GetVerbForReceiverHover("Ipr", -1, member, range);
+                // Verbos de ipr
+                var verbHover = GetVerbForReceiverHover("ipr", -1, member, range);
                 if (verbHover != null)
                 {
                     return verbHover;
@@ -457,6 +652,15 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                     return verbHover;
                 }
             }
+        }
+
+        // Miembros de directivas de sección y de contrato (dt.define,
+        // ex.routines, rt.define, d.id, d.value, d.returns, d.run, c.target,
+        // c.inputs, c.output): Quick Info con firma única según el contexto.
+        var directiveHover = GetDirectiveMemberHover(receiver, member, range);
+        if (directiveHover != null)
+        {
+            return directiveHover;
         }
 
         // Receptor es un símbolo de datos [numA] -> miembros: capacidad, etc.
@@ -591,7 +795,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         {
             var canonical = FlagCatalog.Aliases
                 .Where(kvp => kvp.Value == aliasFlags && kvp.Key != member)
-                .Select(kvp => $"Frf.{kvp.Key}")
+                .Select(kvp => $"frf.{kvp.Key}")
                 .FirstOrDefault();
 
             string desc = FlagCatalog.Describe(aliasFlags);
@@ -607,7 +811,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
     {
         if (member.Equals("current", StringComparison.Ordinal))
         {
-            string markdown = $"**Ipr.current**\n\n---\n- **Categoría:** Registros\n- **Descripción:** Puntero de instrucción actual (RIP).\n- **Uso:** Solo lectura en contextos de dirección relativa.";
+            string markdown = $"**ipr.current**\n\n---\n- **Categoría:** Registros\n- **Descripción:** Puntero de instrucción actual (RIP).\n- **Uso:** Solo lectura en contextos de dirección relativa.";
 
             return new Hover(MarkupContent.Markdown(markdown), range);
         }
@@ -619,8 +823,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
     {
         var members = new Dictionary<string, string>
         {
-            ["push"] = "Apila un operando en la pila (PUSH). Receptor: Stack. Argumento: Register | Memory | Port.",
-            ["pop"] = "Desapila hacia un registro o Frf (POP). Receptor: Register | Frf. Argumento: Stack.",
+            ["push"] = "Apila un operando en la pila (PUSH). Receptor: Stack. Argumento: registro | memoria | port.",
+            ["pop"] = "Desapila hacia un registro o frf (POP). Receptor: registro | frf. Argumento: Stack.",
             ["reserve"] = "Reserva espacio en la pila (SUB RSP). Receptor: Stack. Argumento: byte:N.",
             ["release"] = "Libera espacio en la pila (ADD RSP). Receptor: Stack. Argumento: byte:N.",
         };
@@ -666,9 +870,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         var receiverShape = receiverType switch
         {
             "gpr" => ReceiverShape.Register,
-            "Gpr" => ReceiverShape.Register,
-            "Frf" => ReceiverShape.Frf,
-            "Ipr" => ReceiverShape.Ipr,
+            "frf" => ReceiverShape.Frf,
+            "ipr" => ReceiverShape.Ipr,
             "Stack" => ReceiverShape.Stack,
             "cpu" => ReceiverShape.Cpu,
             _ => ReceiverShape.None
@@ -692,6 +895,59 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         string verbMarkdown = $"**{receiverType}.{verbDesc.Name}**\n\n---\n- **Categoría:** Verbos\n- **Descripción:** {verbDesc.Description}\n- **Receptores válidos:** {string.Join(", ", verbDesc.Receivers)}\n- **Argumentos:** {verbDef.MinArguments}..{verbDef.MaxArguments}\n- **Banderas afectadas:** {verbDesc.FlagsAffected}";
 
         return new Hover(MarkupContent.Markdown(verbMarkdown), range);
+    }
+
+    /// <summary>Receptores de directivas fluidas cuyos miembros tienen Quick Info propio.</summary>
+    private static readonly HashSet<string> DirectiveReceivers = new(StringComparer.Ordinal)
+    {
+        "dt", "ex", "rt", "d", "c",
+    };
+
+    /// <summary>
+    /// Quick Info de los miembros de las directivas fluidas. <c>define</c> muestra
+    /// una única firma según el contexto (<c>dt.</c> declara datos; <c>rt.</c>
+    /// declara rutinas) y la documentación explica la Unidad/Tamaño sin repetir
+    /// la descripción ni usar Markdown (la tarjeta lo pinta como texto plano).
+    /// </summary>
+    private static Hover? GetDirectiveMemberHover(string receiver, string member, LspRange range)
+    {
+        if (!DirectiveReceivers.Contains(receiver))
+        {
+            return null;
+        }
+
+        string? markdown = (receiver, member) switch
+        {
+            ("dt", "define") =>
+                "**dt.define<byte:N>(d -> d.id(nombre).value(valor))**\n\n---\n"
+                + "- **Categoría:** Directivas\n"
+                + "- **Descripción:** Declara un símbolo de datos en .data.\n"
+                + "- **Unidad/Tamaño:** La capacidad byte:N reserva N bytes para el símbolo y admite múltiplos binarios (kiloByte…); el valor se declara con d.value(...) y se lee con símbolo.value, su capacidad con símbolo.value.length y su dirección con símbolo.address.",
+            ("rt", "define") =>
+                "**rt.define(d -> { d.id(nombre).returns(gpr0).run(() -> { ... }) })**\n\n---\n"
+                + "- **Categoría:** Directivas\n"
+                + "- **Descripción:** Declara una rutina ejecutable.\n"
+                + "- **Unidad/Tamaño:** d.run recibe los parámetros de entrada tipados (arg1<byte:N>… en gpr1, gpr2, gpr8 y gpr9) y la rutina puede declarar su registro de retorno con d.returns(gprN).",
+            ("ex", "routines") =>
+                "**ex.routines(rt -> { ... })**\n\n---\n"
+                + "- **Categoría:** Directivas\n"
+                + "- **Descripción:** Agrupa las definiciones de rutina de la sección .execute.",
+            _ => null,
+        };
+
+        if (markdown != null)
+        {
+            return new Hover(MarkupContent.Markdown(markdown), range);
+        }
+
+        // id, value, returns, run, target, inputs, output: ítem del catálogo.
+        if (LspCatalog.TryGetItem(member, out var item))
+        {
+            var hover = CreateHover(item);
+            return hover with { Range = range };
+        }
+
+        return null;
     }
 
     private static Hover? GetDataSymbolMemberHover(DataSymbol data, string member, LspRange range)
@@ -771,7 +1027,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             {
                 if (semantic.Symbols.LabelsOf(scope).TryGetValue(name, out var label))
                 {
-                    string markdown = $"**{label.Name}**\n\n---\n- **Categoría:** Etiqueta local\n- **Rutina:** {scope.DisplayName}\n- **Uso:** Destino de salto (Ipr.flowJump({label.Name}))";
+                    string markdown = $"**{label.Name}**\n\n---\n- **Categoría:** Etiqueta local\n- **Rutina:** {scope.DisplayName}\n- **Uso:** Destino de salto (ipr.flowJump({label.Name}))";
 
                     return new Hover(MarkupContent.Markdown(markdown), range);
                 }
@@ -861,8 +1117,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         "parity" => "Operaciones ALU estándar",
         "adjust" => "add, sub, compare",
         "zero" => "Casi toda la ALU, compare, test",
-        "interrupt" => "Frf.interrupt(1 | 0)",
-        "direction" => "Frf.direction(1 | 0)",
+        "interrupt" => "frf.interrupt(1 | 0)",
+        "direction" => "frf.direction(1 | 0)",
         "overflow" => "add, sub, compare, multiply*",
         _ => ""
     };
@@ -1089,8 +1345,167 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 diagnostic.Code));
         }
 
+        actions.AddRange(GetPortIoActions(snapshot));
         return actions;
     }
+
+    /// <summary>
+    /// Acciones rápidas de E/S por puertos (proposal-0038): migración de las
+    /// formas retiradas <c>port.X.copy(...)</c> / <c>gpr0:N.copy(port.X)</c> a
+    /// <c>port.outputIO</c>/<c>port.inputIO</c> y carga explícita de la
+    /// dirección de puertos de 2 bytes en <c>gpr2</c>.
+    /// </summary>
+    private static IEnumerable<LspCodeAction> GetPortIoActions(DocumentSnapshot snapshot)
+    {
+        foreach (RoutineDefinitionSyntax routine in snapshot.ParseResult.Root.Execute?.Routines ?? [])
+        {
+            foreach (StatementSyntax statement in routine.Body)
+            {
+                if (statement is not ActionStatementSyntax action)
+                {
+                    continue;
+                }
+
+                LspCodeAction? portAction = action.Verb.Text switch
+                {
+                    "copy" => BuildLegacyPortCopyAction(snapshot, action),
+                    "outputIO" or "inputIO" => BuildPortAddressLoadAction(snapshot, action),
+                    _ => null,
+                };
+
+                if (portAction is not null)
+                {
+                    yield return portAction;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reescribe una forma retirada de <c>copy</c> con puertos a la cláusula
+    /// canónica <c>address</c>/<c>value|into</c>; los puertos de 2 bytes añaden
+    /// la carga explícita <c>gpr2.copy(port.X)</c> en la línea anterior.
+    /// </summary>
+    private static LspCodeAction? BuildLegacyPortCopyAction(
+        DocumentSnapshot snapshot,
+        ActionStatementSyntax action)
+    {
+        if (action.Arguments.Count != 1)
+        {
+            return null;
+        }
+
+        bool writing = action.Receiver is NamedPortSyntax;
+        NamedPortSyntax? port = action.Receiver as NamedPortSyntax
+            ?? action.Arguments[0] as NamedPortSyntax;
+        if (port is null || !PortCatalog.TryGetEntry(port.Name.Text, out PortEntry entry))
+        {
+            return null;
+        }
+
+        // Solo las formas retiradas son migrables: la lectura antigua exige el
+        // acumulador gpr0:8/16/32 como receptor y la escritura antigua su dato
+        // en el acumulador. gprN.copy(port.X) con otro registro es la carga de
+        // dirección vigente y no se toca.
+        ExpressionSyntax accumulator = writing ? action.Arguments[0] : action.Receiver;
+        if (!RegisterModel.TryResolve(accumulator, out var reference)
+            || !reference.IsGpr
+            || reference.Index != 0
+            || reference.View is not (RegisterView.Low8 or RegisterView.Low16 or RegisterView.Low32))
+        {
+            return null;
+        }
+
+        if (!TryGetStatementIndent(snapshot, action, out string indent))
+        {
+            return null;
+        }
+
+        string operand = SnapshotText(snapshot, accumulator.Span);
+        string address = entry.SupportsDirectAddress
+            ? entry.QualifiedName
+            : "gpr2:16";
+
+        string verb = writing ? "outputIO" : "inputIO";
+        string clause = writing ? "value" : "into";
+        string statement = $"port.{verb}(address {address} {clause} {operand})";
+        if (!entry.SupportsDirectAddress)
+        {
+            statement =
+                $"{indent}gpr2.copy({entry.QualifiedName})\n"
+                + $"{indent}{statement}";
+        }
+
+        return new LspCodeAction(
+            writing
+                ? $"Reescribir a port.outputIO(address {address} value …)"
+                : $"Reescribir a port.inputIO(address {address} into …)",
+            new[]
+            {
+                new LspTextEdit(ToRange(snapshot.Lines, action.Span), statement),
+            },
+            DiagnosticIds.LegacyName);
+    }
+
+    /// <summary>
+    /// Ante un puerto de 2 bytes directo en <c>address</c>, inserta la carga
+    /// <c>gpr2.copy(port.X)</c> encima de la sentencia y sustituye el operando
+    /// por <c>gpr2:16</c>, conservando la cláusula de dato original.
+    /// </summary>
+    private static LspCodeAction? BuildPortAddressLoadAction(
+        DocumentSnapshot snapshot,
+        ActionStatementSyntax action)
+    {
+        if (action.Arguments.Count != 2
+            || action.Arguments[0] is not NamedPortSyntax directPort
+            || !PortCatalog.TryGetEntry(directPort.Name.Text, out PortEntry entry)
+            || entry.SupportsDirectAddress
+            || !TryGetStatementIndent(snapshot, action, out string indent))
+        {
+            return null;
+        }
+
+        // El rango cubre de la sentencia hasta el final del operando 'address';
+        // la cláusula de dato ('value …'/'into …') se conserva tal cual.
+        var range = new LspRange(
+            snapshot.Lines.ToPosition(action.Span.Start),
+            snapshot.Lines.ToPosition(action.Arguments[0].Span.End));
+
+        string replacement =
+            $"{indent}gpr2.copy({entry.QualifiedName})\n"
+            + $"{indent}{action.Verb.Text}(address gpr2:16";
+
+        return new LspCodeAction(
+            $"Cargar {entry.QualifiedName} en gpr2 y usar address gpr2:16",
+            new[] { new LspTextEdit(range, replacement) },
+            DiagnosticIds.InvalidVerb);
+    }
+
+    /// <summary>
+    /// Indentación de la línea de la sentencia. Solo se ofrecen acciones de
+    /// reescritura cuando la sentencia inicia la línea (solo whitespace antes),
+    /// para no partir líneas con contenido anterior.
+    /// </summary>
+    private static bool TryGetStatementIndent(
+        DocumentSnapshot snapshot,
+        ActionStatementSyntax action,
+        out string indent)
+    {
+        indent = string.Empty;
+        Position position = snapshot.Lines.ToPosition(action.Span.Start);
+        int lineStart = snapshot.Lines.GetLineStart(position.Line);
+        string prefix = snapshot.Text[lineStart..action.Span.Start];
+        if (!string.IsNullOrEmpty(prefix) && !prefix.All(char.IsWhiteSpace))
+        {
+            return false;
+        }
+
+        indent = prefix;
+        return true;
+    }
+
+    private static string SnapshotText(DocumentSnapshot snapshot, TextSpan span) =>
+        snapshot.Text[span.Start..span.End];
 
     private static Token? FindTokenForRange(
         DocumentSnapshot snapshot,
@@ -1243,7 +1658,25 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         string markdown = item.Documentation?.Value ?? $"**{item.Label}**\n\n{item.Detail}";
         if (item.Metadata is { } metadata)
         {
-            markdown += $"\n\n---\n- **Categoría:** {metadata.Category}\n- **Firma:** `{metadata.Signature}`\n- **Modifica:** {metadata.Modifies}\n- **Banderas:** {metadata.FlagsAffected ?? "Ninguna"}";
+            var rows = new List<string>
+            {
+                $"- **Categoría:** {metadata.Category}",
+                $"- **Firma:** `{metadata.Signature}`",
+            };
+
+            // Las filas sin datos se omiten: la tarjeta no muestra relleno
+            // (Decisión 0033).
+            if (!string.IsNullOrWhiteSpace(metadata.Modifies))
+            {
+                rows.Add($"- **Modifica:** {metadata.Modifies}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(metadata.FlagsAffected))
+            {
+                rows.Add($"- **Banderas:** {metadata.FlagsAffected}");
+            }
+
+            markdown += "\n\n---\n" + string.Join("\n", rows);
         }
 
         return new Hover(MarkupContent.Markdown(markdown));
@@ -1326,7 +1759,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 Signature: $"{label.Name}:",
                 Description: "Punto de anclaje de flujo local.",
                 Inputs: "Ninguno",
-                Modifies: "Ipr",
+                Modifies: "ipr",
                 Returns: "Destino de salto"));
 
     private static DocumentSymbol CreateRoutineSymbol(

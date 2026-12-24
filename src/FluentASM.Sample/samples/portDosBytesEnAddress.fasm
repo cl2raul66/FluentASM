@@ -1,0 +1,14 @@
+portDosBytesEnAddress
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    gpr0.copy(defaultValue)
+                    port.outputIO(address port.com1 value gpr0:8)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

@@ -24,7 +24,7 @@ En Fase 1, cada proyecto vive en su propio directorio (`src/<nombreProyecto>/`) 
 - `<nombreProyecto>.fproj`: configuración del proyecto en texto simple legible (nombre del proyecto, arquitectura objetivo, archivos fuente, punto de entrada).
 - `sourcesCode.fasm`: código fuente cuyo identificador raíz **debe coincidir** con el nombre declarado en el `.fproj`.
 
-El `.fproj` puede declarar además el **descriptor de CPU** del target: `cpu = baseline | haswell | max` (preset de características de ISA) y/o `features = bmi1,bmi2,avx2` (lista explícita). Sin declararlo, el target asume `baseline` (x86-64 base, sin BMI2). El descriptor gatea la compilación: un verbo que exija una característica ausente se rechaza (`FASM4027`) sin que el compilador la emule, y un preset o característica desconocida produce `FASM2022`. Ver [FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md) §5.3 y `proposal-0037-bitExtract.md`.
+El `.fproj` **no declara características de CPU**: el compilador asume siempre el nivel de características más completo (ISA completa, equivalente a QEMU `-cpu max`), que es el entorno de ejecución estandarizado del proyecto. Las claves `cpu` y `features` de la Decisión 0037 se retiraron en la Decisión 0039 (junto con los diagnósticos `FASM2022` y `FASM4027`); escribirlas produce "Clave desconocida". Ver [FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md) §5.3.
 
 No se repite una palabra clave genérica `program`: el proyecto ya fue nombrado en `.fproj`.
 
@@ -174,7 +174,7 @@ Un literal numérico dentro de `.execute(...)` solo es válido cuando describe *
 - Índice de registro (`gpr0`–`gpr15`), porciones (`gpr0:32`, `gpr0:8..15`) y posiciones/rangos de un símbolo de `.data` (`signos:0.value`, `signos:0..1.value`)
 - Ancho o capacidad (`bit:3`, `byte:8`) y cantidad de bytes de una fuente dimensionada (`byte:1 signos:0.value`, `byte:8 gpr3`)
 - Estado de bandera (`frf.carry(1)`, `frf.carry(0)`)
-- Los puertos se referencian con nombre del catálogo fijo (`port.com1`, `port.com2`), no con literales de dirección
+- Los puertos se referencian con nombre del catálogo tipado por ancho (`port.com1`, `port.pic1`, …), no con literales de dirección
 
 ### 5.2 Estado base limpio: `defaultValue`
 
@@ -290,13 +290,13 @@ Los siguientes verbos forman la base común del lenguaje (el soporte exacto, reg
 | **Banderas (`frf`)** | `carry(1 \| 0 \| not)`, `direction(1 \| 0)`, `interrupt(1 \| 0)` |
 | **Flujo (`ipr`)** | `flowJump`, `flowCall`, `flowStackJump`, `flowLoop` |
 | **Pila (`Stack`)** | `Stack.push`, `pop(Stack)`, `Stack.reserve`, `Stack.release` |
-| **Hardware (*bare metal*)** | `cpu.noOperation`, `cpu.pause`, `cpu.halt`, `port.com1`, `port.com2` |
+| **Hardware (*bare metal*)** | `cpu.noOperation`, `cpu.pause`, `cpu.halt`, `port.outputIO`, `port.inputIO` |
 
-> `loadAddress` se retiró en favor de `gprN.copy(símbolo.address)`. Los puertos con corchetes `Port[...]` y el acceso a memoria con `[...]` se retiraron (`FASM3026`); los puertos con nombre del catálogo fijo (`port.com1`, `port.com2`) se usan con `port.com1.copy(gpr0:8)` (OUT) o `gpr0:8.copy(port.com1)` (IN). La escritura a memoria y pila con corchetes queda fuera del alcance actual.
+> `loadAddress` se retiró en favor de `gprN.copy(símbolo.address)`. Los puertos con corchetes `Port[...]` y el acceso a memoria con `[...]` se retiraron (`FASM3026`); la E/S por puertos es explícita: `port.outputIO(address <direccion> value gpr0:8|16|32)` (OUT) y `port.inputIO(address <direccion> into gpr0:8|16|32)` (IN), con `address` limitado a `gpr2:16` (DX) o puertos de 1 byte del catálogo y la dirección del puerto cargada de forma explícita con `gpr2.copy(port.X)` (`proposal-0038`). Las formas antiguas `port.X.copy(...)` / `gpr0:N.copy(port.X)` se retiraron (`FASM3012`). La escritura a memoria y pila con corchetes queda fuera del alcance actual.
 
 > `multiply` y `divide` son verbos comunes con receptor de **par de registros** en la forma canónica `(gpr2;gpr0)` (alto;bajo) y un único argumento fuente; en x64 emiten `MUL`/`DIV` sin signo. `flowLoop` usa la tupla de efectos `(ipr; gpr1.decrement)` y su contador es `gpr1` completo. No existen `multiplyWide`, `divideSigned` ni `signExtend`, y no se exponen instrucciones con signo (`IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD`, `SAR`) ni comparaciones con signo (`JL`/`JGE`/`JLE`/`JG`). `copy` es el único verbo de transferencia con cambio de ancho: extiende con ceros cuando la fuente es más angosta que un registro destino y rechaza con `FASM3022` una fuente más ancha que el destino o que la capacidad de memoria; no existe `copyUnsigned`.
 
-> **Inmediatos de magnitud:** `add` admite la forma `add(bit:N)` (constante de compilación entre `bit:1` y `bit:127`), coherente con `shiftLeft(bit:N)` y `testBit(bit:N)`: `bit:N` es cantidad, no ancho. La extracción de campos de bits con posición dinámica (`bitExtract<bit:N>(from … start …)`) es un verbo por arquitectura: en x64 requiere BMI2 en el descriptor de CPU del `.fproj` y se documenta en [FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md) §5.3.
+> **Inmediatos de magnitud:** `add` admite la forma `add(bit:N)` (constante de compilación entre `bit:1` y `bit:127`), coherente con `shiftLeft(bit:N)` y `testBit(bit:N)`: `bit:N` es cantidad, no ancho. La extracción de campos de bits con posición dinámica (`bitExtract<bit:N>(from … control …)`) es un verbo por arquitectura: en x64 emite `SHRX` (BMI2, siempre disponible en el target estándar de ISA completa) y se documenta en [FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md) §5.3.
 
 ## 8. Gramática Formal Común (EBNF resumida)
 
@@ -320,9 +320,12 @@ firmaRun         = "()"
                  | "(" , paramRutina , { "," , paramRutina } , ")" ;
 paramRutina      = ident , "<" , magnitud , ">" ;
 
-sentencia        = etiqueta | accion ;
+sentencia        = etiqueta | accion | accionPuerto ;
 etiqueta         = "@" , identificador , ":" ;
 accion           = receptor , "." , verbo , "(" , [ argumento ] , ")" ;
+
+accionPuerto     = "port" , "." , ( "outputIO" | "inputIO" ) , "("
+                 , "address" , fuente , ( "value" | "into" ) , fuente , ")" ;
 
 receptor         = identificador , { "." , identificador }
                  | "gpr" , entero , ":" , entero , [ ".." , entero ]
@@ -369,8 +372,8 @@ Para mantener el diseño honesto y evitar abstracciones inventadas sin respaldo 
 | Rango | Qué valida |
 |---|---|
 | `FASM1xxx` | Errores léxicos o sintácticos (paréntesis, llaves, flujo *type-state* incompleto) |
-| `FASM2xxx` | Nombre de proyecto vs `.fproj`, duplicados, datos duros prohibidos dentro de `.execute(...)`, miembros inválidos de `.data` (`FASM2021`), puerto desconocido (`FASM2013`) y descriptor de CPU no válido (`FASM2022`) |
-| `FASM3xxx` | Mezcla inválida entre `bit` y `byte`, anchos o porciones incompatibles, nombres legacy prohibidos (`FASM3012`, incluido `loadAddress` y las magnitudes `Bit`/`Byte`), sintaxis de corchetes retirada (`FASM3026`), posición de `.data` fuera de capacidad (`FASM3027`) e inmediatos/magnitudes fuera de rango (`FASM3024`) |
-| `FASM4xxx` | Verbo no válido para el receptor o miembro de `.data` fuera de `copy`, direccionamiento inválido, lectura de bandera indefinida en salto, característica de ISA ausente en el descriptor de CPU (`FASM4027`) y advertencia de `gpr2` pisado por puertos en `bitExtract` (`FASM4028`) |
-| `FASM5xxx` | Desajuste en contrato de `ipr.flowCall`, lectura de registro invalidado tras llamada, pila desalineada |
+| `FASM2xxx` | Nombre de proyecto vs `.fproj`, duplicados, datos duros prohibidos dentro de `.execute(...)`, miembros inválidos de `.data` (`FASM2021`) y puerto desconocido (`FASM2013`) |
+| `FASM3xxx` | Mezcla inválida entre `bit` y `byte`, anchos o porciones incompatibles, nombres legacy prohibidos (`FASM3012`, incluido `loadAddress`, las magnitudes `Bit`/`Byte` y las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)`), sintaxis de corchetes retirada (`FASM3026`), posición de `.data` fuera de capacidad (`FASM3027`) e inmediatos/magnitudes fuera de rango (`FASM3024`) |
+| `FASM4xxx` | Verbo no válido para el receptor o miembro de `.data` fuera de `copy`, direccionamiento inválido, lectura de bandera indefinida en salto y operandos inválidos de `port.outputIO`/`port.inputIO` |
+| `FASM5xxx` | Desajuste en contrato de `ipr.flowCall`, lectura de registro invalidado tras llamada, contador de `flowLoop` o dirección/dato de puertos usados antes de ser cargados (`FASM5006`), pila desalineada |
 | `FASM9xxx` | Error interno del compilador |
