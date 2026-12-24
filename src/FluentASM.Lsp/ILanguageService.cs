@@ -42,6 +42,9 @@ public interface ILanguageService
     /// <summary>Valida el documento y devuelve sus diagnósticos LSP.</summary>
     IReadOnlyList<LspDiagnostic> ValidateDocument(string uri, CancellationToken cancellationToken = default);
 
+    /// <summary>Declara las capacidades del lenguaje que consume el cliente.</summary>
+    LanguageCapabilities GetCapabilities();
+
     /// <summary>Genera las sugerencias de autocompletado en la posición indicada.</summary>
     CompletionList GetCompletions(string uri, Position position, CancellationToken cancellationToken = default);
 

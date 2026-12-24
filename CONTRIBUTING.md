@@ -732,6 +732,16 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   5. **Fallback del overlay:** al confirmar sin selección válida, el overlay puede seleccionar el primer ítem visible y aplicar la opción; no se acepta un ítem sin texto de inserción.
 * **Consecuencias:** Enter/click de IntelliSense dejan de depender de contadores frágiles y los fallos restantes quedan reproducibles por estado. La corrección vive solo en `src/FluentASM_IDE`; no modifica `FluentASM_IDE.Common`, `FluentASM.Lsp` ni los workflows de release.
 
+### Decisión 0041 — Disparadores de IntelliSense declarados por el LSP (2026-12-24)
+
+* **Contexto:** el issue #75 detectó que el editor mantenía una lista local de caracteres de sintaxis (`.`, `@`, `[`) y no sabía que `<` también abre completado. Esa duplicación rompe la dirección de arquitectura `Core → Lsp → IDE`: cada carácter nuevo exigiría modificar la UI aunque el LSP ya conozca el contexto.
+* **Decisión:**
+  1. **Capacidad explícita:** `ILanguageService.GetCapabilities()` expone `LanguageCapabilities.CompletionTriggerCharacters`. `FluentLanguageServer` declara `.`, `@`, `[`, `<` como disparadores canónicos, y no introduce una segunda gramática en `FluentASM_IDE`.
+  2. **Consumo en el editor:** `CodeEditorControl.ShouldTriggerAutomaticCompletion` consume la capacidad del LSP para el carácter inmediato y para el prefijo coalescido. La heurística local de dos letras conserva su papel como política de edición (no como conocimiento de sintaxis).
+  3. **Sin cambios en Core:** esta decisión no altera lexer, parser, verbos, gramática ni `LanguageCatalog`; solo comunica la lista de caracteres que el cliente ya puede enviar al completado existente.
+  4. **Validación:** el smoke test manual escribe `dt.define<` y verifica que el completado ofrece las magnitudes; Ctrl+Space conserva el disparador explícito, así como `.`, `@` y `[`.
+* **Consecuencias:** el IDE deja de conocer caracteres específicos del lenguaje y nuevos disparadores se incorporan solo en el LSP. El contrato puede crecer hacia JSON-RPC en Fase 3 sin cambiar el modelo de edición. El detalle ejecutable vive en `ILanguageService`, `FluentLanguageServer` y `CodeEditorControl.ShouldTriggerAutomaticCompletion`.
+
 ## CI-CD (Integración y Despliegue Continuos)
 
 GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minutos de ejecución por cambios que aún están en revisión. La validación es local y obligatoria antes de abrir el PR:
@@ -743,7 +753,7 @@ GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minut
 5. Si el cambio toca F2B, abrir `src/fSample/fSample.fproj` y ejecutar `F5` o `/run`: la consola de QEMU debe mostrar `hola` por COM1 (el proyecto recorre el mensaje con `bitExtract` y lo emite con `port.outputIO`; el `.fproj` no declara ninguna clave de CPU). Este proyecto es el banco manual; los `samples` de `FluentASM.Sample` siguen siendo el banco automático.
 6. Si el cambio toca F2C, abrir `src/myCalculator/myCalculator.fworkspace`: el selector split debe avanzar y abrir la lista sin perder el foco, `Ctrl+/` debe abrir la paleta, `Ctrl+B` solo debe generar `src/myCalculator/myCalculator.x64` y `F5` debe producir la `.img` en la misma raíz y mostrar `82` por COM1.
 7. Si el cambio toca F2D, ejecutar `fluentasm build src/myCalculator/myCalculator.fworkspace --map`: debe escribir solo `src/myCalculator/myCalculator.x64`, imprimir el mapa con `main`, `sumar` y `restar` y no crear artefactos en `src/core/`, `src/additionOperation/` ni `src/subtractionOperation/`. `FluentASM.Sample` ya valida esa coherencia en su sección F2D.
-8. Si el cambio toca IntelliSense del IDE, smoke test manual: escribir ≥2 caracteres o usar Ctrl+Space; seleccionar una opción y presionar Enter debe insertarla; hacer click en una opción debe insertarla; mover el caret con el overlay abierto debe mostrar un rechazo visible en la barra de estado (nunca un fallo mudo). `dotnet build src/FluentASM.slnx -p:Platform=x64` debe conservar 0 errores y el contraste XAML WinUI debe conservarse.
+8. Si el cambio toca IntelliSense del IDE, smoke test manual: escribir ≥2 caracteres, usar los disparadores declarados por el LSP (`.`, `@`, `[`, `<`) o usar Ctrl+Space; escribir `dt.define<` debe abrir las magnitudes y seleccionar una opción debe insertarla como `dt.define<bit:N>`/`dt.define<byte:N>` según el contexto; presionar Enter o hacer click debe insertar la opción; mover el caret con el overlay abierto debe mostrar un rechazo visible en la barra de estado (nunca un fallo mudo). `dotnet build src/FluentASM.slnx -p:Platform=x64` debe conservar 0 errores y el contraste XAML WinUI debe conservarse.
 
 La automatización solo actúa cuando un PR **ya está mergeado**:
 

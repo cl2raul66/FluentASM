@@ -1024,8 +1024,19 @@ public sealed partial class CodeEditorControl : UserControl
             return false;
         }
 
+        IReadOnlyList<char> triggers;
+        try
+        {
+            triggers = Editor.LspServer.GetCapabilities().CompletionTriggerCharacters;
+        }
+        catch (Exception ex)
+        {
+            Editor.RecordException(ex, "CodeEditorControl.ShouldTriggerAutomaticCompletion");
+            triggers = Array.Empty<char>();
+        }
+
         char previous = normalized[offset - 1];
-        if (previous is '.' or '@' or '[')
+        if (triggers.Contains(previous))
         {
             return true;
         }
@@ -1041,20 +1052,24 @@ public sealed partial class CodeEditorControl : UserControl
             }
         }
 
+        // La heurística de dos letras pertenece a la política de edición del
+        // IDE. Los caracteres concretos de sintaxis (. @ [ <) proceden del LSP.
         if (letters >= 2)
         {
             return true;
         }
 
         // El contexto se deduce del documento actual, no de la notificación
-        // anterior de TextChanged. Así una edición coalescida como `.x` o
-        // `[ab` conserva el disparador aunque RichEditBox entregue una sola
-        // notificación para varios caracteres.
-        if (prefixStart < offset &&
-            prefixStart > 0 &&
-            normalized[prefixStart - 1] is '.' or '@' or '[')
+        // anterior de TextChanged. Así una edición coalescida como `.x`,
+        // `dt.define<` o `[ab` conserva el disparador aunque RichEditBox
+        // entregue una sola notificación para varios caracteres.
+        if (prefixStart < offset && prefixStart > 0)
         {
-            return true;
+            char beforePrefix = normalized[prefixStart - 1];
+            if (triggers.Contains(beforePrefix))
+            {
+                return true;
+            }
         }
 
         return false;
