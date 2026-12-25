@@ -721,6 +721,78 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     }
 
     /// <summary>
+    /// Genera la declaración de la rutina referenciada bajo el caret cuando el
+    /// servicio de lenguaje confirma que la referencia está sin resolver.
+    /// </summary>
+    public void GenerateRoutineFromReference()
+    {
+        if (!HasOpenDocument)
+        {
+            SetStatusText("Generación de rutinas no disponible: no hay documento activo.");
+            return;
+        }
+
+        string text;
+        int version;
+        lock (documentGate)
+        {
+            text = documentText;
+            version = documentVersion;
+        }
+
+        var caret = new Position(Math.Max(0, CurrentLine - 1), Math.Max(0, CurrentCol - 1));
+        ContextualCommand? command = LspServer
+            .GetContextualCommands(DocumentUri, caret)
+            .FirstOrDefault(candidate => string.Equals(
+                candidate.Name,
+                ShellCommands.GenerateRoutineFromReference,
+                StringComparison.Ordinal));
+        if (command is null)
+        {
+            SetStatusText("Sitúa el cursor sobre el nombre de una rutina faltante en ipr.flowCall.");
+            return;
+        }
+
+        if (command.SnapshotVersion != version)
+        {
+            SetStatusText("El documento cambió desde el análisis; vuelve a ejecutar el comando.");
+            return;
+        }
+
+        int startOffset = GetOffsetFromLineColumn(
+            text,
+            command.Edit.Range.Start.Line + 1,
+            command.Edit.Range.Start.Character + 1);
+        if (startOffset < 0 || startOffset > text.Length)
+        {
+            SetStatusText("No se pudo generar la rutina: posición de inserción inválida.");
+            return;
+        }
+
+        string newText = text[..startOffset] + command.Edit.NewText + text[startOffset..];
+        InvalidateCompletions();
+        string normalized = DocumentText.Normalize(newText);
+        lock (documentGate)
+        {
+            documentText = normalized;
+            documentVersion++;
+            LspServer.UpdateDocument(DocumentUri, normalized, documentVersion);
+        }
+
+        CurrentSourceText = normalized;
+        UpdateCurrentText(normalized);
+        SetStatusText($"Rutina generada: {command.Title}");
+        QuickFixActions.Clear();
+
+        int caretOffset = Math.Clamp(
+            startOffset + command.Edit.NewText.Length,
+            0,
+            normalized.Length);
+        DocumentTextReplaced?.Invoke(normalized, caretOffset);
+        AnalysisRequested?.Invoke();
+    }
+
+    /// <summary>
     /// Solicita suggestions sin ejecutar lexer, parser ni semántica en el hilo
     /// de interfaz.
     /// </summary>
