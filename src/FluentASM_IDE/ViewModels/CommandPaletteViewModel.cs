@@ -176,6 +176,8 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             "Navegación de símbolos no disponible: no hay documento activo.",
         ShellCommands.GenerateRoutineFromReference =>
             "Generación de rutinas no disponible: sitúa el cursor sobre el nombre de una rutina faltante.",
+        ShellCommands.ToggleComment =>
+            "Comentar o descomentar no disponible: no hay documento activo.",
         _ => $"El comando {command} no está disponible en este contexto."
     };
 
@@ -626,6 +628,19 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             RequiresCaretContext = true,
             Description = "Generar la rutina faltante referenciada bajo el cursor",
             Shortcut = "",
+            Category = "Comandos (/)",
+            Icon = FluentIconKind.DocumentEdit,
+            IconColorHex = "#60CDFF",
+            IsActive = false,
+            IsCommand = true
+        });
+
+        AllCommands.Add(new CommandPaletteItem
+        {
+            Command = ShellCommands.ToggleComment,
+            Context = CommandContext.Document,
+            Description = "Comentar o descomentar la línea o las líneas seleccionadas (//)",
+            Shortcut = "Ctrl+K, Ctrl+C",
             Category = "Comandos (/)",
             Icon = FluentIconKind.DocumentEdit,
             IconColorHex = "#60CDFF",

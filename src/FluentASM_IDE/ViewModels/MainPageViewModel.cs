@@ -1286,6 +1286,10 @@ public partial class MainPageViewModel : UiThreadRecipient,
                 Editor.GenerateRoutineFromReference();
                 break;
 
+            case ShellCommands.ToggleComment:
+                Editor.RequestToggleComment();
+                break;
+
             case "/events":
                 if (!CommandPalette.ShowEventsLog(out bool unavailable))
                 {
