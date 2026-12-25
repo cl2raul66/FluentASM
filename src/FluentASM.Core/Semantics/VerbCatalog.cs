@@ -165,7 +165,16 @@ public static class VerbCatalog
             ["sub"] = Arithmetic("sub", 1),
             ["addWithCarry"] = Arithmetic("addWithCarry", 1),
             ["subWithBorrow"] = Arithmetic("subWithBorrow", 1),
-            ["compare"] = Arithmetic("compare", 1),
+            // compare (Decisión 0046): el receptor es la tupla exacta de frf y
+            // ningún GPR se escribe. Las cinco banderas expuestas (ZF, CF, OF,
+            // PF, AF) quedan definidas; SF se actualiza físicamente pero no se
+            // expone (FlagSet.Arithmetic la incluye sin efecto observable).
+            ["compare"] = new(
+                "compare",
+                ReceiverShape.Pair,
+                2,
+                2,
+                new FlagEffect(FlagSet.Arithmetic, FlagSet.None)),
             ["increment"] = new(
                 "increment",
                 ReceiverShape.Register | ReceiverShape.Memory,

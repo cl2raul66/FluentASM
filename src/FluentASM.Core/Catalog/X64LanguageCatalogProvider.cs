@@ -43,7 +43,7 @@ public static class X64LanguageCatalogProvider
         { "sub", new VerbMeta { Description = "Resta aritmetica (SUB)", Syntax = "target.sub(source)", UsageContext = "Registro o memoria" } },
         { "addWithCarry", new VerbMeta { Description = "Suma con acarreo (ADC)", Syntax = "target.addWithCarry(source)", UsageContext = "Registro o memoria" } },
         { "subWithBorrow", new VerbMeta { Description = "Resta con prestamo (SBB)", Syntax = "target.subWithBorrow(source)", UsageContext = "Registro o memoria" } },
-        { "compare", new VerbMeta { Description = "Comparacion aritmetica (CMP)", Syntax = "target.compare(source)", UsageContext = "Registro o memoria" } },
+        { "compare", new VerbMeta { Description = "Comparacion aritmetica (CMP) sobre la tupla explicita de frf; calcula op1 - op2 sin escribir ningun GPR", Syntax = "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(op1 with op2)", UsageContext = "Tupla exacta de las cinco banderas; ambos operandos son gpr de solo lectura del mismo ancho y con 'with' se fija el orden de la resta (op1 - op2, por lo que frf.below equivale a op1 < op2); la forma antigua gprN.compare(...) se retiro (FASM3012); para comprobar cero usa test(gprN)" } },
         { "increment", new VerbMeta { Description = "Incremento (INC)", Syntax = "target.increment()", UsageContext = "Registro o memoria" } },
         { "decrement", new VerbMeta { Description = "Decremento (DEC)", Syntax = "target.decrement()", UsageContext = "Registro o memoria" } },
         { "negate", new VerbMeta { Description = "Negacion / complemento a dos (NEG)", Syntax = "target.negate()", UsageContext = "Registro o memoria" } },
@@ -112,6 +112,7 @@ public static class X64LanguageCatalogProvider
         { "address", new ContextualKeywordMeta { Description = "Palabra contextual de la direccion de E/S por puertos", Syntax = "port.outputIO(address gpr2:16 | port.<1B> value gpr0:8)", UsageContext = "Solo dentro de port.outputIO/port.inputIO; indica gpr2:16 (DX) o un puerto de 1 byte del catalogo." } },
         { "value", new ContextualKeywordMeta { Description = "Palabra contextual del dato de escritura en puertos", Syntax = "port.outputIO(address <direccion> value gpr0:8|16|32)", UsageContext = "Solo dentro de port.outputIO; indica el acumulador gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX)." } },
         { "into", new ContextualKeywordMeta { Description = "Palabra contextual del destino de lectura en puertos", Syntax = "port.inputIO(address <direccion> into gpr0:8|16|32)", UsageContext = "Solo dentro de port.inputIO; indica el acumulador gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX) que recibe el dato." } },
+        { "with", new ContextualKeywordMeta { Description = "Palabra contextual del segundo operando de compare", Syntax = "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(op1 with op2)", UsageContext = "Solo dentro de compare; fija el orden de la resta (op1 - op2): frf.below equivale a op1 < op2. Fuera de compare es un identificador de usuario valido." } },
     }.ToImmutableDictionary(StringComparer.Ordinal);
 
     public static ImmutableArray<GprDescriptor> GetGprDescriptors()
@@ -210,6 +211,12 @@ public static class X64LanguageCatalogProvider
             [],
             string.Empty,
             "frf.zero, frf.parity, frf.carry = 0, frf.overflow = 0; frf.adjust indefinida"),
+        "compare" => new VerbPresentation(
+            "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(op1 with op2)",
+            ["op1: gpr[:ancho] (solo lectura)", "op2: gpr[:ancho] (solo lectura)"],
+            [],
+            string.Empty,
+            "frf.zero, frf.carry, frf.overflow, frf.parity, frf.adjust definidas; SF física no expuesta"),
         _ => null,
     };
 
@@ -277,6 +284,7 @@ public static class X64LanguageCatalogProvider
             { "value", new ContextualKeywordMeta { Description = "Palabra contextual del valor de prueba lógica o del dato de escritura en puertos", Syntax = "test(value gpr mask ...); port.outputIO(address <direccion> value gpr0:8|16|32)", UsageContext = "En test introduce el registro leído; en port.outputIO introduce el dato del acumulador." } },
             { "mask", new ContextualKeywordMeta { Description = "Palabra contextual de la máscara en test", Syntax = "test(value gpr mask gpr|bit:N)", UsageContext = "Solo después de 'value <gpr>' dentro de test; mask bit:N selecciona un bit único." } },
             { "into", new ContextualKeywordMeta { Description = "Palabra contextual del destino de lectura en puertos", Syntax = "port.inputIO(address <direccion> into gpr0:8|16|32)", UsageContext = "Solo dentro de port.inputIO; indica el acumulador gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX) que recibe el dato." } },
+            { "with", new ContextualKeywordMeta { Description = "Palabra contextual del segundo operando de compare", Syntax = "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(op1 with op2)", UsageContext = "Solo dentro de compare; fija el orden de la resta (op1 - op2): frf.below equivale a op1 < op2. Fuera de compare es un identificador de usuario valido." } },
         }.Select(kvp => new ContextualKeywordDescriptor(kvp.Key, kvp.Value.Description, kvp.Value.Syntax, kvp.Value.UsageContext))
             .ToImmutableArray();
     }
@@ -298,6 +306,11 @@ public static class X64LanguageCatalogProvider
             "test con value/mask sobre frf",
             "(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value ${1:gpr0:8} mask ${2:bit:0})$0",
             "Prueba un registro contra una máscara de registro o un bit inmediato."),
+        new(
+            "compare",
+            "compare con tupla de frf y orden with",
+            "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(${1:gpr1} with ${2:gpr2})$0",
+            "Compara dos registros (op1 - op2) sin modificarlos; 'with' fija el orden de la resta."),
         new(
             "flowCall",
             "flowCall con contrato",

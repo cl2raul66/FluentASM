@@ -1,0 +1,23 @@
+compareExplicito
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    gpr0.copy(defaultValue)
+                    gpr1.copy(defaultValue)
+                    gpr2.copy(defaultValue)
+                    gpr8.copy(defaultValue)
+                    gpr4:8.copy(gpr0:8)
+                    (frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr0:8 with gpr1:8)
+                    (frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr0:8..15 with gpr1:8..15)
+                    (frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr8:8 with gpr4:8)
+                    (frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr0:16 with gpr1:16)
+                    (frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr0:32 with gpr1:32)
+                    (frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr1 with gpr2)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

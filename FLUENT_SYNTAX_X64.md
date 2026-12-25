@@ -188,7 +188,20 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 | `negate` | `gpr0.negate()` | `NEG r/m64` (`48 F7 /3`) | ● `CF,OF,SF,ZF,AF,PF` | Complemento a dos (`-x`) |
 | `multiply` | `(gpr2;gpr0).multiply(gpr3)` | `MUL r/m64` (`48 F7 /4`) | ● `CF,OF` (`?` resto) | `gpr2:gpr0 = gpr0 × gpr3` (128 bits sin signo); la fuente es de 64 bits |
 | `divide` | `(gpr2;gpr0).divide(gpr3)` | `DIV r/m64` (`48 F7 /6`) | `?` todos | Divide `gpr2:gpr0 / gpr3` → `gpr0`=cociente, `gpr2`=resto; la fuente es de 64 bits |
-| `compare` | `gpr0.compare(gpr1)` | `CMP r/m64, r64` (`48 39 /r`) | ● `CF,OF,SF,ZF,AF,PF` | Resta interna sin escribir destino |
+| `compare` | `(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(op1 with op2)` | `CMP r/m, r` (`38`, `66 39`, `39`, `48 39` `/r`) | ● `CF,OF,SF,ZF,AF,PF` | Resta interna `op1 - op2` sin escribir destino; ver subtabla de anchos |
+
+Codificación determinista de `compare` por ancho (siempre `CMP r/m, r`: `op1` en `ModRM.rm` y `op2` en `ModRM.reg`, de modo que la resta física es exactamente `op1 - op2`):
+
+| Ancho | Forma | Opcode | Ejemplo | Bytes |
+|---|---|---|---|---|
+| 8 bits | `compare(gpr0:8 with gpr1:8)` | `38 /r` | `CMP AL, CL` | `38 C8` |
+| 8 bits altos | `compare(gpr0:8..15 with gpr1:8..15)` | `38 /r` | `CMP AH, CH` | `38 EC` |
+| 8 bits con REX | `compare(gpr8:8 with gpr4:8)` | `REX 38 /r` | `CMP R8B, SPL` | `41 38 E0` |
+| 16 bits | `compare(gpr0:16 with gpr1:16)` | `66 39 /r` | `CMP AX, CX` | `66 39 C8` |
+| 32 bits | `compare(gpr0:32 with gpr1:32)` | `39 /r` | `CMP EAX, ECX` | `39 C8` |
+| 64 bits | `compare(gpr1 with gpr2)` | `48 39 /r` | `CMP RCX, RDX` | `48 39 D1` |
+
+> `compare` no admite auto-comparación útil (`CMP r, r` siempre produce `ZF=1, CF=0, OF=0, PF=1, AF=0`): para comprobar si un registro vale cero se mantiene `test(gprN)` (además más corta: `48 85 C0` frente a `48 83 F8 00`). Tampoco admite inmediatos, `defaultValue`, `bit:N` ni lectura directa de `.data` (`limite.value` solo es fuente de `copy`). `CMP` actualiza físicamente `SF` en `RFLAGS`, pero `frf.sign` no se expone y no hay saltos con signo (`JL`/`JG`): las condiciones válidas tras `compare` siguen siendo `equal`, `notEqual`, `below`, `belowOrEqual`, `above`, `aboveOrEqual`, `zero`, `carry`, `overflow` y `parity`.
 
 > **Sin instrucciones con signo:** el catálogo de Fase 1 no expone `IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD` ni `SAR`, ni comparaciones con signo (`JL`/`JGE`/`JLE`/`JG`). Por eso `multiply` y `divide` son siempre sin signo, usan el par receptor `(gpr2;gpr0)` (alto;bajo) y no existen `multiplyWide`, `divideSigned` ni `signExtend`. `negate` y las operaciones ALU siguen actualizando físicamente `SF` y `OF` en `RFLAGS`, pero `frf.sign` no es una condición legible; solo se ofrecen saltos condicionales de igualdad, acarreo, paridad, desbordamiento (`frf.overflow`) y sus alias sin signo. `copy` es el único verbo de transferencia con cambio de ancho: extiende con ceros cuando la fuente es más angosta (`MOVZX` para 8/16 bits; `MOV r32` para 32→64, porque la arquitectura ya pone a cero los 32 bits altos); `copyUnsigned` se retiró por redundante y no era una operación con signo. Una fuente más ancha que el destino registral o que la capacidad de memoria produce `FASM3022`; nunca se trunca en silencio.
 
@@ -376,7 +389,7 @@ bucleDemo
                 @ciclo:
                     gpr0.add(gpr1)
                     gpr1.increment()
-                    gpr1.compare(gpr2)
+                    (frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr1 with gpr2)
                     ipr.flowJump(@ciclo if frf.below)
                     ipr.flowStackJump()           // devuelve 0+1+2+3+4 = 10 en gpr0
                 })
@@ -513,24 +526,24 @@ El sample ejecutable `src/FluentASM.Sample/samples/testExplicito.fasm` cubre aut
 | `FASM2013` | Puerto fuera del catálogo (`port.com3`, …) o símbolo desconocido |
 | `FASM2021` | Miembro inválido de un símbolo de `.data` (solo `.value`, `.value.length`, `.address`, o antiguo `.length` con sugerencia a `.value.length`) |
 | `FASM3002` | Conflicto entre `gpr0:8..15`–`gpr3:8..15` y un operando que exige prefijo `REX` (`gpr8`–`gpr15`, `gpr4:8`–`gpr7:8`, operandos de 64 bits) |
-| `FASM3012` | Uso de nombre o verbo legacy prohibido (`GprN`, `Ipr`, `Frf`, `Rax`, `Eax`, `RIP`, `rFlags`, `Mov`, `Ret`, `loadAddress`, las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)` y `gprN.test(...)`, etc.); para `test` indica que ningún GPR se modifica y sugiere la tupla canónica de `frf` |
+| `FASM3012` | Uso de nombre o verbo legacy prohibido (`GprN`, `Ipr`, `Frf`, `Rax`, `Eax`, `RIP`, `rFlags`, `Mov`, `Ret`, `loadAddress`, las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)`, `gprN.test(...)` y `gprN.compare(...)`, etc.); para `test` y `compare` indica que ningún GPR se modifica y sugiere la tupla canónica de `frf` |
 | `FASM3013` | Índice de `gpr` fuera de rango (`gpr0`–`gpr15`) |
 | `FASM3014` | Porción inválida (`gpr0:12`, `gpr0:4`), sintaxis antigua con punto (`gpr0.low32`, `gpr0.low8`, ...), miembro de registro (`.value`/`.address`) o `:` aplicado a una unidad que no es `gprN` ni símbolo de `.data` |
 | `FASM3015` | Porción `:8..15` usada en `gpr4`–`gpr15` |
 | `FASM3020` / `FASM3021` | Mezcla inválida de `bit` y `byte` según el contexto |
-| `FASM3022` | Ancho incompatible entre receptor y fuente, máscaras `value`/`mask` de `test`, o fuente que no cabe en la capacidad de memoria del destino; en `copy`, la fuente más angosta que un registro se extiende con ceros y nunca se trunca |
+| `FASM3022` | Ancho incompatible entre receptor y fuente, máscaras `value`/`mask` de `test`, operandos `op1`/`op2` de `compare`, o fuente que no cabe en la capacidad de memoria del destino; en `copy`, la fuente más angosta que un registro se extiende con ceros y nunca se trunca |
 | `FASM3024` | Magnitud mal formada o fuera de rango: `add(bit:N)` fuera de `1..127`, `bitExtract<bit:N>` fuera de `8`, `16` o `32`, o `test(mask bit:N)` fuera del ancho/`imm32` representable |
 | `FASM3026` | Sintaxis de corchetes `[...]` o `Port[...]` retirada; usar `.value`/`.address`/posición o un puerto con nombre del catálogo (`port.com1`, `port.pic1`, …) |
 | `FASM3027` | Posición o rango de un símbolo de `.data` fuera de su capacidad declarada |
 | `FASM3060` | Acceso directo inválido a `ipr` con `.copy` |
-| `FASM4001` | Verbo no aplicable al receptor, par `(gpr2;gpr0)` ausente/invertido en `multiply`/`divide`, tupla de efectos `test` distinta de la forma exacta, miembro de `.data` fuera de `copy`, argumento de verbo inválido, o operandos de `port.outputIO`/`port.inputIO` fuera de su forma |
+| `FASM4001` | Verbo no aplicable al receptor, par `(gpr2;gpr0)` ausente/invertido en `multiply`/`divide`, tupla de efectos de `test` o `compare` distinta de la forma exacta, `compare` sin dos operandos `op1 with op2`, miembro de `.data` fuera de `copy`, argumento de verbo inválido, o operandos de `port.outputIO`/`port.inputIO` fuera de su forma |
 | `FASM4002` | Escala de direccionamiento inválida (solo 1, 2, 4 u 8) |
 | `FASM4003` | `gpr4` usado como índice en direccionamiento SIB |
 | `FASM4012` | Lectura de bandera en `frf` dejada indefinida por la instrucción previa |
 | `FASM4022` | `LOOP` de `flowLoop` fuera de `rel8` (`-128..127`), o referencia relativa que no cabe en su hueco |
 | `FASM4026` | Copia directa memoria → memoria con `.copy` |
 | `FASM5002` / `FASM5003` | Contrato de `ipr.flowCall` incompleto, lectura de entrada invalidada o pila desalineada |
-| `FASM5006` | Contador `gpr1` de `flowLoop`, operandos GPR de `test` o dirección/dato de `port.outputIO`/`port.inputIO` usados antes de ser cargados |
+| `FASM5006` | Contador `gpr1` de `flowLoop`, operandos GPR de `test`/`compare` o dirección/dato de `port.outputIO`/`port.inputIO` usados antes de ser cargados |
 
 
 ## 9. Elementos Diferidos a Fases Posteriores (2+)

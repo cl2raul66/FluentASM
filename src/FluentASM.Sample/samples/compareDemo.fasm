@@ -1,0 +1,28 @@
+compareDemo
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.returns(gpr0)
+                d.run(() -> {
+                    gpr0.copy(defaultValue)
+                    gpr1.copy(defaultValue)
+                    gpr2.copy(defaultValue)
+                    gpr0.increment()              // marca esperada en gpr0 = 1
+                    gpr1.increment()              // gpr1 = 1
+                    gpr2.increment()              // gpr2 = 2
+                    gpr2.increment()
+                    (frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr1 with gpr2)
+                    ipr.flowJump(@fin1 if frf.below)   // 1 < 2 activa frf.below
+                    gpr0.copy(defaultValue)       // solo se ejecuta si below NO se activó
+                @fin1:
+                    (frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr2 with gpr1)
+                    ipr.flowJump(@fin2 if frf.above)   // 2 > 1 activa frf.above
+                    gpr0.copy(defaultValue)       // solo se ejecuta si above NO se activó
+                @fin2:
+                    ipr.flowStackJump()           // gpr0 = 1: compare no modificó ningún GPR
+                })
+            })
+        })
+    })
+    .initialize()
