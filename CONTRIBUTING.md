@@ -775,6 +775,16 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   4. **Aplicación:** `LineCommentToggle` (Capa A, sin cambios en LSP/Core) calcula ediciones mínimas y el rango coherente de caret/selección resultante; `CodeEditorControl` las aplica con `TextEditApplier` y `ApplyFormattingResult` como un único paso forzado de deshacer, conservando selección, historial y revalidación.
 * **Consecuencias:** el editor ofrece la operación estándar sin acoplar Core ni LSP a una acción de interfaz, y el formato `// ` permite ida y vuelta exacta con `// código` sin desplazar la sangría. No se añaden comentarios de bloque ni sintaxis nueva.
 
+### Decisión 0045 — Snippets contextuales de instrucciones complejas desde el LSP (2026-12-24)
+
+* **Contexto:** el issue #84 señala que las formas multinomio (`flowLoop`, `test`, `flowCall`, `bitExtract`, `port.outputIO`/`port.inputIO`) obligan a recordar y escribir manualmente toda la gramática cuando el completado solo ofrece el nombre del verbo o un argumento.
+* **Decisión:**
+  1. **Fuente única de plantillas:** `LanguageCatalog.Snippets` expone las plantillas canónicas con marcadores `$0` y `${n:predeterminado}`; `FluentASM.Lsp.ContextualCompletionProvider` las adapta al contexto y construye los `LspCompletionItem` con `InsertTextFormat.Snippet` y caret en el primer marcador editable (`$1`). La IDE no define plantillas propias.
+  2. **Adaptación contextual:** los snippets se filtran y rellenan con tipos conocidos del documento: etiquetas locales previas (`flowLoop`), rutinas existentes con sus `.inputs(...)`/`.output(...)` reales (`flowCall`), GPR cargados y anchos compatibles (`test`, `bitExtract`) y direcciones/acumuladores válidos (`port.outputIO`/`port.inputIO`). No se ofrece texto libre para un destino de `flowCall` ausente: la generación de la rutina faltante permanece en `/generate-routine-from-reference` (Decisión 0043).
+  3. **Quick Info conservado:** cada snippet hereda los metadatos del verbo del catálogo, por lo que la tarjeta de IntelliSense (Decisión 0033) sigue mostrando firma, entradas y banderas.
+  4. **Resolución en la IDE:** `SnippetTemplate` retira los marcadores antes de insertar, coloca el caret en `$1` y selecciona su texto predeterminado para sustituirlo al escribir; `$0` marca el punto final cuando no hay `$1`. `CompletionCommitEvaluator` y `CodeEditorControl` comparten esta resolución, ignorando el `$0` literal que se insertaba antes.
+* **Consecuencias:** las formas canónicas más complejas se insertan con un solo gesto y el cursor queda en el primer dato que el usuario debe elegir, sin duplicar gramática en la IDE ni introducir cambios de sintaxis.
+
 ## CI-CD (Integración y Despliegue Continuos)
 
 GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minutos de ejecución por cambios que aún están en revisión. La validación es local y obligatoria antes de abrir el PR:

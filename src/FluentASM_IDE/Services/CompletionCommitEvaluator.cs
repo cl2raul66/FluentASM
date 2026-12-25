@@ -1,4 +1,5 @@
 using FluentASM.Lsp.Protocol;
+using FluentASM_IDE.Editing;
 
 namespace FluentASM_IDE.Services;
 
@@ -21,7 +22,8 @@ internal readonly record struct CompletionCommitResult(
     int ReplaceStart,
     int ReplaceEnd,
     string Insertion,
-    int InsertionCaretOffset)
+    int InsertionCaretOffset,
+    int InsertionSelectionLength = 0)
 {
     public bool IsAccepted => Failure == CompletionCommitFailure.None;
 }
@@ -136,24 +138,26 @@ internal static class CompletionCommitEvaluator
                 0);
         }
 
+        string resolved;
         int insertionCaretOffset;
+        int insertionSelectionLength = 0;
         if (format == InsertTextFormat.PlainText)
         {
-            insertionCaretOffset = Math.Clamp(requestedCaretOffset ?? insertion.Length, 0, insertion.Length);
+            resolved = insertion;
+            insertionCaretOffset = Math.Clamp(requestedCaretOffset ?? resolved.Length, 0, resolved.Length);
         }
         else
         {
-            int marker = insertion.IndexOf("$0", StringComparison.Ordinal);
-            insertionCaretOffset = marker >= 0
-                ? marker
-                : Math.Clamp(requestedCaretOffset ?? insertion.Length, 0, insertion.Length);
+            (resolved, insertionCaretOffset, insertionSelectionLength) =
+                SnippetTemplate.Resolve(insertion, requestedCaretOffset);
         }
 
         return new CompletionCommitResult(
             CompletionCommitFailure.None,
             replaceStart,
             replaceEnd,
-            insertion,
-            insertionCaretOffset);
+            resolved,
+            insertionCaretOffset,
+            insertionSelectionLength);
     }
 }

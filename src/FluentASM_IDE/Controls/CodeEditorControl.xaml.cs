@@ -2205,7 +2205,7 @@ public sealed partial class CodeEditorControl : UserControl
         }
 
         string indentation = GetLineIndentation(normalized, replaceStart);
-        (string insertion, int insertionCaretOffset) = ApplyCompletionText(
+        (string insertion, int insertionCaretOffset, int insertionSelectionLength) = ApplyCompletionText(
             completionText,
             item.InsertTextFormat,
             item.CaretOffset,
@@ -2241,7 +2241,13 @@ public sealed partial class CodeEditorControl : UserControl
                 updatedNormalized.Length);
             int[] updatedMap = DocumentText.BuildNormalizedToEditorMap(updatedEditorText);
             int editorCaret = updatedMap[normalizedCaret];
-            EditorBox.Document.Selection.SetRange(editorCaret, editorCaret);
+            int editorSelectionEnd = insertionSelectionLength > 0
+                ? updatedMap[Math.Clamp(
+                    normalizedCaret + insertionSelectionLength,
+                    0,
+                    updatedNormalized.Length)]
+                : editorCaret;
+            EditorBox.Document.Selection.SetRange(editorCaret, editorSelectionEnd);
         }
         finally
         {
@@ -2369,7 +2375,7 @@ public sealed partial class CodeEditorControl : UserControl
             normalized.Length);
     }
 
-    private static (string Insertion, int CaretOffset) ApplyCompletionText(
+    private static (string Insertion, int CaretOffset, int SelectionLength) ApplyCompletionText(
         string text,
         InsertTextFormat format,
         int? requestedCaretOffset,
@@ -2381,41 +2387,10 @@ public sealed partial class CodeEditorControl : UserControl
                 requestedCaretOffset ?? text.Length,
                 0,
                 text.Length);
-            return (text, caret);
+            return (text, caret, 0);
         }
 
-        int marker = text.IndexOf("$0", StringComparison.Ordinal);
-        if (marker >= 0)
-        {
-            string before = text[..marker];
-            string after = text[(marker + 2)..];
-            string indentedBefore = IndentSnippetLines(before, indentation);
-            string indentedAfter = IndentSnippetLines(after, indentation);
-            return (indentedBefore + indentedAfter, indentedBefore.Length);
-        }
-
-        string insertion = IndentSnippetLines(text, indentation);
-        int fallbackCaret = Math.Clamp(
-            requestedCaretOffset ?? insertion.Length,
-            0,
-            insertion.Length);
-        return (insertion, fallbackCaret);
-    }
-
-    private static string IndentSnippetLines(string text, string indentation)
-    {
-        if (!text.Contains('\n') || indentation.Length == 0)
-        {
-            return text;
-        }
-
-        string[] lines = text.Split('\n');
-        for (int index = 1; index < lines.Length; index++)
-        {
-            lines[index] = indentation + lines[index];
-        }
-
-        return string.Join('\n', lines);
+        return SnippetTemplate.Resolve(text, requestedCaretOffset, indentation);
     }
 
     #endregion
