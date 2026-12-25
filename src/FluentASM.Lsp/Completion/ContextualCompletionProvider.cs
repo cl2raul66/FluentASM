@@ -65,8 +65,7 @@ internal static class ContextualCompletionProvider
             cancellationToken.ThrowIfCancellationRequested();
 
             string insertion = candidate.InsertText;
-            int marker = insertion.IndexOf("$0", StringComparison.Ordinal);
-            int caretOffset = marker >= 0 ? marker : insertion.Length;
+            (int caretOffset, bool isSnippet) = FindSnippetCaret(insertion);
 
             items.Add(new LspCompletionItem(
                 Label: candidate.Label,
@@ -80,7 +79,7 @@ internal static class ContextualCompletionProvider
                 TextEdit: new LspTextEdit(range, insertion),
                 Category: candidate.Category,
                 CaretOffset: caretOffset,
-                InsertTextFormat: marker >= 0 ? InsertTextFormat.Snippet : InsertTextFormat.PlainText));
+                InsertTextFormat: isSnippet ? InsertTextFormat.Snippet : InsertTextFormat.PlainText));
         }
 
         return new CompletionList(
@@ -90,6 +89,58 @@ internal static class ContextualCompletionProvider
             Context: analysis.ContextLabel,
             Caret: position,
             Version: snapshot.Version);
+    }
+
+    private static (int CaretOffset, bool IsSnippet) FindSnippetCaret(string insertion)
+    {
+        int firstEditable = int.MaxValue;
+        int finalCaret = -1;
+
+        for (int index = 0; index < insertion.Length; index++)
+        {
+            if (insertion[index] != '$' || index + 1 >= insertion.Length)
+            {
+                continue;
+            }
+
+            int number = -1;
+            if (insertion[index + 1] == '{')
+            {
+                int close = insertion.IndexOf('}', index + 2);
+                if (close > index + 2)
+                {
+                    string body = insertion[(index + 2)..close];
+                    int colon = body.IndexOf(':');
+                    if (int.TryParse(colon < 0 ? body : body[..colon], out int named)
+                        && named is >= 0 and <= 9)
+                    {
+                        number = named;
+                    }
+                }
+            }
+            else if (char.IsAsciiDigit(insertion[index + 1]))
+            {
+                number = insertion[index + 1] - '0';
+            }
+
+            if (number == 0)
+            {
+                finalCaret = index;
+            }
+            else if (number > 0 && index < firstEditable)
+            {
+                firstEditable = index;
+            }
+        }
+
+        if (firstEditable != int.MaxValue)
+        {
+            return (firstEditable, true);
+        }
+
+        return finalCaret >= 0
+            ? (finalCaret, true)
+            : (insertion.Length, false);
     }
 
     private static CompletionAnalysis Analyze(DocumentSnapshot snapshot, int offset)
@@ -1041,15 +1092,214 @@ internal static class ContextualCompletionProvider
             candidates.Add(CreateParameterCandidate(parameter));
         }
 
-        candidates.Add(CreateTestKeywordCandidate(
-            "test sobre frf",
-            "(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test($0)",
-            "Prueba lógica sin escritura en GPR; actualiza ZF/PF y limpia CF/OF"));
+        candidates.AddRange(CreateStatementSnippets(snapshot, analysis.Prefix.EndOffset));
 
         return candidates
             .GroupBy(candidate => candidate.Label, StringComparer.Ordinal)
             .Select(group => group.First())
             .ToArray();
+    }
+
+    /// <summary>
+    /// Snippets canónicos para instrucciones complejas, adaptados al contexto
+    /// conocido del documento (etiquetas, rutinas y GPR cargados).
+    /// </summary>
+    private static IReadOnlyList<Candidate> CreateStatementSnippets(
+        DocumentSnapshot snapshot,
+        int offset)
+    {
+        var candidates = new List<Candidate>();
+        IReadOnlyList<string> loaded = CollectLoadedGprs(snapshot, offset);
+        string firstByte = PickLoaded(loaded, "gpr0:8", ":8");
+        string firstFull = PickLoaded(loaded, "gpr0", fullOnly: true);
+
+        string flowLoop = LanguageCatalog.SnippetsByKey["flowLoop"].Template;
+        string? label = CollectLocalLabelsBefore(snapshot, offset).LastOrDefault();
+        if (label is not null)
+        {
+            flowLoop = flowLoop.Replace("${1:etiqueta}", "${1:" + label + "}", StringComparison.Ordinal);
+        }
+
+        AddSnippet(candidates, "flowLoop", "flowLoop", flowLoop, "flowLoop");
+
+        string testSelf = LanguageCatalog.SnippetsByKey["testSelf"].Template
+            .Replace("${1:gpr0}", "${1:" + firstByte + "}", StringComparison.Ordinal);
+        string testMask = LanguageCatalog.SnippetsByKey["testMask"].Template
+            .Replace("${1:gpr0:8}", "${1:" + firstByte + "}", StringComparison.Ordinal);
+        AddSnippet(candidates, "testSelf", "testSelf", testSelf, "testSelf");
+        AddSnippet(candidates, "testMask", "testMask", testMask, "testMask");
+
+        foreach (LocalRoutine routine in CollectRoutines(snapshot))
+        {
+            string contract = "c.target(" + routine.Name + ")";
+            var inputs = new List<string>(routine.Parameters.Count);
+            foreach (LocalRoutineParameter parameter in routine.Parameters)
+            {
+                string? input = GetExpectedInputDisplay(parameter);
+                if (input is null)
+                {
+                    inputs.Clear();
+                    break;
+                }
+
+                inputs.Add(input);
+            }
+
+            if (inputs.Count == routine.Parameters.Count && inputs.Count > 0)
+            {
+                contract += ".inputs(" + string.Join(", ", inputs) + ")";
+            }
+
+            if (routine.ReturnDisplay is { } output)
+            {
+                contract += ".output(" + output + ")";
+            }
+
+            AddSnippet(
+                candidates,
+                "flowCall",
+                "ipr.flowCall(" + routine.Name + ")",
+                "ipr.flowCall(c -> " + contract + "$0)",
+                "flowCall");
+        }
+
+        string bitExtract = LanguageCatalog.SnippetsByKey["bitExtract"].Template
+            .Replace("${1:gpr0}", "${1:" + firstFull + "}", StringComparison.Ordinal)
+            .Replace("${3:gpr0}", "${3:" + firstFull + "}", StringComparison.Ordinal);
+        if (!string.Equals(firstFull, "gpr0", StringComparison.Ordinal))
+        {
+            bitExtract = bitExtract.Replace("${4:gpr9}", "${4:" + firstFull + "}", StringComparison.Ordinal);
+        }
+        AddSnippet(candidates, "bitExtract", "bitExtract", bitExtract, "bitExtract");
+
+        AddSnippet(
+            candidates,
+            "outputIO",
+            "port.outputIO",
+            LanguageCatalog.SnippetsByKey["outputIO"].Template,
+            "port.outputIO");
+        AddSnippet(
+            candidates,
+            "inputIO",
+            "port.inputIO",
+            LanguageCatalog.SnippetsByKey["inputIO"].Template,
+            "port.inputIO");
+
+        return candidates;
+    }
+
+    private static void AddSnippet(
+        List<Candidate> candidates,
+        string key,
+        string label,
+        string template,
+        string filterText,
+        string? detailOverride = null)
+    {
+        string verb = key switch
+        {
+            "testSelf" or "testMask" => "test",
+            "flowCall" => "flowCall",
+            "bitExtract" => "bitExtract",
+            "outputIO" => "outputIO",
+            "inputIO" => "inputIO",
+            _ => key,
+        };
+
+        SnippetDescriptor descriptor = LanguageCatalog.SnippetsByKey[key];
+        string? detail = detailOverride ?? descriptor.Description;
+        FluentItemMetadata? metadata = null;
+        if (!string.IsNullOrEmpty(verb) && LspCatalog.TryGetItem(verb + "($0)", out LspCompletionItem source))
+        {
+            metadata = source.Metadata;
+            detail ??= source.Detail;
+        }
+
+        candidates.Add(new Candidate(
+            label,
+            CompletionItemKind.Snippet,
+            detail,
+            MarkupContent.Markdown(descriptor.Description),
+            template,
+            filterText,
+            "Snippet",
+            "00_" + key,
+            metadata ?? new FluentItemMetadata(
+                Category: "Snippets",
+                Signature: template,
+                Description: descriptor.Description,
+                Inputs: "Según contexto",
+                Modifies: "Según instrucción",
+                Returns: string.Empty)));
+    }
+
+    private static IReadOnlyList<string> CollectLoadedGprs(DocumentSnapshot snapshot, int offset)
+    {
+        var loaded = new List<string>();
+        var seen = new HashSet<int>();
+        foreach (RoutineDefinitionSyntax routine in snapshot.ParseResult.Root.Execute?.Routines ?? [])
+        {
+            foreach (StatementSyntax statement in routine.Body)
+            {
+                if (statement.Span.Start >= offset)
+                {
+                    continue;
+                }
+
+                if (statement is not ActionStatementSyntax action
+                    || action.Verb.Text is "test" or "compare" or "flowCall" or "flowJump")
+                {
+                    continue;
+                }
+
+                if (RegisterModel.TryResolve(action.Receiver, out RegisterReference reference)
+                    && reference.IsGpr
+                    && reference.View != RegisterView.Invalid
+                    && seen.Add(reference.Index))
+                {
+                    loaded.Add(reference.Display);
+                }
+            }
+        }
+
+        return loaded;
+    }
+
+    private static string PickLoaded(
+        IReadOnlyList<string> loaded,
+        string fallback,
+        string? suffix = null,
+        bool fullOnly = false)
+    {
+        foreach (string candidate in loaded)
+        {
+            bool matches = fullOnly
+                ? !candidate.Contains(':', StringComparison.Ordinal)
+                : suffix is not null && candidate.EndsWith(suffix, StringComparison.Ordinal);
+            if (matches)
+            {
+                return candidate;
+            }
+        }
+
+        return fallback;
+    }
+
+    private static IReadOnlyList<string> CollectLocalLabelsBefore(DocumentSnapshot snapshot, int offset)
+    {
+        var labels = new List<string>();
+        foreach (RoutineDefinitionSyntax routine in snapshot.ParseResult.Root.Execute?.Routines ?? [])
+        {
+            foreach (StatementSyntax statement in routine.Body)
+            {
+                if (statement is LabelStatementSyntax label && label.Span.Start < offset)
+                {
+                    labels.Add(label.Label.Text.TrimStart('@'));
+                }
+            }
+        }
+
+        return labels;
     }
 
     private static IReadOnlyList<Candidate> CreateMemberCandidates(
@@ -1868,7 +2118,8 @@ internal static class ContextualCompletionProvider
                 continue;
             }
 
-            string insertion = verb + "(address $0)";
+            string snippetKey = verb == "outputIO" ? "outputIO" : "inputIO";
+            string insertion = LanguageCatalog.SnippetsByKey[snippetKey].Template["port.".Length..];
             candidates.Add(FromCatalog(
                 source,
                 verb,
@@ -1966,6 +2217,44 @@ internal static class ContextualCompletionProvider
                 Modifies: routine.HasReturn ? routine.ReturnDisplay + " (retorno)" : "Stack",
                 Returns: routine.HasReturn ? routine.ReturnDisplay ?? "gpr0" : "void");
 
+            string fullContract = "c.target(" + routine.Name + ")";
+            if (routine.Parameters.Count > 0)
+            {
+                var inputs = new List<string>(routine.Parameters.Count);
+                foreach (LocalRoutineParameter parameter in routine.Parameters)
+                {
+                    string? expected = GetExpectedInputDisplay(parameter);
+                    if (expected is null)
+                    {
+                        inputs.Clear();
+                        break;
+                    }
+
+                    inputs.Add(expected);
+                }
+
+                if (inputs.Count == routine.Parameters.Count)
+                {
+                    fullContract += ".inputs(" + string.Join(", ", inputs) + ")";
+                }
+            }
+
+            if (routine.ReturnDisplay is { } returnDisplay)
+            {
+                fullContract += ".output(" + returnDisplay + ")";
+            }
+
+            candidates.Add(new Candidate(
+                fullContract,
+                CompletionItemKind.Snippet,
+                detail,
+                MarkupContent.Markdown("Contrato completo de `" + routine.Name + "`."),
+                fullContract + "$0",
+                "c.target(" + routine.Name + ")",
+                "Rutinas",
+                "00_" + routine.Name,
+                metadata));
+
             candidates.Add(new Candidate(
                 routine.Name,
                 CompletionItemKind.Function,
@@ -1974,7 +2263,7 @@ internal static class ContextualCompletionProvider
                 "c.target(" + routine.Name + ")",
                 routine.Name,
                 "Rutinas",
-                "00_" + routine.Name,
+                "10_" + routine.Name,
                 metadata));
         }
 
@@ -2200,6 +2489,7 @@ internal static class ContextualCompletionProvider
             "conditionalCopy" =>
                 CreateConditionalCopyArgumentCandidates(snapshot, analysis),
             "test" => CreateTestCandidates(snapshot, analysis),
+            "bitExtract" => CreateBitExtractArgumentCandidates(snapshot, analysis),
             "exchange" or
             "add" or "sub" or "addWithCarry" or "subWithBorrow" or
             "compare" or "and" or "or" or "xor" =>
@@ -2220,6 +2510,39 @@ internal static class ContextualCompletionProvider
         };
     }
 
+    private static IReadOnlyList<Candidate> CreateBitExtractArgumentCandidates(
+        DocumentSnapshot snapshot,
+        CompletionAnalysis analysis)
+    {
+        string firstFull = PickLoaded(CollectLoadedGprs(snapshot, analysis.Prefix.EndOffset), "gpr0", fullOnly: true);
+        string template = LanguageCatalog.SnippetsByKey["bitExtractArguments"].Template
+            .Replace("${1:gpr0}", "${1:" + firstFull + "}", StringComparison.Ordinal);
+        if (!string.Equals(firstFull, "gpr0", StringComparison.Ordinal))
+        {
+            template = template.Replace("${2:gpr9}", "${2:" + firstFull + "}", StringComparison.Ordinal);
+        }
+        var metadata = new FluentItemMetadata(
+            Category: "Snippets",
+            Signature: "bitExtract<bit:N>(from origen control posicion)",
+            Description: "Origen y posición (control) del campo extraído.",
+            Inputs: "gprN completos",
+            Modifies: "Destino del bitExtract",
+            Returns: string.Empty);
+        return
+        [
+            new Candidate(
+                "from ... control ...",
+                CompletionItemKind.Snippet,
+                "Forma canónica from origen control posición",
+                MarkupContent.Markdown("Inserta `from " + firstFull + " control " + firstFull + "` con cursores en ambos operandos."),
+                template,
+                "from",
+                "Snippet",
+                "00_bitExtractArguments",
+                metadata),
+        ];
+    }
+
     private static IReadOnlyList<Candidate> CreateTestCandidates(
         DocumentSnapshot snapshot,
         CompletionAnalysis analysis)
@@ -2237,9 +2560,13 @@ internal static class ContextualCompletionProvider
             .ToArray();
         if (written.Length == 0)
         {
+            string firstByte = PickLoaded(CollectLoadedGprs(snapshot, tokens[opener].Span.Start), "gpr0:8", ":8");
             var candidates = new List<Candidate>
             {
-                CreateTestKeywordCandidate("value", "value $0 mask bit:0", "valor de la prueba; forma con máscara"),
+                CreateTestKeywordCandidate(
+                    "value",
+                    "value ${1:" + firstByte + "} mask ${2:bit:0}$0",
+                    "valor de la prueba; forma con máscara"),
             };
             candidates.AddRange(CreateTestRegisterCandidates(width: null, valueRegister: null, valueWidth: 0, valueHigh8: false));
             return candidates;
@@ -2269,7 +2596,7 @@ internal static class ContextualCompletionProvider
             return Array.Empty<Candidate>();
         }
 
-        return [CreateTestKeywordCandidate("mask", "mask $0", "máscara del mismo ancho o bit:N")];
+        return [CreateTestKeywordCandidate("mask", "mask ${1:bit:0}$0", "máscara del mismo ancho o bit:N")];
     }
 
     private static int FindTestArgumentOpener(IReadOnlyList<Token> tokens, int offset)

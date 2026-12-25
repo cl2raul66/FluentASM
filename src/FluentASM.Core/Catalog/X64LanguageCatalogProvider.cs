@@ -281,6 +281,50 @@ public static class X64LanguageCatalogProvider
             .ToImmutableArray();
     }
 
+    public static ImmutableArray<SnippetDescriptor> GetSnippetDescriptors() =>
+    [
+        new(
+            "flowLoop",
+            "flowLoop con tupla de efectos",
+            "(ipr; gpr1.decrement).flowLoop(@${1:etiqueta})$0",
+            "Bucle con contador completo gpr1 y tupla de efectos; el primer marcador es la etiqueta local."),
+        new(
+            "testSelf",
+            "test de auto-prueba sobre frf",
+            "(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(${1:gpr0})$0",
+            "Prueba un registro contra sí mismo sin escribir ningún GPR."),
+        new(
+            "testMask",
+            "test con value/mask sobre frf",
+            "(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value ${1:gpr0:8} mask ${2:bit:0})$0",
+            "Prueba un registro contra una máscara de registro o un bit inmediato."),
+        new(
+            "flowCall",
+            "flowCall con contrato",
+            "ipr.flowCall(c -> c.target(${1:rutina})$0)",
+            "Llamada con contrato explícito de destino, entradas y salida."),
+        new(
+            "bitExtract",
+            "bitExtract con ancho y posición",
+            "${1:gpr0}.bitExtract<bit:${2:8}>(from ${3:gpr0} control ${4:gpr9})$0",
+            "Extrae un campo de N bits con posición dinámica (SHRX + zero-extend)."),
+        new(
+            "bitExtractArguments",
+            "argumentos de bitExtract",
+            "from ${1:gpr0} control ${2:gpr9}$0",
+            "Origen de 64 bits y registro con la posición (control)."),
+        new(
+            "outputIO",
+            "port.outputIO",
+            "port.outputIO(address ${1:gpr2:16} value ${2:gpr0:8})$0",
+            "Escritura a puerto sin MOV DX oculto; dirección y dato explícitos."),
+        new(
+            "inputIO",
+            "port.inputIO",
+            "port.inputIO(address ${1:gpr2:16} into ${2:gpr0:8})$0",
+            "Lectura de puerto sin MOV DX oculto; dirección y acumulador explícitos."),
+    ];
+
     public static ImmutableArray<DiagnosticDescriptor> GetDiagnosticDescriptors()
     {
         var fields = typeof(FluentASM.Core.Diagnostics.DiagnosticIds).GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
