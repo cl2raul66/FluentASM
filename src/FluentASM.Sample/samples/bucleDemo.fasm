@@ -15,7 +15,7 @@ bucleDemo
                 @ciclo:
                     gpr0.add(gpr1)
                     gpr1.increment()
-                    gpr1.compare(gpr2)
+                    (frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr1 with gpr2)
                     ipr.flowJump(@ciclo if frf.below)
                     ipr.flowStackJump()           // devuelve 0+1+2+3+4 = 10 en gpr0
                 })

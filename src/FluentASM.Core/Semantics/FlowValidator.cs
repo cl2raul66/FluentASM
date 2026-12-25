@@ -69,6 +69,11 @@ internal sealed class FlowValidator
             ValidateTestOperandsLoaded(action);
         }
 
+        if (action.Verb.Text == "compare")
+        {
+            ValidateCompareOperandsLoaded(action);
+        }
+
         if (action.Verb.Text is "outputIO" or "inputIO")
         {
             ValidatePortIoOperands(action);
@@ -362,6 +367,38 @@ internal sealed class FlowValidator
             diagnostics.Error(
                 DiagnosticIds.CallInputNotLoaded,
                 $"El operando '{reference.Display}' de 'test' se usa antes de ser cargado; inicialízalo antes de la prueba.",
+                token?.Location,
+                operand.Span);
+        }
+    }
+
+    /// <summary>
+    /// Exige que ambos operandos de <c>compare</c> estén cargados antes de la
+    /// comparación (FASM5006). La lectura de un registro invalidado por
+    /// <c>ipr.flowCall(...)</c> ya la reporta <see cref="CheckInvalidatedReads"/>
+    /// (FASM5003) y no se duplica.
+    /// </summary>
+    private void ValidateCompareOperandsLoaded(ActionStatementSyntax action)
+    {
+        if (action.Arguments.Count != 2)
+        {
+            return;
+        }
+
+        foreach (var operand in action.Arguments)
+        {
+            if (!RegisterModel.TryResolve(operand, out var reference) || !reference.IsGpr
+                || invalidated.Contains(reference.Index)
+                || loaded.Contains(reference.Index))
+            {
+                continue;
+            }
+
+            var token = SyntaxTraversal.FirstToken(operand);
+            diagnostics.Error(
+                DiagnosticIds.CallInputNotLoaded,
+                $"El operando '{reference.Display}' de 'compare' se usa antes de ser cargado; "
+                + "inicialízalo antes de la comparación.",
                 token?.Location,
                 operand.Span);
         }

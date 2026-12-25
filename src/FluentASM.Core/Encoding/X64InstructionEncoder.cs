@@ -206,7 +206,7 @@ internal sealed class X64InstructionEncoder
                     break;
 
                 case "compare":
-                    EncodeBinary(0x39, 0x3B, "cmp");
+                    EncodeCompare();
                     break;
 
                 case "and":
@@ -1119,6 +1119,43 @@ internal sealed class X64InstructionEncoder
         /// <c>ADD r/m, imm8</c> (<c>83 /0 ib</c> con REX.W cuando el registro es
         /// de 64 bits). El semántico ya verificó el rango bit:1…bit:127.
         /// </summary>
+        /// <summary>
+        /// Codifica <c>compare(op1 with op2)</c> (Decisión 0046) como la forma
+        /// determinista <c>CMP r/m, r</c>: <c>op1</c> en <c>ModRM.rm</c> y
+        /// <c>op2</c> en <c>ModRM.reg</c>, de modo que la resta física es
+        /// exactamente <c>op1 - op2</c>. Opcodes: <c>38 /r</c> (8 bits),
+        /// <c>66 39 /r</c> (16 bits), <c>39 /r</c> (32 bits) y <c>48 39 /r</c>
+        /// (64 bits), con <c>REX</c> cuando el operando lo exige.
+        /// </summary>
+        private void EncodeCompare()
+        {
+            if (action.Arguments.Count != 2
+                || !TryResolveRegister(action.Arguments[0], out _, out var op1)
+                || !TryResolveRegister(action.Arguments[1], out _, out var op2))
+            {
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    "'compare' requiere 'compare(op1 with op2)' con dos registros gpr.");
+                return;
+            }
+
+            if (op1.Size != op2.Size)
+            {
+                Report(
+                    DiagnosticIds.WidthMismatch,
+                    "Los operandos de 'compare' deben tener el mismo ancho.");
+                return;
+            }
+
+            output.Add(EmitRm(
+                [ByteOpcode(0x39, op1.Size)],
+                op1.Size,
+                w: op1.Size == 8,
+                op2,
+                new X64RmOperand(op1, null),
+                $"cmp {Describe(action.Arguments[0])}, {Describe(action.Arguments[1])}"));
+        }
+
         private void EncodeAddImmediate()
         {
             if (action.Arguments.Count != 1
