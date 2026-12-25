@@ -765,6 +765,16 @@ Para debates internos, usa documentos locales con prefijos `proposal-`, `idea-` 
   6. **Retroalimentación:** sin contexto válido al ejecutar, el `StatusDock` informa que hay que situar el cursor sobre el nombre de una rutina faltante (Decisión 0029); la substitución se aplica como una sola operación de deshacer.
 * **Consecuencias:** la intención de generación queda ligada al símbolo bajo el cursor, se elimina la ambigüedad de varias llamadas o targets faltantes y se preserva el API de Quick Fixes sin mezclar ambas semánticas. Si futuras sintaxis introducen nuevas referencias a rutinas, se amplía el resolver del LSP y el mismo comando las reutiliza sin duplicar conocimiento en la IDE. El detalle ejecutable vive en `plan-0016-generar-rutina-faltante-flowcall.md`.
 
+### Decisión 0044 — Comentar y descomentar líneas desde la paleta (2026-12-24)
+
+* **Contexto:** el issue #83 pide comentar o descomentar la línea del caret o un bloque seleccionado sin reescribir manualmente cada línea. El comentario canónico de Fase 1 es `//` y la operación es puramente editorial: no necesita cambiar el servidor de lenguaje ni la gramática.
+* **Decisión:**
+  1. **Comando y atajo:** `/toggle-comment` con contexto `Document` y atajo `Ctrl+K, Ctrl+C` (no compite con `Ctrl+/` de la paleta ni con `Ctrl+K, Ctrl+D` del formateo).
+  2. **Regla de alternancia:** sin selección se actúa sobre la línea completa del caret; con selección, sobre todas las líneas completas afectadas (excluyendo la línea siguiente si el rango termina justo en su inicio). Si todas las líneas no vacías están comentadas, se quita un único prefijo `//` y un espacio inmediatamente posterior si existe; si alguna no lo está, se antepone `// ` a todas las líneas no vacías, preservando la sangría.
+  3. **Líneas vacías:** las líneas vacías o con solo espacios/tab no se modifican ni cuentan para decidir el sentido de la alternancia.
+  4. **Aplicación:** `LineCommentToggle` (Capa A, sin cambios en LSP/Core) calcula ediciones mínimas y el rango coherente de caret/selección resultante; `CodeEditorControl` las aplica con `TextEditApplier` y `ApplyFormattingResult` como un único paso forzado de deshacer, conservando selección, historial y revalidación.
+* **Consecuencias:** el editor ofrece la operación estándar sin acoplar Core ni LSP a una acción de interfaz, y el formato `// ` permite ida y vuelta exacta con `// código` sin desplazar la sangría. No se añaden comentarios de bloque ni sintaxis nueva.
+
 ## CI-CD (Integración y Despliegue Continuos)
 
 GitHub Actions **no se ejecuta en cada Pull Request**: así no se consumen minutos de ejecución por cambios que aún están en revisión. La validación es local y obligatoria antes de abrir el PR:

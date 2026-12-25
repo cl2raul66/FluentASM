@@ -168,6 +168,7 @@ public sealed partial class CodeEditorControl : UserControl
             previous.DiagnosticPreviewRequested -= PreviewDiagnostic;
             previous.AnalysisRequested -= ScheduleAnalysis;
             previous.FormatRequested -= OnFormatRequested;
+            previous.ToggleCommentRequested -= OnToggleCommentRequested;
             previous.FormatForSaveRequested -= FormatDocumentForSave;
             previous.FormatForBuildRequested -= FormatDocumentForBuild;
             previous.RevalidateRequested -= OnRevalidationRequested;
@@ -194,6 +195,7 @@ public sealed partial class CodeEditorControl : UserControl
         current.DiagnosticPreviewRequested += PreviewDiagnostic;
         current.AnalysisRequested += ScheduleAnalysis;
         current.FormatRequested += OnFormatRequested;
+        current.ToggleCommentRequested += OnToggleCommentRequested;
         current.FormatForSaveRequested += FormatDocumentForSave;
         current.FormatForBuildRequested += FormatDocumentForBuild;
         current.RevalidateRequested += OnRevalidationRequested;
@@ -879,7 +881,8 @@ public sealed partial class CodeEditorControl : UserControl
         bool isAlt = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu) &
                       CoreVirtualKeyStates.Down) != 0;
 
-        // Secuencia Ctrl+K, Ctrl+D (formatear) y su alternativa Shift+Alt+F.
+        // Secuencia Ctrl+K, Ctrl+D (formatear) o Ctrl+K, Ctrl+C (comentar),
+        // y la alternativa Shift+Alt+F para formatear.
         if (isCtrl && e.Key == VirtualKey.K)
         {
             e.Handled = true;
@@ -894,6 +897,13 @@ public sealed partial class CodeEditorControl : UserControl
             {
                 e.Handled = true;
                 OnFormatRequested();
+                return;
+            }
+
+            if (isCtrl && e.Key == VirtualKey.C)
+            {
+                e.Handled = true;
+                OnToggleCommentRequested();
                 return;
             }
         }
@@ -1412,6 +1422,49 @@ public sealed partial class CodeEditorControl : UserControl
         }
 
         return ApplyFormattingResult(result, "documento", recordUndoStep: true);
+    }
+
+    /// <summary>
+    /// Alterna el comentario <c>//</c> de la línea del caret o de las líneas
+    /// cubiertas por la selección, aplicando ediciones mínimas en un único paso
+    /// de deshacer.
+    /// </summary>
+    private void OnToggleCommentRequested()
+    {
+        if (_formatting)
+        {
+            return;
+        }
+
+        EditorBox.Document.GetText(TextGetOptions.None, out string editorText);
+        string normalized = DocumentText.Normalize(editorText);
+        CommentToggleResult result = LineCommentToggle.Toggle(
+            normalized,
+            _codeEditor.SelectionStart,
+            _codeEditor.SelectionLength);
+
+        if (result.Edits.Count == 0)
+        {
+            Editor.SetStatusText("Sin cambios de comentario: no hay líneas editables.");
+            return;
+        }
+
+        if (!ApplyFormattingResult(
+                new FormatResult(result.Text, result.Edits),
+                result.Scope,
+                recordUndoStep: true))
+        {
+            return;
+        }
+
+        // TextEditApplier deja el caret colapsado; restaurar un rango coherente
+        // conserva la selección del bloque comentado o descomentado.
+        EditorBox.Document.GetText(TextGetOptions.None, out string updatedEditorText);
+        int[] map = DocumentText.BuildNormalizedToEditorMap(updatedEditorText);
+        int max = Math.Max(0, result.Text.Length);
+        int start = map[Math.Clamp(result.CaretStart, 0, max)];
+        int end = map[Math.Clamp(result.CaretEnd, 0, max)];
+        EditorBox.Document.Selection.SetRange(start, end);
     }
 
     /// <summary>

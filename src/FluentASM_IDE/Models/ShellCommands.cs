@@ -29,4 +29,7 @@ public static class ShellCommands
 
     /// <summary>Genera la rutina faltante referenciada bajo el cursor.</summary>
     public const string GenerateRoutineFromReference = "/generate-routine-from-reference";
+
+    /// <summary>Comenta o descomenta la línea o selección actual.</summary>
+    public const string ToggleComment = "/toggle-comment";
 }

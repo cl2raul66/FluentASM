@@ -189,6 +189,9 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
     /// <summary>Se dispara cuando hay que formatear el documento o la selección.</summary>
     public event Action? FormatRequested;
 
+    /// <summary>Se dispara cuando hay que alternar el comentario de línea.</summary>
+    public event Action? ToggleCommentRequested;
+
     /// <summary>Se dispara cuando hay que formatear el documento antes de guardarlo.</summary>
     public event Action? FormatForSaveRequested;
 
@@ -412,6 +415,9 @@ public partial class EditorViewModel : UiThreadRecipient, IEditorViewModel,
 
     /// <summary>Solicita el formateo del documento o de la selección.</summary>
     public void RequestFormat() => FormatRequested?.Invoke();
+
+    /// <summary>Solicita comentar o descomentar la línea o selección actual.</summary>
+    public void RequestToggleComment() => ToggleCommentRequested?.Invoke();
 
     /// <summary>Solicita el formateo del documento antes de guardarlo.</summary>
     public void RequestFormatForSave() => FormatForSaveRequested?.Invoke();
