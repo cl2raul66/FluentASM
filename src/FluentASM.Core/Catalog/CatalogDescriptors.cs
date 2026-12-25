@@ -169,6 +169,20 @@ public sealed class DirectiveDescriptor
     }
 }
 
+/// <summary>Plantilla canónica de snippet para una instrucción compleja.</summary>
+/// <param name="Key">Identificador estable de la plantilla.</param>
+/// <param name="Title">Título visible del snippet.</param>
+/// <param name="Template">Texto con marcadores <c>$0</c> y <c>${n:predeterminado}</c>.</param>
+/// <param name="Description">Explicación de la forma canónica.</param>
+public sealed record SnippetDescriptor(
+    string Key,
+    string Title,
+    string Template,
+    string Description)
+{
+    public string CanonicalName => Key;
+}
+
 /// <summary>Palabra contextual (<c>defaultValue</c>, <c>if</c>, <c>not</c>, etc.).</summary>
 public sealed record ContextualKeywordDescriptor(
     string Name,

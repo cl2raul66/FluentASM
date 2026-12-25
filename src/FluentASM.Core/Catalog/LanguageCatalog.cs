@@ -88,6 +88,13 @@ public static class LanguageCatalog
     /// <summary>Palabras contextuales (<c>defaultValue</c>, <c>if</c>, <c>not</c>, etc.).</summary>
     public static IReadOnlyList<ContextualKeywordDescriptor> ContextualKeywords { get; } = X64LanguageCatalogProvider.GetContextualKeywordDescriptors().ToImmutableList();
 
+    /// <summary>Plantillas canónicas de snippets para instrucciones complejas.</summary>
+    public static IReadOnlyList<SnippetDescriptor> Snippets { get; } = X64LanguageCatalogProvider.GetSnippetDescriptors().ToImmutableList();
+
+    /// <summary>Plantillas de snippet indexadas por clave canónica.</summary>
+    public static IReadOnlyDictionary<string, SnippetDescriptor> SnippetsByKey { get; } =
+        Snippets.ToImmutableDictionary(descriptor => descriptor.Key, StringComparer.Ordinal);
+
     // ---------------------------------------------------------------------
     // DIAGNOSTICOS
     // ---------------------------------------------------------------------
