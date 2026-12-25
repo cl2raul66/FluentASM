@@ -203,7 +203,7 @@ Los valores concretos viven en `.data(...)` o en recursos externos:
   - `numA.value.length`: capacidad declarada en bytes como constante de compilación (sustituye al antiguo `numA.length`, que produce `FASM2021` sugiriendo esta forma).
   - `numA.address`: dirección del símbolo (`LEA` RIP-relativo), que sustituye al retirado `loadAddress` (`FASM3012`). No tiene `.length`.
   - Las **posiciones** `símbolo:pos.value` seleccionan 1 byte y los **rangos** `símbolo:a..b.value` son inclusivos (`signos:0..1.value` son 2 bytes: posiciones 0 y 1). Posición o rango fuera de la capacidad declarada producen `FASM3027`.
-  - `.address`, `.value` y las posiciones solo se admiten como fuente directa de `copy`; por ejemplo, `compare(limite.value)` se rechaza y debe cargarse antes en un registro auxiliar (`gpr2.copy(limite.value)` y luego `compare(gpr2)`).
+  - `.address`, `.value` y las posiciones solo se admiten como fuente directa de `copy`; por ejemplo, `(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr1 with limite.value)` se rechaza y debe cargarse antes en un registro auxiliar (`gpr2.copy(limite.value)` y luego `compare(gpr1 with gpr2)`).
   - En `copy`, una fuente más angosta que un registro destino se extiende con ceros; una fuente más ancha que el destino registral produce `FASM3022`.
 - **Fuente dimensionada `byte:N`:** indica cuántos bytes se leen del origen y se usan en el destino. `gpr0.copy(byte:1 signos:0.value)` lee `'.'`; `gpr0.copy(byte:2 signos:0..1.value)` lee `".,"`. Sobre un registro (`byte:8 gpr3`) selecciona esa cantidad de bytes del valor de `gpr3`; un registro no es una dirección de memoria.
 - **Registros:** solo tienen valor. `gpr3.value` o `gpr3.address` no son válidos (`FASM3014`).
@@ -300,6 +300,8 @@ Los siguientes verbos forman la base común del lenguaje (el soporte exacto, reg
 
 > **Prueba lógica sin destino:** `test` usa el receptor exacto `(frf.zero; frf.parity; frf.carry(0); frf.overflow(0))`; admite `test(gprN)` para auto-prueba o `test(value gprN mask gprM|bit:N)`. `value` y `mask` son palabras contextuales solo dentro de esta forma; `mask bit:N` acepta un único bit y los anchos/rangos físicos se detallan en la guía x64. La sintaxis antigua `gprN.test(...)` se retiró (`FASM3012`), pues ningún GPR se modifica.
 
+> **Comparación sin destino:** `compare` usa el receptor exacto `(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust)` y la forma `compare(op1 with op2)`: calcula `op1 - op2` descartando el resultado numérico y definiendo las cinco banderas expuestas (`ZF`, `CF`, `OF`, `PF` y `AF`; `SF` se actualiza físicamente pero no se expone). `with` es una palabra contextual válida solo dentro de `compare(...)` y fija el orden asimétrico de la resta: tras la comparación, `ipr.flowJump(@ciclo if frf.below)` se lee como «si `op1` está por debajo de `op2`». Ambos operandos son registros `gpr` de solo lectura del mismo ancho; la sintaxis antigua `gprN.compare(...)` se retiró (`FASM3012`) porque ningún GPR se modifica. No hay auto-comparación útil (`CMP r, r` siempre da cero): para comprobar si un registro vale cero sigue siendo canónico `test(gprN)`.
+
 ## 8. Gramática Formal Común (EBNF resumida)
 
 ```ebnf
@@ -324,12 +326,16 @@ paramRutina      = ident , "<" , magnitud , ">" ;
 
 sentencia        = etiqueta | accion | accionPuerto ;
 etiqueta         = "@" , identificador , ":" ;
-accion           = accionTest
+accion           = accionTest | accionCompare
                  | receptor , "." , verbo , "(" , [ argumento ] , ")" ;
 accionTest       = receptorTest , "." , "test" , "(" , argumentoTest , ")" ;
 receptorTest     = "(" , "frf.zero" , ";" , "frf.parity" , ";" , "frf.carry(0)" , ";" , "frf.overflow(0)" , ")" ;
 argumentoTest    = operandoReg
                  | "value" , operandoReg , "mask" , ( operandoReg | "bit:" , entero ) ;
+accionCompare    = receptorCompare , "." , "compare" , "(" , argumentoCompare , ")" ;
+receptorCompare  = "(" , "frf.zero" , ";" , "frf.carry" , ";" , "frf.overflow" , ";"
+                 , "frf.parity" , ";" , "frf.adjust" , ")" ;
+argumentoCompare = operandoReg , "with" , operandoReg ;
 operandoReg      = "gpr" , entero , [ ":" , entero , [ ".." , entero ] ] ;
 
 accionPuerto     = "port" , "." , ( "outputIO" | "inputIO" ) , "("
@@ -381,7 +387,7 @@ Para mantener el diseño honesto y evitar abstracciones inventadas sin respaldo 
 |---|---|
 | `FASM1xxx` | Errores léxicos o sintácticos (paréntesis, llaves, flujo *type-state* incompleto) |
 | `FASM2xxx` | Nombre de proyecto vs `.fproj`, duplicados, datos duros prohibidos dentro de `.execute(...)`, miembros inválidos de `.data` (`FASM2021`) y puerto desconocido (`FASM2013`) |
-| `FASM3xxx` | Mezcla inválida entre `bit` y `byte`, anchos o porciones incompatibles (`FASM3022` también exige anchos iguales en `test(value … mask …)`), nombres legacy prohibidos (`FASM3012`, incluido `gprN.test(...)`, `loadAddress`, las magnitudes `Bit`/`Byte` y las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)`), sintaxis de corchetes retirada (`FASM3026`), posición de `.data` fuera de capacidad (`FASM3027`) e inmediatos/magnitudes fuera de rango (`FASM3024`, incluido `mask bit:N` fuera del rango físico) |
-| `FASM4xxx` | Verbo no válido para el receptor o miembro de `.data` fuera de `copy`, receptor/forma incorrectos para `test`, direccionamiento inválido, lectura de bandera indefinida (`FASM4012`) y operandos inválidos de `port.outputIO`/`port.inputIO` |
-| `FASM5xxx` | Desajuste en contrato de `ipr.flowCall`, lectura de registro invalidado tras llamada o de operando de `test` sin recargar (`FASM5003`), contador de `flowLoop` o registro de `test`/dirección/dato de puertos usados antes de ser cargados (`FASM5006`), pila desalineada |
+| `FASM3xxx` | Mezcla inválida entre `bit` y `byte`, anchos o porciones incompatibles (`FASM3022` también exige anchos iguales en `test(value … mask …)` y entre los dos operandos de `compare`), nombres legacy prohibidos (`FASM3012`, incluido `gprN.test(...)`, `gprN.compare(...)`, `loadAddress`, las magnitudes `Bit`/`Byte` y las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)`), conflicto `:8..15` + `REX` (`FASM3002`), sintaxis de corchetes retirada (`FASM3026`), posición de `.data` fuera de capacidad (`FASM3027`) e inmediatos/magnitudes fuera de rango (`FASM3024`, incluido `mask bit:N` fuera del rango físico) |
+| `FASM4xxx` | Verbo no válido para el receptor o miembro de `.data` fuera de `copy`, receptor/forma incorrectos para `test` y `compare` (tupla exacta de `frf` y `op1 with op2`), direccionamiento inválido, lectura de bandera indefinida (`FASM4012`) y operandos inválidos de `port.outputIO`/`port.inputIO` |
+| `FASM5xxx` | Desajuste en contrato de `ipr.flowCall`, lectura de registro invalidado tras llamada o de operando de `test`/`compare` sin recargar (`FASM5003`), contador de `flowLoop` o registros de `test`/`compare`/dirección/dato de puertos usados antes de ser cargados (`FASM5006`), pila desalineada |
 | `FASM9xxx` | Error interno del compilador |

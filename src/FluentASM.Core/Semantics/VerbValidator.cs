@@ -46,6 +46,12 @@ internal sealed class VerbValidator
             return;
         }
 
+        if (action.Verb.Text == "compare")
+        {
+            ValidateCompareAction(action);
+            return;
+        }
+
         if (!VerbCatalog.TryGet(action.Verb.Text, out var definition))
         {
             diagnostics.Error(
@@ -187,6 +193,77 @@ internal sealed class VerbValidator
         {
             Error(DiagnosticIds.InvalidVerb, "La máscara de 'test' debe ser un registro gpr.", action.Arguments[1]);
         }
+    }
+
+    /// <summary>
+    /// Valida <c>compare</c> (Decisión 0046): la forma retirada
+    /// <c>gprN.compare(...)</c> se diagnostica con <c>FASM3012</c> y la forma
+    /// canónica exige la tupla exacta de <c>frf</c> con dos operandos
+    /// <c>op1 with op2</c> (registros gpr de solo lectura).
+    /// </summary>
+    private void ValidateCompareAction(ActionStatementSyntax action)
+    {
+        if (RegisterModel.TryResolve(action.Receiver, out var legacyReceiver) && legacyReceiver.IsGpr)
+        {
+            diagnostics.Error(
+                DiagnosticIds.LegacyName,
+                "Uso legacy de 'compare': ningún gpr se modifica. "
+                + "Usa '(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(op1 with op2)'.",
+                action.Verb.Location,
+                action.Span);
+            return;
+        }
+
+        if (!IsCanonicalCompareReceiver(action.Receiver))
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "Receptor inválido para 'compare': debe ser exactamente "
+                + "'(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust)'.",
+                action.Receiver);
+            return;
+        }
+
+        if (action.Arguments.Count != 2)
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                "'compare' requiere dos registros separados por 'with' (op1 with op2), que fija el orden de la resta op1 - op2. "
+                + "Para comprobar si un registro vale cero usa '(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(gprN)'.",
+                action.Verb.Location,
+                action.Span);
+            return;
+        }
+
+        if (!RegisterModel.TryResolve(action.Arguments[0], out var op1) || !op1.IsGpr)
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "'compare' solo admite registros gpr como primer operando (sujeto de la comparación).",
+                action.Arguments[0]);
+        }
+
+        if (!RegisterModel.TryResolve(action.Arguments[1], out var op2) || !op2.IsGpr)
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "'compare' solo admite registros gpr como segundo operando (referencia de la comparación).",
+                action.Arguments[1]);
+        }
+    }
+
+    private static bool IsCanonicalCompareReceiver(ExpressionSyntax receiver)
+    {
+        if (receiver is not EffectTupleSyntax { Members.Count: 5 } tuple)
+        {
+            return false;
+        }
+
+        return IsFrfMember(tuple.Members[0], "zero")
+            && IsFrfMember(tuple.Members[1], "carry")
+            && IsFrfMember(tuple.Members[2], "overflow")
+            && IsFrfMember(tuple.Members[3], "parity")
+            && IsFrfMember(tuple.Members[4], "adjust");
     }
 
     private static bool IsCanonicalTestReceiver(ExpressionSyntax receiver)

@@ -71,6 +71,7 @@ internal static class Program
         ("E/S por puertos (IN/OUT)", "portIoDemo.fasm"),
         ("test explícito sobre frf", "testExplicito.fasm"),
         ("test y terminación por NUL", "testSerial.fasm"),
+        ("compare explícito sobre frf", "compareExplicito.fasm"),
     ];
 
     /// <summary>
@@ -89,6 +90,7 @@ internal static class Program
         ("ejecución flowLoop con gpr1 completo", "bucleLoop.fasm", 4),
         ("ejecución miembros de .data", "simbolosMiembros.fasm", 0x2140588E),
         ("ejecución bitExtract + add(bit:N)", "bitExtractDemo.fasm", 0xF7),
+        ("ejecución compare con orden op1 - op2", "compareDemo.fasm", 1),
     ];
 
     /// <summary>
@@ -165,6 +167,12 @@ internal static class Program
             "31 C0 31 C9 45 31 C0 48 85 C0 84 C0 66 85 C0 85 C0 84 E4 84 C8 "
             + "A8 20 A8 01 41 F6 C0 20 66 A9 20 00 66 F7 C1 20 00 A9 00 00 00 80 "
             + "48 A9 00 00 00 40 48 F7 C1 00 00 00 40 A9 00 00 00 80 F7 C1 00 00 00 80 C3"),
+        (
+            "imagen compare explícito (anchos 8/16/32/64 y REX)",
+            "compareExplicito.fasm",
+            0x00,
+            "31 C0 31 C9 31 D2 45 31 C0 40 8A E0 38 C8 38 EC 41 38 E0 "
+            + "66 39 C8 39 C8 48 39 D1 C3"),
     ];
 
     /// <summary>Caso negativo de layout: <c>LOOP</c> no admite forma cercana.</summary>
@@ -218,6 +226,11 @@ internal static class Program
             return RunTest0040Suite();
         }
 
+        if (args.Length == 1 && string.Equals(args[0], "--test-0043", StringComparison.Ordinal))
+        {
+            return RunTest0043Suite();
+        }
+
         return args.Length == 1
             ? AnalyzeFile(Path.GetFullPath(args[0]), showTokens: true)
             : RunSuite();
@@ -240,6 +253,24 @@ internal static class Program
             image.Hex);
         var (bootFailures, _) = CheckTestSerialBoot(directory);
         return diagnosticFailures + imageFailures + bootFailures == 0 ? 0 : 1;
+    }
+
+    private static int RunTest0043Suite()
+    {
+        var directory = ResolveSamplesDirectory();
+        if (directory is null)
+        {
+            Console.Error.WriteLine("No se encontró el directorio 'samples'.");
+            return 2;
+        }
+
+        int diagnosticFailures = CheckCompareDiagnostics();
+        var image = ImageSamples.Single(sample => sample.File == "compareExplicito.fasm");
+        int imageFailures = CheckImage(
+            Path.Combine(directory, image.File),
+            image.EntryOffset,
+            image.Hex);
+        return diagnosticFailures + imageFailures == 0 ? 0 : 1;
     }
 
     private static int RunSuite()
@@ -286,6 +317,7 @@ internal static class Program
         }
 
         negativeFailures += CheckTestDiagnostics();
+        negativeFailures += CheckCompareDiagnostics();
 
         var scaffoldFailures = CheckScaffolding();
         var imageFailures = CheckImages(directory);
@@ -637,6 +669,203 @@ internal static class Program
         }
 
         return failures;
+    }
+
+    /// <summary>
+    /// FASM 0043 — diagnósticos y contratos de <c>compare</c> explícito sobre
+    /// <c>frf</c>: forma retirada <c>gprN.compare(...)</c>, tupla canónica,
+    /// operandos, anchos, conflicto REX, carga e invalidación, miembros de
+    /// <c>.data</c> fuera de <c>copy</c> y <c>with</c> como palabra contextual.
+    /// </summary>
+    private static int CheckCompareDiagnostics()
+    {
+        WriteBanner("FASM 0043 — diagnósticos de compare explícito");
+        const string flags = "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare";
+        var cases = new (string Title, string Body, string ExpectedId)[]
+        {
+            ("sintaxis legacy", $"gpr0.copy(defaultValue)\\n                    gpr1.copy(defaultValue)\\n                    gpr1.compare(gpr2)\\n                    ipr.flowStackJump()", DiagnosticIds.LegacyName),
+            ("tupla receptora incompleta", $"gpr0.copy(defaultValue)\\n                    gpr1.copy(defaultValue)\\n                    (frf.zero; frf.carry).compare(gpr0 with gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidVerb),
+            ("tupla reordenada", $"gpr0.copy(defaultValue)\\n                    gpr1.copy(defaultValue)\\n                    (frf.carry; frf.zero; frf.overflow; frf.parity; frf.adjust).compare(gpr0 with gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidVerb),
+            ("un solo operando", $"gpr0.copy(defaultValue)\\n                    {flags}(gpr0)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidVerb),
+            ("operandos con coma", $"gpr0.copy(defaultValue)\\n                    gpr1.copy(defaultValue)\\n                    {flags}(gpr0, gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidVerb),
+            ("anchos incompatibles", $"gpr0.copy(defaultValue)\\n                    gpr1.copy(defaultValue)\\n                    {flags}(gpr0:32 with gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.WidthMismatch),
+            ("conflicto AH + REX", $"gpr0.copy(defaultValue)\\n                    gpr8.copy(defaultValue)\\n                    {flags}(gpr0:8..15 with gpr8:8)\\n                    ipr.flowStackJump()", DiagnosticIds.High8Low8Conflict),
+            ("registro no cargado", $"{flags}(gpr1 with gpr2)\\n                    ipr.flowStackJump()", DiagnosticIds.CallInputNotLoaded),
+        };
+
+        var failures = 0;
+        foreach (var (title, body, expectedId) in cases)
+        {
+            failures += CheckCompareCase(title, body, expectedId);
+        }
+
+        // Miembro de .data usado como operando de compare (fuera de copy).
+        string dataValueSource = $$"""
+            compareValue
+                .data(dt -> {
+                    dt.define<byte:8>(d -> d.id(limite).value(5))
+                })
+                .execute(ex -> {
+                    ex.routines(rt -> {
+                        rt.define(d -> {
+                            d.id(main)
+                            d.run(() -> {
+                                gpr0.copy(defaultValue)
+                                gpr1.copy(limite.value)
+                                {{flags}}(gpr0 with limite.value)
+                                ipr.flowStackJump()
+                            })
+                        })
+                    })
+                })
+                .initialize()
+            """;
+        var dataValueParse = Parser.Parse(Lexer.Tokenize(dataValueSource, "<compare-value>"));
+        _ = SemanticAnalyzer.Analyze(dataValueParse.Root, dataValueParse.Diagnostics);
+        bool dataValueFound = dataValueParse.Diagnostics.Any(diagnostic => diagnostic.Id == DiagnosticIds.InvalidVerb);
+        Console.WriteLine(
+            $"  {(dataValueFound ? "OK" : "FALLO")} — .value fuera de copy: esperado {DiagnosticIds.InvalidVerb}; "
+            + $"recibido {string.Join(", ", dataValueParse.Diagnostics.Select(diagnostic => diagnostic.Id + ": " + diagnostic.Message).Distinct())}.");
+        if (!dataValueFound)
+        {
+            failures++;
+        }
+
+        // Operando invalidado tras ipr.flowCall(...) (FASM5003).
+        string invalidatedSource = """
+            compareInvalidated
+                .execute(ex -> {
+                    ex.routines(rt -> {
+                        rt.define(d -> {
+                            d.id(main)
+                            d.run(() -> {
+                                gpr0.copy(defaultValue)
+                                gpr1.copy(defaultValue)
+                                gpr2.copy(defaultValue)
+                                ipr.flowCall(c -> c.target(consume).inputs(gpr1))
+                                (frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr1 with gpr2)
+                                ipr.flowStackJump()
+                            })
+                        })
+                        rt.define(d -> {
+                            d.id(consume)
+                            d.run((arg<byte:8>) -> {
+                                ipr.flowStackJump()
+                            })
+                        })
+                    })
+                })
+                .initialize()
+            """;
+        var invalidatedParse = Parser.Parse(Lexer.Tokenize(invalidatedSource, "<compare-invalidated>"));
+        _ = SemanticAnalyzer.Analyze(invalidatedParse.Root, invalidatedParse.Diagnostics);
+        bool invalidatedFound = invalidatedParse.Diagnostics.Any(diagnostic => diagnostic.Id == DiagnosticIds.InvalidatedInputRead);
+        Console.WriteLine(
+            $"  {(invalidatedFound ? "OK" : "FALLO")} — operando invalidado tras flowCall: esperado {DiagnosticIds.InvalidatedInputRead}; "
+            + $"recibido {string.Join(", ", invalidatedParse.Diagnostics.Select(diagnostic => diagnostic.Id).Distinct())}.");
+        if (!invalidatedFound)
+        {
+            failures++;
+        }
+
+        // 'with' sigue siendo un identificador de usuario válido fuera de compare.
+        string withIdentifierSource = """
+            withUsuario
+                .data(dt -> {
+                    dt.define<byte:8>(d -> d.id(with).value(5))
+                })
+                .execute(ex -> {
+                    ex.routines(rt -> {
+                        rt.define(d -> {
+                            d.id(conWith)
+                            d.run((entrada<byte:8>) -> {
+                                gpr0.copy(entrada)
+                                gpr1.copy(with.value)
+                                ipr.flowStackJump()
+                            })
+                        })
+                        rt.define(d -> {
+                            d.id(main)
+                            d.run(() -> {
+                                gpr1.copy(defaultValue)
+                                ipr.flowCall(c -> c.target(conWith).inputs(gpr1))
+                                ipr.flowStackJump()
+                            })
+                        })
+                    })
+                })
+                .initialize()
+            """;
+        var withIdentifierParse = Parser.Parse(Lexer.Tokenize(withIdentifierSource, "<with-usuario>"));
+        _ = SemanticAnalyzer.Analyze(withIdentifierParse.Root, withIdentifierParse.Diagnostics);
+        bool withIdentifierClean = withIdentifierParse.Diagnostics.All(diagnostic => diagnostic.Severity != DiagnosticSeverity.Error);
+        Console.WriteLine(
+            $"  {(withIdentifierClean ? "OK" : "FALLO")} — 'with' como identificador de usuario (dato y rutina) compila sin errores; "
+            + $"recibido {string.Join(", ", withIdentifierParse.Diagnostics.Select(diagnostic => diagnostic.Id + ": " + diagnostic.Message).Distinct())}.");
+        if (!withIdentifierClean)
+        {
+            failures++;
+        }
+
+        // AF queda definida tras compare (a diferencia de test): leer frf.adjust no emite FASM4012.
+        string definedFlagsSource = $$"""
+            compareDefinedFlags
+                .execute(ex -> {
+                    ex.routines(rt -> {
+                        rt.define(d -> {
+                            d.id(main)
+                            d.run(() -> {
+                                gpr0.copy(defaultValue)
+                                gpr1.copy(defaultValue)
+                                {{flags}}(gpr0 with gpr1)
+                                ipr.flowJump(@fin if frf.adjust)
+                                ipr.flowJump(@fin if frf.carry)
+                                ipr.flowJump(@fin if frf.overflow)
+                                ipr.flowJump(@fin if frf.parity)
+                            @fin:
+                                ipr.flowStackJump()
+                            })
+                        })
+                    })
+                })
+                .initialize()
+            """;
+        var definedFlagsParse = Parser.Parse(Lexer.Tokenize(definedFlagsSource, "<compare-defined-flags>"));
+        _ = SemanticAnalyzer.Analyze(definedFlagsParse.Root, definedFlagsParse.Diagnostics);
+        bool flagsAreDefined = definedFlagsParse.Diagnostics.All(diagnostic => diagnostic.Id != DiagnosticIds.UndefinedFlag);
+        Console.WriteLine($"  {(flagsAreDefined ? "OK" : "FALLO")} — ZF, CF, OF, PF y AF quedan definidas tras compare (sin FASM4012).");
+        if (!flagsAreDefined)
+        {
+            failures++;
+        }
+
+        return failures;
+    }
+
+    private static int CheckCompareCase(string title, string body, string expectedId)
+    {
+        string normalizedBody = body.Replace("\\n", Environment.NewLine, StringComparison.Ordinal);
+        var source = $$"""
+            testDiagnostic
+                .execute(ex -> {
+                    ex.routines(rt -> {
+                        rt.define(d -> {
+                            d.id(main)
+                            d.run(() -> {
+            {{normalizedBody}}
+                            })
+                        })
+                    })
+                })
+                .initialize()
+            """;
+        var parse = Parser.Parse(Lexer.Tokenize(source, $"<compare-{title}>"));
+        _ = SemanticAnalyzer.Analyze(parse.Root, parse.Diagnostics);
+        bool found = parse.Diagnostics.Any(diagnostic => diagnostic.Id == expectedId);
+        Console.WriteLine(
+            $"  {(found ? "OK" : "FALLO")} — {title}: esperado {expectedId}; "
+            + $"recibido {string.Join(", ", parse.Diagnostics.Select(diagnostic => diagnostic.Id + ": " + diagnostic.Message).Distinct())}.");
+        return found ? 0 : 1;
     }
 
     private static int CheckExpectedDiagnostic(string path, string expectedId, int expectedLine, int expectedColumn)

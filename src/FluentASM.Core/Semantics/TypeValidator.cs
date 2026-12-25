@@ -57,6 +57,12 @@ internal sealed class TypeValidator
             return;
         }
 
+        if (action.Verb.Text == "compare")
+        {
+            ValidateCompare(action);
+            return;
+        }
+
         ValidateLiteralPolicy(action);
         ValidateVerbName(action.Verb);
         if (action.Verb.Text == "loadAddress"
@@ -163,6 +169,54 @@ internal sealed class TypeValidator
                     SyntaxTraversal.FirstToken(mask)?.Location,
                     mask.Span);
             }
+        }
+
+        ValidateHigh8Low8Conflict(action);
+    }
+
+    /// <summary>
+    /// Valida los operandos de <c>compare</c> (Decisión 0046): ambos deben ser
+    /// registros gpr del mismo ancho, sin mezclar <c>:8..15</c> con operandos
+    /// que exigen prefijo REX, y sin leer miembros de <c>.data</c> fuera de
+    /// <c>copy</c>. El número de argumentos y la forma del receptor los
+    /// diagnostica el validador de verbos (<c>FASM3012</c>/<c>FASM4001</c>).
+    /// </summary>
+    private void ValidateCompare(ActionStatementSyntax action)
+    {
+        ValidateLiteralPolicy(action);
+        if (action.Arguments.Count != 2)
+        {
+            return;
+        }
+
+        foreach (var operand in action.Arguments)
+        {
+            if (operand is MemberAccessSyntax
+                && DataAccess.TryResolveMember(operand, symbols, out _))
+            {
+                var token = SyntaxTraversal.FirstToken(operand);
+                diagnostics.Error(
+                    DiagnosticIds.InvalidVerb,
+                    "'.value', '.address' y las posiciones solo son válidos como fuente directa de 'copy'. "
+                    + "Carga antes el valor en un gpr auxiliar (p. ej. gpr2.copy(limite.value)) y compara el registro.",
+                    token?.Location,
+                    operand.Span);
+                continue;
+            }
+
+            ValidateValue(operand);
+        }
+
+        if (TryGetWidth(action.Arguments[0], out var op1Bits)
+            && TryGetWidth(action.Arguments[1], out var op2Bits)
+            && op1Bits != op2Bits)
+        {
+            diagnostics.Error(
+                DiagnosticIds.WidthMismatch,
+                $"Anchos incompatibles en 'compare': 'op1' ({op1Bits} bits) y 'op2' ({op2Bits} bits) "
+                + "deben tener el mismo ancho (bit:8, bit:16, bit:32 o bit:64).",
+                SyntaxTraversal.FirstToken(action.Arguments[1])?.Location,
+                action.Arguments[1].Span);
         }
 
         ValidateHigh8Low8Conflict(action);

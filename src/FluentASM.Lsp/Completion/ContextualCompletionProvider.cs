@@ -797,6 +797,8 @@ internal static class ContextualCompletionProvider
         {
             case "test" when IsCanonicalTestTuple(tokens, openerIndex):
                 return CompletionAnalysis.Argument(prefix, scope, "test", method, "frf · test");
+            case "compare" when IsCanonicalCompareTuple(tokens, openerIndex):
+                return CompletionAnalysis.Argument(prefix, scope, "compare", method, "frf · compare");
             case "target" when receiver == "c" && flowCall:
                 return CompletionAnalysis.FlowTarget(prefix, scope, "flowCall · target");
             case "flowCall" when receiver == "ipr":
@@ -1128,6 +1130,18 @@ internal static class ContextualCompletionProvider
             .Replace("${1:gpr0:8}", "${1:" + firstByte + "}", StringComparison.Ordinal);
         AddSnippet(candidates, "testSelf", "testSelf", testSelf, "testSelf");
         AddSnippet(candidates, "testMask", "testMask", testMask, "testMask");
+
+        // compare (Decisión 0046): rellena op1/op2 con dos GPR cargados de 64
+        // bits distintos; si el contexto no ofrece dos, conserva el predeterminado.
+        string compareFirst = PickLoaded(loaded, "gpr1", fullOnly: true);
+        string compareSecond = PickLoaded(
+            loaded.Where(candidate => !string.Equals(candidate, compareFirst, StringComparison.Ordinal)).ToList(),
+            "gpr2",
+            fullOnly: true);
+        string compare = LanguageCatalog.SnippetsByKey["compare"].Template
+            .Replace("${1:gpr1}", "${1:" + compareFirst + "}", StringComparison.Ordinal)
+            .Replace("${2:gpr2}", "${2:" + compareSecond + "}", StringComparison.Ordinal);
+        AddSnippet(candidates, "compare", "compare", compare, "compare");
 
         foreach (LocalRoutine routine in CollectRoutines(snapshot))
         {
@@ -2489,10 +2503,11 @@ internal static class ContextualCompletionProvider
             "conditionalCopy" =>
                 CreateConditionalCopyArgumentCandidates(snapshot, analysis),
             "test" => CreateTestCandidates(snapshot, analysis),
+            "compare" => CreateCompareCandidates(snapshot, analysis),
             "bitExtract" => CreateBitExtractArgumentCandidates(snapshot, analysis),
             "exchange" or
             "add" or "sub" or "addWithCarry" or "subWithBorrow" or
-            "compare" or "and" or "or" or "xor" =>
+            "and" or "or" or "xor" =>
                 CreateValueOperandCandidates(snapshot, analysis),
             "multiply" or "divide" =>
                 CreatePairOperandCandidates(),
@@ -2597,6 +2612,191 @@ internal static class ContextualCompletionProvider
         }
 
         return [CreateTestKeywordCandidate("mask", "mask ${1:bit:0}$0", "máscara del mismo ancho o bit:N")];
+    }
+
+    /// <summary>
+    /// Localiza el paréntesis de argumentos de un <c>compare</c> canónico
+    /// (tupla exacta de frf) anterior al offset indicado.
+    /// </summary>
+    private static int FindCompareArgumentOpener(IReadOnlyList<Token> tokens, int offset)
+    {
+        for (int index = tokens.Count - 2; index >= 1; index--)
+        {
+            if (tokens[index].Span.Start >= offset
+                || !string.Equals(tokens[index].Text, "compare", StringComparison.Ordinal)
+                || tokens[index + 1].Kind != TokenKind.OpenParen)
+            {
+                continue;
+            }
+
+            return IsCanonicalCompareTuple(tokens, index + 1) ? index + 1 : -1;
+        }
+
+        return -1;
+    }
+
+    private static bool IsCanonicalCompareTuple(IReadOnlyList<Token> tokens, int argumentOpener)
+    {
+        int methodIndex = argumentOpener - 1;
+        if (methodIndex < 3
+            || !string.Equals(tokens[methodIndex].Text, "compare", StringComparison.Ordinal)
+            || tokens[methodIndex - 1].Kind != TokenKind.Dot
+            || tokens[methodIndex - 2].Kind != TokenKind.CloseParen)
+        {
+            return false;
+        }
+
+        int tupleOpener = FindMatchingOpener(
+            tokens,
+            methodIndex - 2,
+            TokenKind.OpenParen,
+            TokenKind.CloseParen);
+        if (tupleOpener < 0)
+        {
+            return false;
+        }
+
+        string tuple = string.Concat(tokens
+            .Skip(tupleOpener)
+            .Take(methodIndex - tupleOpener - 1)
+            .Select(token => token.Text));
+        return tuple == "(frf.zero;frf.carry;frf.overflow;frf.parity;frf.adjust)";
+    }
+
+    /// <summary>
+    /// Candidatos dentro de <c>compare(...)</c>: primero <c>op1</c>, después la
+    /// palabra contextual <c>with</c> y, tras ella, solo registros cargados del
+    /// mismo ancho que <c>op1</c> (sin mezclas <c>:8..15</c> + REX).
+    /// </summary>
+    private static IReadOnlyList<Candidate> CreateCompareCandidates(
+        DocumentSnapshot snapshot,
+        CompletionAnalysis analysis)
+    {
+        IReadOnlyList<Token> tokens = snapshot.LexResult.Tokens;
+        int opener = FindCompareArgumentOpener(tokens, analysis.Prefix.EndOffset);
+        if (opener < 0)
+        {
+            return Array.Empty<Candidate>();
+        }
+
+        var written = tokens
+            .Where(token => token.Span.Start >= tokens[opener].Span.End
+                && token.Span.End <= analysis.Prefix.StartOffset)
+            .ToArray();
+        if (written.Length == 0)
+        {
+            return CreateCompareRegisterCandidates(width: null, op1Token: null, op1Index: -1, op1High8: false);
+        }
+
+        int withIndex = Array.FindIndex(
+            written,
+            token => string.Equals(token.Text, "with", StringComparison.Ordinal));
+        if (withIndex < 0)
+        {
+            return [CreateCompareWithKeywordCandidate()];
+        }
+
+        if (withIndex == written.Length - 1)
+        {
+            var op1Tokens = written.Take(withIndex).ToArray();
+            (int width, int index, bool high8) = ParseCompareOperand(op1Tokens);
+            if (width == 0)
+            {
+                return Array.Empty<Candidate>();
+            }
+
+            return CreateCompareRegisterCandidates(width, op1Tokens[0], index, high8);
+        }
+
+        return Array.Empty<Candidate>();
+    }
+
+    /// <summary>
+    /// Interpreta el primer operando ya escrito de <c>compare</c>: devuelve su
+    /// ancho (0 si no es un gpr reconocible), índice físico y marca de porción
+    /// alta <c>:8..15</c>.
+    /// </summary>
+    private static (int Width, int Index, bool High8) ParseCompareOperand(IReadOnlyList<Token> operandTokens)
+    {
+        if (operandTokens.Count < 1
+            || !RegisterModel.TryGetGprIndex(operandTokens[0].Text, out int index))
+        {
+            return (0, -1, false);
+        }
+
+        if (operandTokens.Count < 3 || operandTokens[1].Kind != TokenKind.Colon
+            || operandTokens[2].Kind != TokenKind.Integer)
+        {
+            return (64, index, false);
+        }
+
+        if (operandTokens[2].IntegerValue == 8
+            && operandTokens.Count >= 5
+            && operandTokens[3].Kind == TokenKind.DotDot
+            && operandTokens[4].IntegerValue == 15)
+        {
+            return (8, index, true);
+        }
+
+        return operandTokens[2].IntegerValue is 8 or 16 or 32 or 64
+            ? ((int Width, int Index, bool High8))((int)operandTokens[2].IntegerValue, index, false)
+            : (0, index, false);
+    }
+
+    private static IReadOnlyList<Candidate> CreateCompareRegisterCandidates(
+        int? width,
+        Token? op1Token,
+        int op1Index,
+        bool op1High8)
+    {
+        var candidates = new List<Candidate>();
+        foreach (GprDescriptor gpr in LanguageCatalog.Gprs)
+        {
+            foreach (RegisterViewDescriptor view in gpr.ValidViews)
+            {
+                if (width.HasValue && view.Bits != width.Value)
+                {
+                    continue;
+                }
+
+                string label = gpr.Name + view.Suffix;
+                if (op1Token is not null
+                    && width == 8
+                    && !IsTestRegisterPairCompatible(op1Token, 8, op1High8, label))
+                {
+                    continue;
+                }
+
+                if (LspCatalog.TryGetItem(label, out LspCompletionItem item))
+                {
+                    candidates.Add(FromCatalog(item, label, label, label, "Registros", "01_" + label, "Registros"));
+                }
+            }
+        }
+
+        return candidates;
+    }
+
+    private static Candidate CreateCompareWithKeywordCandidate()
+    {
+        var metadata = new FluentItemMetadata(
+            "compare",
+            "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(...) ",
+            "Palabra contextual que separa op1 de op2 y fija el orden de la resta (op1 - op2)",
+            "dos registros gpr cargados del mismo ancho",
+            "frf.zero, frf.carry, frf.overflow, frf.parity, frf.adjust",
+            string.Empty,
+            "ningún GPR se modifica");
+        return new Candidate(
+            "with",
+            CompletionItemKind.Keyword,
+            "Fija el orden de la resta: op1 - op2 (frf.below equivale a op1 < op2)",
+            MarkupContent.Markdown("Introduce el segundo operando: `with op2`. Fuera de `compare(...)` es un identificador de usuario válido."),
+            "with ${1:gpr2}$0",
+            "with",
+            "compare",
+            "00_with",
+            metadata);
     }
 
     private static int FindTestArgumentOpener(IReadOnlyList<Token> tokens, int offset)

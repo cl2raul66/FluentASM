@@ -425,6 +425,21 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             }
         }
 
+        if (memberToken.Text.Equals("compare", StringComparison.Ordinal)
+            && IsCompareEffectTuple(tokens, closerIndex)
+            && LspCatalog.TryGetItem("compare", out LspCompletionItem compareItem)
+            && string.Equals(compareItem.Metadata?.Category, "Verbos", StringComparison.Ordinal))
+        {
+            int compareOpener = FindMatchingOpenParen(tokens, closerIndex);
+            if (compareOpener >= 0)
+            {
+                var compareRange = new LspRange(
+                    snapshot.Lines.ToPosition(tokens[compareOpener].Span.Start),
+                    snapshot.Lines.ToPosition(memberToken.Span.End));
+                return new Hover(CreateHover(compareItem).Contents, compareRange);
+            }
+        }
+
         if (!TryParseEffectTuple(tokens, closerIndex, out string high, out string low))
         {
             return null;
@@ -470,6 +485,26 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             .Take(closerIndex - opener + 1)
             .Select(token => token.Text));
         return normalized == "(frf.zero;frf.parity;frf.carry(0);frf.overflow(0))";
+    }
+
+    /// <summary>
+    /// Reconoce la tupla canónica de <c>compare</c>
+    /// <c>(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust)</c>
+    /// terminada en <c>closerIndex</c>.
+    /// </summary>
+    private static bool IsCompareEffectTuple(IReadOnlyList<Token> tokens, int closerIndex)
+    {
+        int opener = FindMatchingOpenParen(tokens, closerIndex);
+        if (opener < 0)
+        {
+            return false;
+        }
+
+        string normalized = string.Concat(tokens
+            .Skip(opener)
+            .Take(closerIndex - opener + 1)
+            .Select(token => token.Text));
+        return normalized == "(frf.zero;frf.carry;frf.overflow;frf.parity;frf.adjust)";
     }
 
     /// <summary>
@@ -1381,6 +1416,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         }
 
         actions.AddRange(GetTestMigrationActions(snapshot));
+        actions.AddRange(GetCompareMigrationActions(snapshot));
         actions.AddRange(GetTestBitActions(snapshot));
         actions.AddRange(GetPortIoActions(snapshot));
         return actions;
@@ -1438,6 +1474,46 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
                 yield return new LspCodeAction(
                     "Migrar 'test' a la tupla explícita de frf",
+                    new[] { new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement) },
+                    DiagnosticIds.LegacyName);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Quick Fix de migración de <c>compare</c> (Decisión 0046): reemplaza
+    /// <c>X.compare(Y)</c> por
+    /// <c>(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(X with Y)</c>.
+    /// </summary>
+    private static IEnumerable<LspCodeAction> GetCompareMigrationActions(DocumentSnapshot snapshot)
+    {
+        var diagnostics = snapshot.Diagnostics
+            .Where(diagnostic => string.Equals(diagnostic.Code, DiagnosticIds.LegacyName, StringComparison.Ordinal))
+            .Select(diagnostic => (
+                Start: snapshot.Lines.ToOffset(diagnostic.Range.Start),
+                End: snapshot.Lines.ToOffset(diagnostic.Range.End)))
+            .ToArray();
+
+        foreach (RoutineDefinitionSyntax routine in snapshot.ParseResult.Root.Execute?.Routines ?? [])
+        {
+            foreach (ActionStatementSyntax action in routine.Body.OfType<ActionStatementSyntax>())
+            {
+                if (action.Verb.Text != "compare"
+                    || !RegisterModel.TryResolve(action.Receiver, out var receiver)
+                    || !receiver.IsGpr
+                    || !diagnostics.Any(range => range.Start <= action.Span.End && range.End >= action.Span.Start)
+                    || action.Arguments.Count != 1)
+                {
+                    continue;
+                }
+
+                string receiverText = GetSourceText(snapshot.Text, action.Receiver.Span);
+                string argumentText = GetSourceText(snapshot.Text, action.Arguments[0].Span);
+                string flags = "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(";
+                string replacement = flags + receiverText + " with " + argumentText + ")";
+
+                yield return new LspCodeAction(
+                    "Migrar 'compare' a la tupla explícita de frf",
                     new[] { new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement) },
                     DiagnosticIds.LegacyName);
             }

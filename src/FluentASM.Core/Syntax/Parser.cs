@@ -710,9 +710,12 @@ public sealed class Parser
             return new ActionStatementSyntax(receiver, verb, widthlessArguments, SpanFrom(start));
         }
 
-        var callArguments = verb.Text == "test"
-            ? ParseTestArguments(verb)
-            : ParseArgumentList();
+        var callArguments = verb.Text switch
+        {
+            "test" => ParseTestArguments(verb),
+            "compare" => ParseCompareArguments(verb),
+            _ => ParseArgumentList(),
+        };
         return new ActionStatementSyntax(receiver, verb, callArguments, SpanFrom(start));
     }
 
@@ -775,6 +778,66 @@ public sealed class Parser
             while (!IsAtEnd && !Check(TokenKind.CloseParen))
             {
                 Advance();
+            }
+        }
+
+        Expect(TokenKind.CloseParen, "')'");
+        return arguments;
+    }
+
+    /// <summary>
+    /// Analiza los operandos de <c>compare</c>: <c>(op1 with op2)</c>. La palabra
+    /// contextual <c>with</c> fija el orden físico de la resta (<c>op1 - op2</c>).
+    /// Una forma sin <c>with</c> (p. ej. la retirada <c>gprN.compare(op)</c>) se
+    /// conserva con un único operando para que el diagnóstico autoritativo lo
+    /// emita el análisis semántico (<c>FASM3012</c>/<c>FASM4001</c>).
+    /// </summary>
+    private IReadOnlyList<ExpressionSyntax> ParseCompareArguments(Token verb)
+    {
+        var arguments = new List<ExpressionSyntax>();
+        if (!Match(TokenKind.OpenParen))
+        {
+            Error(DiagnosticIds.SyntaxUnexpectedToken, $"Se esperaba '(' tras '{verb.Text}'.", Current);
+            return arguments;
+        }
+
+        if (!Check(TokenKind.CloseParen))
+        {
+            arguments.Add(ParseExpression());
+        }
+
+        if (Match(TokenKind.Comma))
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "'compare' no admite operandos separados por coma; las comas están reservadas a listas homogéneas. "
+                + "Usa 'compare(op1 with op2)' para fijar el orden de la resta.",
+                tokens[Math.Max(0, index - 1)]);
+            while (!IsAtEnd && !Check(TokenKind.CloseParen))
+            {
+                ParseExpression();
+                if (!Match(TokenKind.Comma))
+                {
+                    break;
+                }
+            }
+
+            Expect(TokenKind.CloseParen, "')'");
+            return arguments;
+        }
+
+        if (MatchContextualWord("with"))
+        {
+            if (Check(TokenKind.CloseParen))
+            {
+                Error(
+                    DiagnosticIds.InvalidVerb,
+                    "'compare' espera un segundo operando después de 'with': 'compare(op1 with op2)'.",
+                    Current);
+            }
+            else
+            {
+                arguments.Add(ParseExpression());
             }
         }
 
