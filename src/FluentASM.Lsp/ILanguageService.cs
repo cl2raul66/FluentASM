@@ -60,6 +60,12 @@ public interface ILanguageService
     /// </summary>
     IReadOnlyList<LspCodeAction> GetCodeActions(string uri, CancellationToken cancellationToken = default);
 
+    /// <summary>Devuelve comandos aplicables únicamente en el contexto de la posición solicitada.</summary>
+    IReadOnlyList<ContextualCommand> GetContextualCommands(
+        string uri,
+        Position position,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Devuelve los tokens y comentarios clasificados para el resaltado, con
     /// spans absolutos <c>(Start, Length)</c> sobre el texto normalizado.

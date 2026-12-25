@@ -298,6 +298,8 @@ Los siguientes verbos forman la base común del lenguaje (el soporte exacto, reg
 
 > **Inmediatos de magnitud:** `add` admite la forma `add(bit:N)` (constante de compilación entre `bit:1` y `bit:127`), coherente con `shiftLeft(bit:N)` y `testBit(bit:N)`: `bit:N` es cantidad, no ancho. La extracción de campos de bits con posición dinámica (`bitExtract<bit:N>(from … control …)`) es un verbo por arquitectura: en x64 emite `SHRX` (BMI2, siempre disponible en el target estándar de ISA completa) y se documenta en [FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md) §5.3.
 
+> **Prueba lógica sin destino:** `test` usa el receptor exacto `(frf.zero; frf.parity; frf.carry(0); frf.overflow(0))`; admite `test(gprN)` para auto-prueba o `test(value gprN mask gprM|bit:N)`. `value` y `mask` son palabras contextuales solo dentro de esta forma; `mask bit:N` acepta un único bit y los anchos/rangos físicos se detallan en la guía x64. La sintaxis antigua `gprN.test(...)` se retiró (`FASM3012`), pues ningún GPR se modifica.
+
 ## 8. Gramática Formal Común (EBNF resumida)
 
 ```ebnf
@@ -322,7 +324,13 @@ paramRutina      = ident , "<" , magnitud , ">" ;
 
 sentencia        = etiqueta | accion | accionPuerto ;
 etiqueta         = "@" , identificador , ":" ;
-accion           = receptor , "." , verbo , "(" , [ argumento ] , ")" ;
+accion           = accionTest
+                 | receptor , "." , verbo , "(" , [ argumento ] , ")" ;
+accionTest       = receptorTest , "." , "test" , "(" , argumentoTest , ")" ;
+receptorTest     = "(" , "frf.zero" , ";" , "frf.parity" , ";" , "frf.carry(0)" , ";" , "frf.overflow(0)" , ")" ;
+argumentoTest    = operandoReg
+                 | "value" , operandoReg , "mask" , ( operandoReg | "bit:" , entero ) ;
+operandoReg      = "gpr" , entero , [ ":" , entero , [ ".." , entero ] ] ;
 
 accionPuerto     = "port" , "." , ( "outputIO" | "inputIO" ) , "("
                  , "address" , fuente , ( "value" | "into" ) , fuente , ")" ;
@@ -373,7 +381,7 @@ Para mantener el diseño honesto y evitar abstracciones inventadas sin respaldo 
 |---|---|
 | `FASM1xxx` | Errores léxicos o sintácticos (paréntesis, llaves, flujo *type-state* incompleto) |
 | `FASM2xxx` | Nombre de proyecto vs `.fproj`, duplicados, datos duros prohibidos dentro de `.execute(...)`, miembros inválidos de `.data` (`FASM2021`) y puerto desconocido (`FASM2013`) |
-| `FASM3xxx` | Mezcla inválida entre `bit` y `byte`, anchos o porciones incompatibles, nombres legacy prohibidos (`FASM3012`, incluido `loadAddress`, las magnitudes `Bit`/`Byte` y las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)`), sintaxis de corchetes retirada (`FASM3026`), posición de `.data` fuera de capacidad (`FASM3027`) e inmediatos/magnitudes fuera de rango (`FASM3024`) |
-| `FASM4xxx` | Verbo no válido para el receptor o miembro de `.data` fuera de `copy`, direccionamiento inválido, lectura de bandera indefinida en salto y operandos inválidos de `port.outputIO`/`port.inputIO` |
-| `FASM5xxx` | Desajuste en contrato de `ipr.flowCall`, lectura de registro invalidado tras llamada, contador de `flowLoop` o dirección/dato de puertos usados antes de ser cargados (`FASM5006`), pila desalineada |
+| `FASM3xxx` | Mezcla inválida entre `bit` y `byte`, anchos o porciones incompatibles (`FASM3022` también exige anchos iguales en `test(value … mask …)`), nombres legacy prohibidos (`FASM3012`, incluido `gprN.test(...)`, `loadAddress`, las magnitudes `Bit`/`Byte` y las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)`), sintaxis de corchetes retirada (`FASM3026`), posición de `.data` fuera de capacidad (`FASM3027`) e inmediatos/magnitudes fuera de rango (`FASM3024`, incluido `mask bit:N` fuera del rango físico) |
+| `FASM4xxx` | Verbo no válido para el receptor o miembro de `.data` fuera de `copy`, receptor/forma incorrectos para `test`, direccionamiento inválido, lectura de bandera indefinida (`FASM4012`) y operandos inválidos de `port.outputIO`/`port.inputIO` |
+| `FASM5xxx` | Desajuste en contrato de `ipr.flowCall`, lectura de registro invalidado tras llamada o de operando de `test` sin recargar (`FASM5003`), contador de `flowLoop` o registro de `test`/dirección/dato de puertos usados antes de ser cargados (`FASM5006`), pila desalineada |
 | `FASM9xxx` | Error interno del compilador |

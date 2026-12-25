@@ -36,6 +36,8 @@ public interface IEditorViewModel
     ObservableCollection<QuickFixAction> QuickFixActions { get; }
     void ApplyQuickFix(QuickFixAction action);
 
+    void GenerateRoutineFromReference();
+
     // Documento y servicio de lenguaje
     ILanguageService LspServer { get; }
     string DocumentUri { get; }

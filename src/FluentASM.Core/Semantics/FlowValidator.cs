@@ -64,6 +64,11 @@ internal sealed class FlowValidator
 
         CheckInvalidatedReads(action);
 
+        if (action.Verb.Text == "test")
+        {
+            ValidateTestOperandsLoaded(action);
+        }
+
         if (action.Verb.Text is "outputIO" or "inputIO")
         {
             ValidatePortIoOperands(action);
@@ -156,7 +161,7 @@ internal sealed class FlowValidator
     {
         var inputs = new List<int>();
 
-        if (!TryReadContract(action.Arguments[0], out var contract))
+        if (!FlowContracts.TryRead(action.Arguments[0], out var contract))
         {
             Report(
                 DiagnosticIds.CallContractMismatch,
@@ -342,6 +347,26 @@ internal sealed class FlowValidator
         && left.View == right.View
         && string.Equals(left.Member, right.Member, StringComparison.Ordinal);
 
+    private void ValidateTestOperandsLoaded(ActionStatementSyntax action)
+    {
+        foreach (var operand in action.Arguments)
+        {
+            if (!RegisterModel.TryResolve(operand, out var reference) || !reference.IsGpr
+                || invalidated.Contains(reference.Index)
+                || loaded.Contains(reference.Index))
+            {
+                continue;
+            }
+
+            var token = SyntaxTraversal.FirstToken(operand);
+            diagnostics.Error(
+                DiagnosticIds.CallInputNotLoaded,
+                $"El operando '{reference.Display}' de 'test' se usa antes de ser cargado; inicialízalo antes de la prueba.",
+                token?.Location,
+                operand.Span);
+        }
+    }
+
     private void CheckInvalidatedReads(ActionStatementSyntax action)
     {
         var references = new List<RegisterReference>();
@@ -355,7 +380,7 @@ internal sealed class FlowValidator
         }
         else if (action.Verb.Text == "flowCall")
         {
-            if (TryReadContract(action.Arguments[0], out var contract) && contract.Inputs is { } inputs)
+            if (FlowContracts.TryRead(action.Arguments[0], out var contract) && contract.Inputs is { } inputs)
             {
                 foreach (var input in inputs)
                 {
@@ -701,61 +726,12 @@ internal sealed class FlowValidator
             token?.Location ?? routine.Definition.Name?.Location,
             token?.Span ?? routine.Definition.Span);
 
-    private static bool TryReadContract(ExpressionSyntax expression, out CallContract contract)
-    {
-        switch (expression)
-        {
-            case IdentifierExpressionSyntax identifier:
-                contract = new CallContract(identifier.Identifier, null, null, ShortForm: true);
-                return true;
-
-            case LambdaExpressionSyntax { Body: FluentChainBodySyntax chain }:
-                Token? target = null;
-                IReadOnlyList<ExpressionSyntax>? inputs = null;
-                ExpressionSyntax? output = null;
-
-                foreach (var call in chain.Calls)
-                {
-                    switch (call.Name.Text)
-                    {
-                        case "target" when call.Arguments.Count == 1
-                            && call.Arguments[0] is IdentifierExpressionSyntax name:
-                            target = name.Identifier;
-                            break;
-
-                        case "inputs":
-                            inputs = call.Arguments;
-                            break;
-
-                        case "output" when call.Arguments.Count == 1:
-                            output = call.Arguments[0];
-                            break;
-
-                        default:
-                            break;
-                    }
-                }
-
-                contract = new CallContract(target, inputs, output, ShortForm: false);
-                return target is not null;
-
-            default:
-                contract = default;
-                return false;
-        }
-    }
-
     private readonly record struct CallOutcome(
         bool Found,
         bool Valid,
         IReadOnlyList<int> Inputs,
         int OutputIndex);
 
-    private readonly record struct CallContract(
-        Token? Target,
-        IReadOnlyList<ExpressionSyntax>? Inputs,
-        ExpressionSyntax? Output,
-        bool ShortForm);
 }
 
 

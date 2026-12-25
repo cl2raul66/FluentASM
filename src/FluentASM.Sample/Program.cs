@@ -46,6 +46,10 @@ internal static class Program
     /// <summary>Nombre de la .img generada para el arranque de QEMU del sample bitExtract.</summary>
     private const string BitExtractBootImageName = "bitExtractSerial.img";
 
+    private const string TestSerialSample = "testSerial.fasm";
+
+    private const string TestSerialBootImageName = "testSerial.img";
+
     /// <summary>Marca serie que debe emitir el kernel de <c>bitExtractSerial.fasm</c>.</summary>
     private const string BitExtractSerialMarker = "hola";
 
@@ -65,6 +69,8 @@ internal static class Program
         ("bitExtract + add(bit:N)", "bitExtractDemo.fasm"),
         ("bitExtract serie COM1", "bitExtractSerial.fasm"),
         ("E/S por puertos (IN/OUT)", "portIoDemo.fasm"),
+        ("test explícito sobre frf", "testExplicito.fasm"),
+        ("test y terminación por NUL", "testSerial.fasm"),
     ];
 
     /// <summary>
@@ -152,6 +158,13 @@ internal static class Program
             0x00,
             "FA BA F8 03 00 00 66 BA F8 02 31 C0 E6 20 66 E7 20 E7 20 EE 66 EF EF "
             + "E4 60 66 E5 60 E5 60 EC 66 ED ED F4"),
+        (
+            "imagen test explícito (registros, inmediatos y REX)",
+            "testExplicito.fasm",
+            0x00,
+            "31 C0 31 C9 45 31 C0 48 85 C0 84 C0 66 85 C0 85 C0 84 E4 84 C8 "
+            + "A8 20 A8 01 41 F6 C0 20 66 A9 20 00 66 F7 C1 20 00 A9 00 00 00 80 "
+            + "48 A9 00 00 00 40 48 F7 C1 00 00 00 40 A9 00 00 00 80 F7 C1 00 00 00 80 C3"),
     ];
 
     /// <summary>Caso negativo de layout: <c>LOOP</c> no admite forma cercana.</summary>
@@ -200,9 +213,33 @@ internal static class Program
             return 2;
         }
 
+        if (args.Length == 1 && string.Equals(args[0], "--test-0040", StringComparison.Ordinal))
+        {
+            return RunTest0040Suite();
+        }
+
         return args.Length == 1
             ? AnalyzeFile(Path.GetFullPath(args[0]), showTokens: true)
             : RunSuite();
+    }
+
+    private static int RunTest0040Suite()
+    {
+        var directory = ResolveSamplesDirectory();
+        if (directory is null)
+        {
+            Console.Error.WriteLine("No se encontró el directorio 'samples'.");
+            return 2;
+        }
+
+        int diagnosticFailures = CheckTestDiagnostics();
+        var image = ImageSamples.Single(sample => sample.File == "testExplicito.fasm");
+        int imageFailures = CheckImage(
+            Path.Combine(directory, image.File),
+            image.EntryOffset,
+            image.Hex);
+        var (bootFailures, _) = CheckTestSerialBoot(directory);
+        return diagnosticFailures + imageFailures + bootFailures == 0 ? 0 : 1;
     }
 
     private static int RunSuite()
@@ -248,6 +285,8 @@ internal static class Program
             }
         }
 
+        negativeFailures += CheckTestDiagnostics();
+
         var scaffoldFailures = CheckScaffolding();
         var imageFailures = CheckImages(directory);
 
@@ -257,7 +296,8 @@ internal static class Program
         var executionFailures = CheckExecution(directory);
         var (bootFailures, qemuStatus) = CheckBootImage(directory);
         var (bitExtractBootFailures, bitExtractQemuStatus) = CheckBitExtractBoot(directory);
-        bootFailures += bitExtractBootFailures;
+        var (testBootFailures, testQemuStatus) = CheckTestSerialBoot(directory);
+        bootFailures += bitExtractBootFailures + testBootFailures;
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 72));
@@ -270,11 +310,13 @@ internal static class Program
             && executionFailures == 0
             && bootFailures == 0)
         {
-            var qemuSummary = (qemuStatus, bitExtractQemuStatus) switch
+            var qemuSummary = (qemuStatus, bitExtractQemuStatus, testQemuStatus) switch
             {
-                (QemuStatus.Verified, QemuStatus.Verified) =>
-                    "arranques reales en QEMU con -cpu max ('A' y 'hola' por COM1)",
-                _ when qemuStatus is QemuStatus.Skipped || bitExtractQemuStatus is QemuStatus.Skipped =>
+                (QemuStatus.Verified, QemuStatus.Verified, QemuStatus.Verified) =>
+                    "arranques reales en QEMU con -cpu max ('A', 'hola' y fin por NUL vía test por COM1)",
+                _ when qemuStatus is QemuStatus.Skipped
+                    || bitExtractQemuStatus is QemuStatus.Skipped
+                    || testQemuStatus is QemuStatus.Skipped =>
                     "QEMU no instalado: rutas y comandos impresos para probar las .img",
                 _ => "arranques reales en QEMU con -cpu max",
             };
@@ -289,7 +331,7 @@ internal static class Program
                 + "1/1 workspace publicado con mapa coherente y sin artefactos en las partes; "
                 + $"{ExecutionSamples.Length}/{ExecutionSamples.Length} rutinas ejecutadas en memoria con el gpr0 esperado; "
                 + "1/1 imagen bare metal rechazada; "
-                + $"2/2 imágenes .img booteables deterministas; {qemuSummary}.");
+                + $"3/3 imágenes .img booteables deterministas; {qemuSummary}.");
             return 0;
         }
 
@@ -486,6 +528,115 @@ internal static class Program
             $"  Diagnósticos semánticos: {result.Diagnostics.Count} "
             + $"({(result.Success ? "0 errores" : "con errores")}), "
             + $"contratos flowCall verificados: {result.ContractsVerified}.");
+    }
+
+    private static int CheckTestDiagnostics()
+    {
+        WriteBanner("FASM 0040 — diagnósticos de test explícito");
+        const string flags = "(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test";
+        var cases = new (string Title, string Body, string ExpectedId)[]
+        {
+            ("sintaxis legacy", $"gpr0.copy(defaultValue)\\n                    gpr0.test(gpr0)\\n                    ipr.flowStackJump()", DiagnosticIds.LegacyName),
+            ("tupla receptora incompleta", $"gpr0.copy(defaultValue)\\n                    (frf.zero).test(gpr0)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidVerb),
+            ("mask sin value", $"gpr0.copy(defaultValue)\\n                    {flags}(mask gpr0)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidVerb),
+            ("anchos incompatibles", $"gpr0.copy(defaultValue)\\n                    gpr1.copy(defaultValue)\\n                    {flags}(value gpr0:8 mask gpr1:16)\\n                    ipr.flowStackJump()", DiagnosticIds.WidthMismatch),
+            ("bit fuera de rango de byte", $"gpr0.copy(defaultValue)\\n                    {flags}(value gpr0:8 mask bit:8)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidMagnitude),
+            ("bit 32 no representable en 64 bits", $"gpr0.copy(defaultValue)\\n                    {flags}(value gpr0 mask bit:32)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidMagnitude),
+            ("conflicto AH + REX", $"gpr0.copy(defaultValue)\\n                    gpr8.copy(defaultValue)\\n                    {flags}(value gpr0:8..15 mask gpr8:8)\\n                    ipr.flowStackJump()", DiagnosticIds.High8Low8Conflict),
+            ("registro no cargado", $"{flags}(gpr0)\\n                    ipr.flowStackJump()", DiagnosticIds.CallInputNotLoaded),
+            ("máscara no cargada", $"gpr0.copy(defaultValue)\\n                    {flags}(value gpr0 mask gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.CallInputNotLoaded),
+            ("AF indefinida después de test", $"gpr0.copy(defaultValue)\\n                    {flags}(gpr0)\\n                    ipr.flowJump(@fin if frf.adjust)\\n                @fin:\\n                    ipr.flowStackJump()", DiagnosticIds.UndefinedFlag),
+        };
+
+        var failures = 0;
+        foreach (var (title, body, expectedId) in cases)
+        {
+            string normalizedBody = body.Replace("\\n", Environment.NewLine, StringComparison.Ordinal);
+            var source = $$"""
+                testDiagnostic
+                    .execute(ex -> {
+                        ex.routines(rt -> {
+                            rt.define(d -> {
+                                d.id(main)
+                                d.run(() -> {
+                {{normalizedBody}}
+                                })
+                            })
+                        })
+                    })
+                    .initialize()
+                """;
+            var parse = Parser.Parse(Lexer.Tokenize(source, $"<test-{title}>"));
+            _ = SemanticAnalyzer.Analyze(parse.Root, parse.Diagnostics);
+            bool found = parse.Diagnostics.Any(diagnostic => diagnostic.Id == expectedId);
+            Console.WriteLine($"  {(found ? "OK" : "FALLO")} — {title}: esperado {expectedId}; recibido {string.Join(", ", parse.Diagnostics.Select(diagnostic => diagnostic.Id + ": " + diagnostic.Message).Distinct())}.");
+            if (!found)
+            {
+                failures++;
+            }
+        }
+
+        var invalidatedSource = """
+            testInvalidated
+                .execute(ex -> {
+                    ex.routines(rt -> {
+                        rt.define(d -> {
+                            d.id(main)
+                            d.run(() -> {
+                                gpr1.copy(defaultValue)
+                                ipr.flowCall(c -> c.target(consume).inputs(gpr1))
+                                (frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(gpr1)
+                                ipr.flowStackJump()
+                            })
+                        })
+                        rt.define(d -> {
+                            d.id(consume)
+                            d.run((arg<byte:8>) -> {
+                                ipr.flowStackJump()
+                            })
+                        })
+                    })
+                })
+                .initialize()
+            """;
+        var invalidatedParse = Parser.Parse(Lexer.Tokenize(invalidatedSource, "<test-invalidated>"));
+        _ = SemanticAnalyzer.Analyze(invalidatedParse.Root, invalidatedParse.Diagnostics);
+        bool invalidatedFound = invalidatedParse.Diagnostics.Any(diagnostic => diagnostic.Id == DiagnosticIds.InvalidatedInputRead);
+        Console.WriteLine($"  {(invalidatedFound ? "OK" : "FALLO")} — operando invalidado tras flowCall: esperado {DiagnosticIds.InvalidatedInputRead}; recibido {string.Join(", ", invalidatedParse.Diagnostics.Select(diagnostic => diagnostic.Id).Distinct())}.");
+        if (!invalidatedFound)
+        {
+            failures++;
+        }
+
+        var definedFlagsSource = $$"""
+            testDefinedFlags
+                .execute(ex -> {
+                    ex.routines(rt -> {
+                        rt.define(d -> {
+                            d.id(main)
+                            d.run(() -> {
+                                gpr0.copy(defaultValue)
+                                {{flags}}(gpr0)
+                                ipr.flowJump(@fin if frf.carry)
+                                ipr.flowJump(@fin if frf.overflow)
+                            @fin:
+                                ipr.flowStackJump()
+                            })
+                        })
+                    })
+                })
+                .initialize()
+            """;
+        var definedFlagsParse = Parser.Parse(Lexer.Tokenize(definedFlagsSource, "<test-defined-flags>"));
+        _ = SemanticAnalyzer.Analyze(definedFlagsParse.Root, definedFlagsParse.Diagnostics);
+        bool flagsAreDefined = definedFlagsParse.Diagnostics.All(diagnostic => diagnostic.Id != DiagnosticIds.UndefinedFlag);
+        Console.WriteLine($"  {(flagsAreDefined ? "OK" : "FALLO")} — CF y OF quedan definidas en cero tras test (sin FASM4012).");
+        if (!flagsAreDefined)
+        {
+            failures++;
+        }
+
+        return failures;
     }
 
     private static int CheckExpectedDiagnostic(string path, string expectedId, int expectedLine, int expectedColumn)
@@ -1241,6 +1392,15 @@ internal static class Program
             BitExtractSerialSample,
             BitExtractBootImageName,
             BitExtractSerialMarker);
+
+    /// <summary>Arranca en QEMU el sample que usa <c>test</c> para detener la salida COM1 en NUL.</summary>
+    private static (int Failures, QemuStatus Status) CheckTestSerialBoot(string directory) =>
+        CheckBootImage(
+            directory,
+            "imagen bare metal: test detiene la salida COM1 en NUL",
+            TestSerialSample,
+            TestSerialBootImageName,
+            "hola");
 
     private static (int Failures, QemuStatus Status) CheckBootImage(
         string directory,

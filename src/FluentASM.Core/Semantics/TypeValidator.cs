@@ -51,6 +51,12 @@ internal sealed class TypeValidator
     {
         ArgumentNullException.ThrowIfNull(action);
 
+        if (action.Verb.Text == "test")
+        {
+            ValidateTest(action);
+            return;
+        }
+
         ValidateLiteralPolicy(action);
         ValidateVerbName(action.Verb);
         if (action.Verb.Text == "loadAddress"
@@ -90,6 +96,76 @@ internal sealed class TypeValidator
         ValidatePortIo(action);
         ValidateAddImmediate(action);
         ValidateBitExtract(action);
+    }
+
+    private void ValidateTest(ActionStatementSyntax action)
+    {
+        ValidateLiteralPolicy(action);
+        if (action.Arguments.Count is < 1 or > 2)
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                "Forma inválida en 'test': usa 'test(reg)' o 'test(value <reg> mask <reg|bit:N>)'.",
+                action.Verb.Location,
+                action.Span);
+            return;
+        }
+
+        ValidateValue(action.Arguments[0]);
+        if (action.Arguments.Count == 2
+            && action.Arguments[1] is not MagnitudeSyntax { Unit.Magnitude: MagnitudeKind.Bit })
+        {
+            ValidateValue(action.Arguments[1]);
+        }
+
+        if (!TryGetWidth(action.Arguments[0], out var valueBits))
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                "'test' solo admite registros gpr como operando de valor.",
+                SyntaxTraversal.FirstToken(action.Arguments[0])?.Location,
+                action.Arguments[0].Span);
+            return;
+        }
+
+        if (action.Arguments.Count == 2)
+        {
+            var mask = action.Arguments[1];
+            if (TryGetWidth(mask, out var maskBits))
+            {
+                if (valueBits != maskBits)
+                {
+                    diagnostics.Error(
+                        DiagnosticIds.WidthMismatch,
+                        $"Ancho incompatible en 'test': 'value' ({valueBits} bits) y 'mask' ({maskBits} bits) deben tener el mismo ancho.",
+                        SyntaxTraversal.FirstToken(mask)?.Location,
+                        mask.Span);
+                }
+            }
+            else if (mask is MagnitudeSyntax { Unit.Magnitude: MagnitudeKind.Bit } magnitude)
+            {
+                var bitIndex = magnitude.Size.IntegerValue;
+                var maxBit = valueBits == 64 ? 31 : valueBits - 1;
+                if (bitIndex < 0 || bitIndex > maxBit)
+                {
+                    diagnostics.Error(
+                        DiagnosticIds.InvalidMagnitude,
+                        $"Índice de bit 'bit:{bitIndex}' fuera de rango para 'test' en {valueBits} bits (máximo 'bit:{maxBit}'). Para bits 32..63 en 64 bits usa 'testBit(bit:{bitIndex})' o una máscara en registro.",
+                        magnitude.Size.Location,
+                        magnitude.Span);
+                }
+            }
+            else
+            {
+                diagnostics.Error(
+                    DiagnosticIds.InvalidVerb,
+                    "La máscara de 'test' debe ser un registro del mismo ancho o una magnitud 'bit:N'.",
+                    SyntaxTraversal.FirstToken(mask)?.Location,
+                    mask.Span);
+            }
+        }
+
+        ValidateHigh8Low8Conflict(action);
     }
 
     private static bool IsPortIo(ActionStatementSyntax action) =>

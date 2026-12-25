@@ -710,7 +710,9 @@ public sealed class Parser
             return new ActionStatementSyntax(receiver, verb, widthlessArguments, SpanFrom(start));
         }
 
-        var callArguments = ParseArgumentList();
+        var callArguments = verb.Text == "test"
+            ? ParseTestArguments(verb)
+            : ParseArgumentList();
         return new ActionStatementSyntax(receiver, verb, callArguments, SpanFrom(start));
     }
 
@@ -718,6 +720,68 @@ public sealed class Parser
     /// Analiza los operandos multinomios de <c>bitExtract</c>:
     /// <c>(from origen control posicion)</c>.
     /// </summary>
+    /// <summary>Analiza las formas de <c>test(reg)</c> y <c>test(value reg mask fuente)</c>.</summary>
+    private IReadOnlyList<ExpressionSyntax> ParseTestArguments(Token verb)
+    {
+        var arguments = new List<ExpressionSyntax>();
+        if (!Match(TokenKind.OpenParen))
+        {
+            Error(DiagnosticIds.SyntaxUnexpectedToken, "Se esperaba '(' tras 'test'.", Current);
+            return arguments;
+        }
+
+        if (MatchContextualWord("value"))
+        {
+            arguments.Add(ParseExpression());
+            if (MatchContextualWord("mask"))
+            {
+                arguments.Add(ParseExpression());
+            }
+            else
+            {
+                Error(
+                    DiagnosticIds.InvalidVerb,
+                    "Forma inválida en 'test': usa 'test(reg)' o 'test(value <reg> mask <reg|bit:N>)'.",
+                    Current);
+            }
+        }
+        else if (!Check(TokenKind.CloseParen))
+        {
+            arguments.Add(ParseExpression());
+        }
+
+        if (Match(TokenKind.Comma))
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "'test' no admite operandos separados por coma; usa las cláusulas 'value' y 'mask'.",
+                tokens[Math.Max(0, index - 1)]);
+            while (!IsAtEnd && !Check(TokenKind.CloseParen))
+            {
+                ParseExpression();
+                if (!Match(TokenKind.Comma))
+                {
+                    break;
+                }
+            }
+        }
+
+        if (!Check(TokenKind.CloseParen))
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "Forma inválida en 'test': usa 'test(reg)' o 'test(value <reg> mask <reg|bit:N>)'.",
+                Current);
+            while (!IsAtEnd && !Check(TokenKind.CloseParen))
+            {
+                Advance();
+            }
+        }
+
+        Expect(TokenKind.CloseParen, "')'");
+        return arguments;
+    }
+
     private IReadOnlyList<ExpressionSyntax> ParseBitExtractArguments(Token verb)
     {
         var arguments = new List<ExpressionSyntax>();
@@ -870,11 +934,18 @@ public sealed class Parser
         if (Check(TokenKind.OpenParen))
         {
             Advance();
-            var high = ParseChainExpression();
+            var members = new List<ExpressionSyntax> { ParseTupleMember() };
             Expect(TokenKind.Semicolon, "';'");
-            var low = ParseChainExpression();
+            members.Add(ParseTupleMember());
+            while (Match(TokenKind.Semicolon))
+            {
+                members.Add(ParseTupleMember());
+            }
+
             Expect(TokenKind.CloseParen, "')'");
-            return new RegisterPairSyntax(high, low, SpanFrom(start));
+            return members.Count == 2
+                ? new RegisterPairSyntax(members[0], members[1], SpanFrom(start))
+                : new EffectTupleSyntax(members, SpanFrom(start));
         }
 
         if (Check(TokenKind.Port))
@@ -903,6 +974,19 @@ public sealed class Parser
         }
 
         return ParseChainExpression(stopAtCall: true);
+    }
+
+    private ExpressionSyntax ParseTupleMember()
+    {
+        var start = Current.Span.Start;
+        var target = ParseChainExpression();
+        if (!Check(TokenKind.OpenParen))
+        {
+            return target;
+        }
+
+        var arguments = ParseArgumentList();
+        return new MemberInvocationSyntax(target, arguments, SpanFrom(start));
     }
 
     private ExpressionSyntax ParseChainExpression(bool stopAtCall = false)

@@ -744,6 +744,8 @@ internal static class ContextualCompletionProvider
 
         switch (method)
         {
+            case "test" when IsCanonicalTestTuple(tokens, openerIndex):
+                return CompletionAnalysis.Argument(prefix, scope, "test", method, "frf · test");
             case "target" when receiver == "c" && flowCall:
                 return CompletionAnalysis.FlowTarget(prefix, scope, "flowCall · target");
             case "flowCall" when receiver == "ipr":
@@ -1038,6 +1040,11 @@ internal static class ContextualCompletionProvider
         {
             candidates.Add(CreateParameterCandidate(parameter));
         }
+
+        candidates.Add(CreateTestKeywordCandidate(
+            "test sobre frf",
+            "(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test($0)",
+            "Prueba lógica sin escritura en GPR; actualiza ZF/PF y limpia CF/OF"));
 
         return candidates
             .GroupBy(candidate => candidate.Label, StringComparer.Ordinal)
@@ -2192,9 +2199,10 @@ internal static class ContextualCompletionProvider
             "fillBlock" => CreateFillBlockArgumentCandidates(),
             "conditionalCopy" =>
                 CreateConditionalCopyArgumentCandidates(snapshot, analysis),
+            "test" => CreateTestCandidates(snapshot, analysis),
             "exchange" or
             "add" or "sub" or "addWithCarry" or "subWithBorrow" or
-            "compare" or "and" or "or" or "xor" or "test" =>
+            "compare" or "and" or "or" or "xor" =>
                 CreateValueOperandCandidates(snapshot, analysis),
             "multiply" or "divide" =>
                 CreatePairOperandCandidates(),
@@ -2210,6 +2218,220 @@ internal static class ContextualCompletionProvider
             "flowLoop" => CreateLabelCandidates(analysis),
             _ => Array.Empty<Candidate>(),
         };
+    }
+
+    private static IReadOnlyList<Candidate> CreateTestCandidates(
+        DocumentSnapshot snapshot,
+        CompletionAnalysis analysis)
+    {
+        IReadOnlyList<Token> tokens = snapshot.LexResult.Tokens;
+        int opener = FindTestArgumentOpener(tokens, analysis.Prefix.EndOffset);
+        if (opener < 0)
+        {
+            return Array.Empty<Candidate>();
+        }
+
+        var written = tokens
+            .Where(token => token.Span.Start >= tokens[opener].Span.End
+                && token.Span.End <= analysis.Prefix.StartOffset)
+            .ToArray();
+        if (written.Length == 0)
+        {
+            var candidates = new List<Candidate>
+            {
+                CreateTestKeywordCandidate("value", "value $0 mask bit:0", "valor de la prueba; forma con máscara"),
+            };
+            candidates.AddRange(CreateTestRegisterCandidates(width: null, valueRegister: null, valueWidth: 0, valueHigh8: false));
+            return candidates;
+        }
+
+        if (!string.Equals(written[0].Text, "value", StringComparison.Ordinal))
+        {
+            return Array.Empty<Candidate>();
+        }
+
+        if (written.Length == 1)
+        {
+            return CreateTestRegisterCandidates(width: null, valueRegister: null, valueWidth: 0, valueHigh8: false);
+        }
+
+        int valueWidth = ParseTestValueWidth(written);
+        if (written.Any(token => string.Equals(token.Text, "mask", StringComparison.Ordinal)))
+        {
+            int maskIndex = Array.FindIndex(written, token => string.Equals(token.Text, "mask", StringComparison.Ordinal));
+            if (maskIndex == written.Length - 1)
+            {
+                bool valueHigh8 = written.Any(token => token.Kind == TokenKind.DotDot)
+                    && written.Any(token => string.Equals(token.Text, "8", StringComparison.Ordinal));
+                return CreateTestRegisterCandidates(valueWidth > 0 ? valueWidth : null, written.Skip(1).FirstOrDefault(), valueWidth, valueHigh8);
+            }
+
+            return Array.Empty<Candidate>();
+        }
+
+        return [CreateTestKeywordCandidate("mask", "mask $0", "máscara del mismo ancho o bit:N")];
+    }
+
+    private static int FindTestArgumentOpener(IReadOnlyList<Token> tokens, int offset)
+    {
+        for (int index = tokens.Count - 2; index >= 1; index--)
+        {
+            if (tokens[index].Span.Start >= offset
+                || !string.Equals(tokens[index].Text, "test", StringComparison.Ordinal)
+                || tokens[index + 1].Kind != TokenKind.OpenParen)
+            {
+                continue;
+            }
+
+            return IsCanonicalTestTuple(tokens, index + 1) ? index + 1 : -1;
+        }
+
+        return -1;
+    }
+
+    private static bool IsCanonicalTestTuple(IReadOnlyList<Token> tokens, int argumentOpener)
+    {
+        int methodIndex = argumentOpener - 1;
+        if (methodIndex < 2
+            || !string.Equals(tokens[methodIndex].Text, "test", StringComparison.Ordinal)
+            || tokens[methodIndex - 1].Kind != TokenKind.Dot
+            || tokens[methodIndex - 2].Kind != TokenKind.CloseParen)
+        {
+            return false;
+        }
+
+        int tupleOpener = FindMatchingOpener(
+            tokens,
+            methodIndex - 2,
+            TokenKind.OpenParen,
+            TokenKind.CloseParen);
+        if (tupleOpener < 0)
+        {
+            return false;
+        }
+
+        string tuple = string.Concat(tokens
+            .Skip(tupleOpener)
+            .Take(methodIndex - tupleOpener - 1)
+            .Select(token => token.Text));
+        return tuple == "(frf.zero;frf.parity;frf.carry(0);frf.overflow(0))";
+    }
+
+    private static int ParseTestValueWidth(IReadOnlyList<Token> written)
+    {
+        if (written.Count < 2 || !RegisterModel.TryGetGprIndex(written[1].Text, out _))
+        {
+            return 0;
+        }
+
+        if (written.Count < 4 || written[2].Kind != TokenKind.Colon
+            || written[3].Kind != TokenKind.Integer)
+        {
+            return 64;
+        }
+
+        if (written[3].IntegerValue == 8
+            && written.Count >= 6
+            && written[4].Kind == TokenKind.DotDot
+            && written[5].IntegerValue == 15)
+        {
+            return 8;
+        }
+
+        return written[3].IntegerValue is 8 or 16 or 32
+            ? (int)written[3].IntegerValue
+            : 0;
+    }
+
+    private static IReadOnlyList<Candidate> CreateTestRegisterCandidates(int? width, Token? valueRegister, int valueWidth, bool valueHigh8)
+    {
+        var candidates = new List<Candidate>();
+        foreach (GprDescriptor gpr in LanguageCatalog.Gprs)
+        {
+            foreach (RegisterViewDescriptor view in gpr.ValidViews)
+            {
+                if (width.HasValue && view.Bits != width.Value)
+                {
+                    continue;
+                }
+
+                string label = gpr.Name + view.Suffix;
+                if (valueRegister is not null
+                    && !IsTestRegisterPairCompatible(valueRegister, valueWidth, valueHigh8, label))
+                {
+                    continue;
+                }
+
+                if (LspCatalog.TryGetItem(label, out LspCompletionItem item))
+                {
+                    candidates.Add(FromCatalog(item, label, label, label, "Registros", "01_" + label, "Registros"));
+                }
+            }
+        }
+
+        if (width.HasValue)
+        {
+            int maxBit = width.Value == 64 ? 31 : width.Value - 1;
+            for (int index = 0; index <= maxBit; index++)
+            {
+                string bit = "bit:" + index;
+                candidates.Add(CreateTestKeywordCandidate(bit, bit, $"Máscara de un bit (ancho {width.Value})"));
+            }
+        }
+
+        return candidates;
+    }
+
+    private static bool IsTestRegisterPairCompatible(
+        Token valueRegister,
+        int valueWidth,
+        bool valueHigh8,
+        string maskName)
+    {
+        if (!RegisterModel.TryGetGprIndex(valueRegister.Text, out int valueIndex)
+            || !RegisterModel.TryGetGprIndex(maskName, out int maskIndex))
+        {
+            return true;
+        }
+
+        bool maskHigh8 = maskName.EndsWith(":8..15", StringComparison.Ordinal);
+        bool maskLow8 = maskName.EndsWith(":8", StringComparison.Ordinal) && !maskHigh8;
+        if (valueHigh8)
+        {
+            return maskIndex < 8
+                && !(maskLow8 && maskIndex is >= 4 and <= 7);
+        }
+
+        if (!maskHigh8)
+        {
+            return true;
+        }
+
+        return valueWidth != 64
+            && valueIndex < 8
+            && !(valueWidth == 8 && valueIndex is >= 4 and <= 7);
+    }
+
+    private static Candidate CreateTestKeywordCandidate(string label, string insertion, string detail)
+    {
+        var metadata = new FluentItemMetadata(
+            "test",
+            "(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(...) ",
+            detail,
+            "registros gpr cargados",
+            "frf.zero, frf.parity, frf.carry=0, frf.overflow=0",
+            string.Empty,
+            "ZF/PF calculadas; CF/OF=0");
+        return new Candidate(
+            label,
+            label == "value" || label == "mask" ? CompletionItemKind.Keyword : CompletionItemKind.Value,
+            detail,
+            MarkupContent.Markdown(detail),
+            insertion,
+            label,
+            "test",
+            "00_" + label,
+            metadata);
     }
 
     private static IReadOnlyList<Candidate> CreateCopyArgumentCandidates(

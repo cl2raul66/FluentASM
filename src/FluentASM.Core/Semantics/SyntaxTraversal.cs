@@ -69,6 +69,8 @@ internal static class SyntaxTraversal
         NamedPortSyntax port => port.PortKeyword,
         SizedAccessSyntax sized => FirstToken(sized.Source) ?? sized.Capacity.Unit,
         RegisterPairSyntax pair => FirstToken(pair.High),
+        EffectTupleSyntax tuple => tuple.Members.Count > 0 ? FirstToken(tuple.Members[0]) : null,
+        MemberInvocationSyntax invocation => FirstToken(invocation.Target),
         ConditionalExpressionSyntax conditional => FirstToken(conditional.Value),
         _ => null,
     };
@@ -161,6 +163,23 @@ internal static class SyntaxTraversal
             case RegisterPairSyntax pair:
                 yield return pair.High;
                 yield return pair.Low;
+                break;
+
+            case EffectTupleSyntax tuple:
+                foreach (var member in tuple.Members)
+                {
+                    yield return member;
+                }
+
+                break;
+
+            case MemberInvocationSyntax invocation:
+                yield return invocation.Target;
+                foreach (var argument in invocation.Arguments)
+                {
+                    yield return argument;
+                }
+
                 break;
 
             case ConditionalExpressionSyntax conditional:
