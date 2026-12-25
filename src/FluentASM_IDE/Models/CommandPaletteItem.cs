@@ -19,6 +19,12 @@ public partial class CommandPaletteItem : ObservableObject, ICommandPaletteItem
     public CommandContext Context { get; set; } = CommandContext.Always;
 
     /// <summary>
+    /// Indica si la visibilidad depende además de un contexto LSP por posición
+    /// (por ejemplo, una referencia de rutina bajo el caret).
+    /// </summary>
+    public bool RequiresCaretContext { get; set; }
+
+    /// <summary>
     /// Indica si el comando puede ejecutarse con el contexto actual.
     /// </summary>
     public bool IsApplicable(bool hasProject, bool hasDocument) => Context switch

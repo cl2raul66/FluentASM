@@ -22,6 +22,7 @@ namespace FluentASM_IDE.ViewModels;
 public partial class CommandPaletteViewModel : UiThreadRecipient,
     IRecipient<DocumentUriChangedMessage>,
     IRecipient<DocumentStateChangedMessage>,
+    IRecipient<CursorPositionChangedMessage>,
     IRecipient<ProjectPresentationChangedMessage>,
     IRecipient<ThemeChangedMessage>,
     IRecipient<StatusDockViewModeChangedMessage>
@@ -31,9 +32,12 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
     private readonly ILanguageService _languageService;
     private readonly IncidentRecorder _incidentRecorder;
     private readonly Dictionary<string, int> _usageCounts = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _contextualCommands = new(StringComparer.Ordinal);
     private string _documentUri = "file:///";
     private bool _hasProject;
     private bool _hasDocument;
+    private int _caretLine = 1;
+    private int _caretColumn = 1;
     private CommandPaletteItem? _statusDockViewCommand;
 
     [ObservableProperty]
@@ -65,6 +69,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
     /// <summary>Abre la paleta de comandos (Ctrl+/).</summary>
     public void OpenCommands()
     {
+        RefreshContextualCommands();
         CommandQuery = "/";
         FilterCommands(CommandQuery);
         IsOpen = true;
@@ -74,6 +79,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
     /// <summary>Abre la paleta con un prefijo ya escrito (por ejemplo, «/»).</summary>
     public void OpenWithPrefix(string prefix)
     {
+        RefreshContextualCommands();
         CommandQuery = prefix;
         FilterCommands(CommandQuery);
         IsOpen = true;
@@ -140,6 +146,25 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         return true;
     }
 
+    private void RefreshContextualCommands()
+    {
+        _contextualCommands.Clear();
+        if (!_hasDocument)
+        {
+            return;
+        }
+
+        var caret = new Position(Math.Max(0, _caretLine - 1), Math.Max(0, _caretColumn - 1));
+        foreach (ContextualCommand command in _languageService.GetContextualCommands(_documentUri, caret))
+        {
+            _contextualCommands.Add(command.Name);
+        }
+    }
+
+    private bool IsCommandVisible(CommandPaletteItem command) =>
+        command.IsApplicable(_hasProject, _hasDocument)
+        && (!command.RequiresCaretContext || _contextualCommands.Contains(command.Command));
+
     private static string BuildUnavailableMessage(string command) => command switch
     {
         ShellCommands.Build => "Compilación no disponible: abre un proyecto FluentASM.",
@@ -149,6 +174,8 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         "/revalidate" => "Revalidación no disponible: no hay documento activo.",
         "/outline" or ShellCommands.Symbols =>
             "Navegación de símbolos no disponible: no hay documento activo.",
+        ShellCommands.GenerateRoutineFromReference =>
+            "Generación de rutinas no disponible: sitúa el cursor sobre el nombre de una rutina faltante.",
         _ => $"El comando {command} no está disponible en este contexto."
     };
 
@@ -228,7 +255,16 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
     void IRecipient<DocumentUriChangedMessage>.Receive(DocumentUriChangedMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        RunOnUiThread(() => _documentUri = message.DocumentUri);
+        RunOnUiThread(() =>
+        {
+            _documentUri = message.DocumentUri;
+            _contextualCommands.Clear();
+            if (IsOpen)
+            {
+                RefreshContextualCommands();
+                RefreshForContext();
+            }
+        });
     }
 
     void IRecipient<DocumentStateChangedMessage>.Receive(DocumentStateChangedMessage message)
@@ -237,7 +273,30 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         RunOnUiThread(() =>
         {
             _hasDocument = message.HasDocument;
+            _contextualCommands.Clear();
+            if (IsOpen)
+            {
+                RefreshContextualCommands();
+            }
+
             RefreshForContext();
+        });
+    }
+
+    void IRecipient<CursorPositionChangedMessage>.Receive(CursorPositionChangedMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RunOnUiThread(() =>
+        {
+            _caretLine = message.Line;
+            _caretColumn = message.Column;
+            if (!IsOpen)
+            {
+                return;
+            }
+
+            RefreshContextualCommands();
+            FilterCommands(CommandQuery);
         });
     }
 
@@ -338,7 +397,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
 
         foreach (var command in AllCommands)
         {
-            if (!command.IsApplicable(_hasProject, _hasDocument))
+            if (!IsCommandVisible(command))
             {
                 continue;
             }
@@ -387,7 +446,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
                 continue;
             }
 
-            if (command.IsApplicable(_hasProject, _hasDocument) && !alreadyShown.Contains(command))
+            if (IsCommandVisible(command) && !alreadyShown.Contains(command))
             {
                 FilteredCommands.Add(command);
             }
@@ -398,7 +457,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
     {
         return AllCommands
             .Where(command => command.IsCommand
-                && command.IsApplicable(_hasProject, _hasDocument)
+                && IsCommandVisible(command)
                 && _usageCounts.GetValueOrDefault(command.Command) > 0)
             .OrderByDescending(command => _usageCounts.GetValueOrDefault(command.Command))
             .ThenBy(command => AllCommands.IndexOf(command))
@@ -555,6 +614,20 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "Ctrl+K, Ctrl+D",
             Category = "Comandos (/)",
             Icon = FluentIconKind.TextFormat,
+            IconColorHex = "#60CDFF",
+            IsActive = false,
+            IsCommand = true
+        });
+
+        AllCommands.Add(new CommandPaletteItem
+        {
+            Command = ShellCommands.GenerateRoutineFromReference,
+            Context = CommandContext.Document,
+            RequiresCaretContext = true,
+            Description = "Generar la rutina faltante referenciada bajo el cursor",
+            Shortcut = "",
+            Category = "Comandos (/)",
+            Icon = FluentIconKind.DocumentEdit,
             IconColorHex = "#60CDFF",
             IsActive = false,
             IsCommand = true

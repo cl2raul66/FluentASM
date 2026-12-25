@@ -161,7 +161,7 @@ internal sealed class FlowValidator
     {
         var inputs = new List<int>();
 
-        if (!TryReadContract(action.Arguments[0], out var contract))
+        if (!FlowContracts.TryRead(action.Arguments[0], out var contract))
         {
             Report(
                 DiagnosticIds.CallContractMismatch,
@@ -380,7 +380,7 @@ internal sealed class FlowValidator
         }
         else if (action.Verb.Text == "flowCall")
         {
-            if (TryReadContract(action.Arguments[0], out var contract) && contract.Inputs is { } inputs)
+            if (FlowContracts.TryRead(action.Arguments[0], out var contract) && contract.Inputs is { } inputs)
             {
                 foreach (var input in inputs)
                 {
@@ -726,61 +726,12 @@ internal sealed class FlowValidator
             token?.Location ?? routine.Definition.Name?.Location,
             token?.Span ?? routine.Definition.Span);
 
-    private static bool TryReadContract(ExpressionSyntax expression, out CallContract contract)
-    {
-        switch (expression)
-        {
-            case IdentifierExpressionSyntax identifier:
-                contract = new CallContract(identifier.Identifier, null, null, ShortForm: true);
-                return true;
-
-            case LambdaExpressionSyntax { Body: FluentChainBodySyntax chain }:
-                Token? target = null;
-                IReadOnlyList<ExpressionSyntax>? inputs = null;
-                ExpressionSyntax? output = null;
-
-                foreach (var call in chain.Calls)
-                {
-                    switch (call.Name.Text)
-                    {
-                        case "target" when call.Arguments.Count == 1
-                            && call.Arguments[0] is IdentifierExpressionSyntax name:
-                            target = name.Identifier;
-                            break;
-
-                        case "inputs":
-                            inputs = call.Arguments;
-                            break;
-
-                        case "output" when call.Arguments.Count == 1:
-                            output = call.Arguments[0];
-                            break;
-
-                        default:
-                            break;
-                    }
-                }
-
-                contract = new CallContract(target, inputs, output, ShortForm: false);
-                return target is not null;
-
-            default:
-                contract = default;
-                return false;
-        }
-    }
-
     private readonly record struct CallOutcome(
         bool Found,
         bool Valid,
         IReadOnlyList<int> Inputs,
         int OutputIndex);
 
-    private readonly record struct CallContract(
-        Token? Target,
-        IReadOnlyList<ExpressionSyntax>? Inputs,
-        ExpressionSyntax? Output,
-        bool ShortForm);
 }
 
 

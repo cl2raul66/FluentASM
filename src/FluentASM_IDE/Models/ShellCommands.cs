@@ -26,4 +26,7 @@ public static class ShellCommands
 
     /// <summary>Muestra el outline de símbolos (Ctrl+Shift+O).</summary>
     public const string Symbols = "/symbols";
+
+    /// <summary>Genera la rutina faltante referenciada bajo el cursor.</summary>
+    public const string GenerateRoutineFromReference = "/generate-routine-from-reference";
 }

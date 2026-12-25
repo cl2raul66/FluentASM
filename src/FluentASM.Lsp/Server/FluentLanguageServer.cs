@@ -1386,6 +1386,27 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         return actions;
     }
 
+    /// <inheritdoc />
+    public IReadOnlyList<ContextualCommand> GetContextualCommands(
+        string uri,
+        Position position,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            DocumentSnapshot? snapshot = store.GetSnapshot(uri, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return snapshot is null
+                ? Array.Empty<ContextualCommand>()
+                : ContextualCommandProvider.GetCommands(snapshot, position);
+        }
+        catch (OperationCanceledException)
+        {
+            return Array.Empty<ContextualCommand>();
+        }
+    }
+
     private static IEnumerable<LspCodeAction> GetTestMigrationActions(DocumentSnapshot snapshot)
     {
         var diagnostics = snapshot.Diagnostics
