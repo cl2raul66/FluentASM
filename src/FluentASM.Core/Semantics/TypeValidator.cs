@@ -26,7 +26,7 @@ internal sealed class TypeValidator
 
     private static readonly string[] SameWidthVerbs =
     [
-        "exchange", "add", "sub", "addWithCarry", "subWithBorrow",
+        "exchange", "sub", "subWithBorrow",
         "and", "or", "xor", "compare", "test", "conditionalCopy",
     ];
 
@@ -60,6 +60,12 @@ internal sealed class TypeValidator
         if (action.Verb.Text == "compare")
         {
             ValidateCompare(action);
+            return;
+        }
+
+        if (action.Verb.Text is "add" or "addWithCarry")
+        {
+            ValidateAdd(action);
             return;
         }
 
@@ -100,7 +106,6 @@ internal sealed class TypeValidator
         ValidateCopyOperands(action);
         ValidatePortCopy(action);
         ValidatePortIo(action);
-        ValidateAddImmediate(action);
         ValidateBitExtract(action);
     }
 
@@ -332,6 +337,14 @@ internal sealed class TypeValidator
             case RegisterPairSyntax pair:
                 ValidateReceiver(pair.High);
                 ValidateReceiver(pair.Low);
+                break;
+
+            case EffectTupleSyntax tuple:
+                foreach (var member in tuple.Members)
+                {
+                    ValidateReceiver(member);
+                }
+
                 break;
 
             case MagnitudeSyntax magnitude:
@@ -1256,33 +1269,103 @@ internal sealed class TypeValidator
     }
 
     /// <summary>
-    /// Valida la forma inmediata de <c>add</c>: <c>add(bit:N)</c> suma la
-    /// constante N al receptor con <c>ADD r/m, imm8</c>; N debe caber en un
-    /// inmediato de 8 bits con signo (bit:1…bit:127).
+    /// Valida los operandos de <c>add</c> (Decisión 0047): el inmediato
+    /// <c>bit:N</c> o <c>símbolo.value.length</c> dentro del límite físico del
+    /// destino, anchos iguales entre registros y conflicto <c>:8..15</c> + REX.
+    /// La forma del receptor, el orden <c>plus</c> y el uso de
+    /// <c>defaultValue</c> los diagnostica el validador de verbos
+    /// (<c>FASM3012</c>/<c>FASM4001</c>).
     /// </summary>
-    private void ValidateAddImmediate(ActionStatementSyntax action)
+    private void ValidateAdd(ActionStatementSyntax action)
     {
-        if (action.Verb.Text != "add"
-            || action.Arguments.Count != 1
-            || action.Arguments[0] is not MagnitudeSyntax magnitude)
+        ValidateLiteralPolicy(action);
+        if (action.Verb.Text == "addWithCarry" || action.Arguments.Count < 2)
         {
             return;
         }
 
-        RequireBit(magnitude, "el inmediato de 'add'");
-        if (!MagnitudeInfo.TryCreate(magnitude, out var info) || !info.IsBit)
+        int destinationBits = 64;
+        if (action.Receiver is EffectTupleSyntax { Members.Count: 6 } tuple)
         {
-            return;
+            ValidateReceiver(tuple.Members[0]);
+            foreach (var flag in tuple.Members.Skip(1))
+            {
+                ValidateReceiver(flag);
+            }
+
+            if (TryGetWidth(tuple.Members[0], out var width))
+            {
+                destinationBits = (int)width;
+            }
         }
 
-        if (info.Bits is < 1 or > 127)
+        var op2 = action.Arguments[1];
+        bool isAdc = action.Arguments.Count == 3;
+
+        if (op2 is MagnitudeSyntax magnitude)
+        {
+            // 'byte:N' ya se reporta con FASM3020 en el validador de verbos.
+            ValidateMagnitude(magnitude);
+            if (MagnitudeInfo.TryCreate(magnitude, out var info) && info.IsBit)
+            {
+                ValidateAddImmediateValue(info.Bits, destinationBits, isAdc, info.Display, magnitude);
+            }
+        }
+        else if (DataAccess.TryResolveLengthSource(op2, symbols, out var lengthSymbol))
+        {
+            ValidateValue(op2, allowCopySource: true);
+            ValidateAddImmediateValue(lengthSymbol.ByteSize, destinationBits, isAdc, lengthSymbol.ByteSize.ToString(), op2);
+        }
+        else
+        {
+            ValidateValue(op2);
+            if (TryGetWidth(action.Arguments[0], out var op1Bits)
+                && TryGetWidth(op2, out var op2Bits)
+                && op1Bits != op2Bits)
+            {
+                diagnostics.Error(
+                    DiagnosticIds.WidthMismatch,
+                    $"Anchos incompatibles en 'add': 'op1' ({op1Bits} bits) y 'op2' ({op2Bits} bits) "
+                    + "deben tener el mismo ancho.",
+                    SyntaxTraversal.FirstToken(op2)?.Location,
+                    op2.Span);
+            }
+        }
+
+        ValidateHigh8Low8Conflict(action);
+    }
+
+    /// <summary>
+    /// Comprueba el rango físico del inmediato de <c>ADD</c>/<c>ADC</c> según
+    /// el ancho del destino: 8 bits admite hasta 255; 16 hasta 65 535; 32 hasta
+    /// 4 294 967 295; y 64 bits hasta 2 147 483 647 (no existe
+    /// <c>ADD/ADC r64, imm64</c> y el signo de <c>imm32</c> se extiende).
+    /// El valor 0 solo es válido en <c>ADC</c> (<c>ADC r, 0</c>).
+    /// </summary>
+    private void ValidateAddImmediateValue(
+        long value,
+        int destinationBits,
+        bool isAdc,
+        string display,
+        ExpressionSyntax expression)
+    {
+        long max = destinationBits switch
+        {
+            8 => 255,
+            16 => 65_535,
+            32 => 4_294_967_295,
+            _ => 2_147_483_647,
+        };
+
+        if ((value == 0 && !isAdc) || value > max)
         {
             diagnostics.Error(
                 DiagnosticIds.InvalidMagnitude,
-                $"El inmediato de 'add' debe estar entre bit:1 y bit:127 (ADD r/m, imm8); "
-                + $"se encontró {info.Display}.",
-                magnitude.Unit.Location,
-                magnitude.Span);
+                $"El inmediato de 'add' en {destinationBits} bits debe estar entre "
+                + $"{(isAdc ? "0" : "1")} y {max} (0 solo en ADC; no existe ADD/ADC r64, imm64); "
+                + $"se encontró {display}.",
+                SyntaxTraversal.FirstToken(expression)?.Location,
+                expression.Span);
         }
     }
 
@@ -1491,6 +1574,14 @@ internal sealed class TypeValidator
             case RegisterPairSyntax pair:
                 CollectRegisters(pair.High, references);
                 CollectRegisters(pair.Low, references);
+                break;
+
+            case EffectTupleSyntax tuple:
+                foreach (var member in tuple.Members)
+                {
+                    CollectRegisters(member, references);
+                }
+
                 break;
 
             case ConditionalExpressionSyntax conditional:

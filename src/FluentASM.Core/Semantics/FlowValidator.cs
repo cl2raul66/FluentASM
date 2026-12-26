@@ -74,6 +74,11 @@ internal sealed class FlowValidator
             ValidateCompareOperandsLoaded(action);
         }
 
+        if (action.Verb.Text == "add")
+        {
+            ValidateAddOperandsLoaded(action);
+        }
+
         if (action.Verb.Text is "outputIO" or "inputIO")
         {
             ValidatePortIoOperands(action);
@@ -404,6 +409,39 @@ internal sealed class FlowValidator
         }
     }
 
+    /// <summary>
+    /// Exige que los operandos GPR de <c>add</c> estén cargados antes de la
+    /// suma (FASM5006). La lectura de un registro invalidado por
+    /// <c>ipr.flowCall(...)</c> ya la reporta <see cref="CheckInvalidatedReads"/>
+    /// (FASM5003) y no se duplica.
+    /// </summary>
+    private void ValidateAddOperandsLoaded(ActionStatementSyntax action)
+    {
+        if (action.Arguments.Count < 2)
+        {
+            return;
+        }
+
+        foreach (var operand in action.Arguments.Take(2))
+        {
+            if (!RegisterModel.TryResolve(operand, out var reference) || !reference.IsGpr
+                || reference.Index == 4
+                || invalidated.Contains(reference.Index)
+                || loaded.Contains(reference.Index))
+            {
+                continue;
+            }
+
+            var token = SyntaxTraversal.FirstToken(operand);
+            diagnostics.Error(
+                DiagnosticIds.CallInputNotLoaded,
+                $"El operando '{reference.Display}' de 'add' se usa antes de ser cargado; "
+                + "inicialízalo antes de la suma.",
+                token?.Location,
+                operand.Span);
+        }
+    }
+
     private void CheckInvalidatedReads(ActionStatementSyntax action)
     {
         var references = new List<RegisterReference>();
@@ -472,6 +510,14 @@ internal sealed class FlowValidator
                 CollectRegisters(pair.Low, references);
                 break;
 
+            case EffectTupleSyntax tuple:
+                foreach (var member in tuple.Members)
+                {
+                    CollectRegisters(member, references);
+                }
+
+                break;
+
             case ConditionalExpressionSyntax conditional:
                 CollectRegisters(conditional.Value, references);
                 break;
@@ -520,6 +566,18 @@ internal sealed class FlowValidator
 
         switch (verb)
         {
+            case "add":
+                // El receptor canónico es (dst; frf.zero; ...): el destino
+                // declarado en la tupla queda escrito tras ADD/ADC.
+                if (action.Receiver is EffectTupleSyntax { Members.Count: 6 } tuple
+                    && RegisterModel.TryResolve(tuple.Members[0], out var destination)
+                    && destination.IsGpr)
+                {
+                    Load(destination.Index);
+                }
+
+                break;
+
             case "multiply":
             case "divide":
                 Load(0);
@@ -770,5 +828,3 @@ internal sealed class FlowValidator
         int OutputIndex);
 
 }
-
-

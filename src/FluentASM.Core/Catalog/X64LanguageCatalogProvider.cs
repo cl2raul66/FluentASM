@@ -1,7 +1,4 @@
-using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Linq;
 using System.Reflection;
 using CoreDiagnostics = FluentASM.Core.Diagnostics;
 using CoreSemantics = FluentASM.Core.Semantics;
@@ -39,9 +36,8 @@ public static class X64LanguageCatalogProvider
         { "conditionalCopy", new VerbMeta { Description = "Copia condicional (CMOVcc)", Syntax = "target.conditionalCopy(source if frf.cond)", UsageContext = "Registro" } },
         { "copyBlock", new VerbMeta { Description = "Copia de bloque de memoria (REP MOVSB); sintaxis con corchetes retirada", Syntax = "(retirado en Fase 1; FASM3026)", UsageContext = "Memoria" } },
         { "fillBlock", new VerbMeta { Description = "Relleno de bloque de memoria (REP STOSB); sintaxis con corchetes retirada", Syntax = "(retirado en Fase 1; FASM3026)", UsageContext = "Memoria" } },
-        { "add", new VerbMeta { Description = "Suma aritmetica (ADD); admite inmediato bit:N (1..127)", Syntax = "target.add(source | bit:N)", UsageContext = "Registro o memoria" } },
+        { "add", new VerbMeta { Description = "Suma aritmetica unificada (ADD y ADC) sobre la tupla fisica de dst y cinco banderas de frf; admite registros, bit:N y simbolo.value.length", Syntax = "(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(op1 plus op2 [plus frf.carry])", UsageContext = "Tupla exacta de dst y las cinco banderas; op1 debe coincidir con dst en x64 (sin MOV oculto); 'plus frf.carry' en posicion final selecciona ADC; 'defaultValue' solo con plus frf.carry (ADC r, 0); sin byte:N ni lectura directa de .data; gpr4 (Stack) reservado a Stack.reserve/release; las formas antiguas gprN.add(...) y gprN.addWithCarry(...) se retiraron (FASM3012)" } },
         { "sub", new VerbMeta { Description = "Resta aritmetica (SUB)", Syntax = "target.sub(source)", UsageContext = "Registro o memoria" } },
-        { "addWithCarry", new VerbMeta { Description = "Suma con acarreo (ADC)", Syntax = "target.addWithCarry(source)", UsageContext = "Registro o memoria" } },
         { "subWithBorrow", new VerbMeta { Description = "Resta con prestamo (SBB)", Syntax = "target.subWithBorrow(source)", UsageContext = "Registro o memoria" } },
         { "compare", new VerbMeta { Description = "Comparacion aritmetica (CMP) sobre la tupla explicita de frf; calcula op1 - op2 sin escribir ningun GPR", Syntax = "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(op1 with op2)", UsageContext = "Tupla exacta de las cinco banderas; ambos operandos son gpr de solo lectura del mismo ancho y con 'with' se fija el orden de la resta (op1 - op2, por lo que frf.below equivale a op1 < op2); la forma antigua gprN.compare(...) se retiro (FASM3012); para comprobar cero usa test(gprN)" } },
         { "increment", new VerbMeta { Description = "Incremento (INC)", Syntax = "target.increment()", UsageContext = "Registro o memoria" } },
@@ -113,6 +109,7 @@ public static class X64LanguageCatalogProvider
         { "value", new ContextualKeywordMeta { Description = "Palabra contextual del dato de escritura en puertos", Syntax = "port.outputIO(address <direccion> value gpr0:8|16|32)", UsageContext = "Solo dentro de port.outputIO; indica el acumulador gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX)." } },
         { "into", new ContextualKeywordMeta { Description = "Palabra contextual del destino de lectura en puertos", Syntax = "port.inputIO(address <direccion> into gpr0:8|16|32)", UsageContext = "Solo dentro de port.inputIO; indica el acumulador gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX) que recibe el dato." } },
         { "with", new ContextualKeywordMeta { Description = "Palabra contextual del segundo operando de compare", Syntax = "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(op1 with op2)", UsageContext = "Solo dentro de compare; fija el orden de la resta (op1 - op2): frf.below equivale a op1 < op2. Fuera de compare es un identificador de usuario valido." } },
+        { "plus", new ContextualKeywordMeta { Description = "Palabra contextual que separa los operandos de add", Syntax = "(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(op1 plus op2 [plus frf.carry])", UsageContext = "Solo dentro de add; 'op1 plus op2' emite ADD y 'op1 plus op2 plus frf.carry' emite ADC. Fuera de add es un identificador de usuario valido." } },
     }.ToImmutableDictionary(StringComparer.Ordinal);
 
     public static ImmutableArray<GprDescriptor> GetGprDescriptors()
@@ -134,15 +131,15 @@ public static class X64LanguageCatalogProvider
     }
 
     public static ImmutableArray<UnitDescriptor> GetUnitDescriptors() => ImmutableArray.Create<UnitDescriptor>(
-        new("frf", "Registro de banderas (RFLAGS)", CoreSemantics.RegisterUnit.Frf, ImmutableArray<RegisterViewDescriptor>.Empty,
-            ImmutableArray.Create<string>("carry", "parity", "adjust", "zero", "interrupt", "direction", "overflow")),
-        new("ipr", "Puntero de instruccion (RIP)", CoreSemantics.RegisterUnit.Ipr, ImmutableArray<RegisterViewDescriptor>.Empty,
-            ImmutableArray.Create<string>("current")),
-        new("Stack", "Pila sobre gpr4 (RSP)", CoreSemantics.RegisterUnit.Stack, ImmutableArray<RegisterViewDescriptor>.Empty,
-            ImmutableArray.Create<string>("push", "pop", "reserve", "release")),
-        new("cpu", "Control de maquina", CoreSemantics.RegisterUnit.Cpu, ImmutableArray<RegisterViewDescriptor>.Empty,
-            ImmutableArray.Create<string>("noOperation", "pause", "halt")),
-        new("port", "Espacio de E/S de 16 bits con catalogo tipado por ancho", CoreSemantics.RegisterUnit.None, ImmutableArray<RegisterViewDescriptor>.Empty,
+        new("frf", "Registro de banderas (RFLAGS)", CoreSemantics.RegisterUnit.Frf, [],
+            ["carry", "parity", "adjust", "zero", "interrupt", "direction", "overflow"]),
+        new("ipr", "Puntero de instruccion (RIP)", CoreSemantics.RegisterUnit.Ipr, [],
+            ["current"]),
+        new("Stack", "Pila sobre gpr4 (RSP)", CoreSemantics.RegisterUnit.Stack, [],
+            ["push", "pop", "reserve", "release"]),
+        new("cpu", "Control de maquina", CoreSemantics.RegisterUnit.Cpu, [],
+            ["noOperation", "pause", "halt"]),
+        new("port", "Espacio de E/S de 16 bits con catalogo tipado por ancho", CoreSemantics.RegisterUnit.None, [],
             [.. CoreSemantics.PortCatalog.All.Select(entry => entry.Name)]));
 
     /// <summary>Catalogo de puertos de E/S con direccion, ancho fisico y descripcion.</summary>
@@ -157,17 +154,15 @@ public static class X64LanguageCatalogProvider
         return dict.ToImmutableDictionary(StringComparer.Ordinal);
     }
 
-    public static ImmutableArray<FlagDescriptor> GetFlagDescriptors() => CoreSemantics.FlagCatalog.Names
+    public static ImmutableArray<FlagDescriptor> GetFlagDescriptors() => [.. CoreSemantics.FlagCatalog.Names
         .Where(f => f.Name != "sign")
-        .Select(f => new FlagDescriptor(f.Name, f.Flag, GetFlagBit(f.Flag), GetPhysicalMeaning(f.Name), GetWhoUpdates(f.Name)))
-        .ToImmutableArray();
+        .Select(f => new FlagDescriptor(f.Name, f.Flag, GetFlagBit(f.Flag), GetPhysicalMeaning(f.Name), GetWhoUpdates(f.Name)))];
 
-    public static ImmutableArray<FlagAliasDescriptor> GetFlagAliasDescriptors() => CoreSemantics.FlagCatalog.Aliases
+    public static ImmutableArray<FlagAliasDescriptor> GetFlagAliasDescriptors() => [.. CoreSemantics.FlagCatalog.Aliases
         .Where(a => a.Key != "carry" && a.Key != "zero" && a.Key != "sign" && a.Key != "overflow" && a.Key != "parity")
-        .Select(a => new FlagAliasDescriptor(a.Key, GetCanonicalForm(a.Key, a.Value), GetBitsEvaluated(a.Value)))
-        .ToImmutableArray();
+        .Select(a => new FlagAliasDescriptor(a.Key, GetCanonicalForm(a.Key, a.Value), GetBitsEvaluated(a.Value)))];
 
-    public static ImmutableArray<VerbDescriptor> GetVerbDescriptors() => CoreSemantics.VerbCatalog.Definitions
+    public static ImmutableArray<VerbDescriptor> GetVerbDescriptors() => [.. CoreSemantics.VerbCatalog.Definitions
         .Select(kvp =>
         {
             var verb = kvp.Value;
@@ -177,16 +172,16 @@ public static class X64LanguageCatalogProvider
             return new VerbDescriptor(
                 verb.Name,
                 meta.Description,
-                receivers.ToImmutableArray(),
+                [.. receivers],
                 verb.MinArguments,
                 verb.MaxArguments,
                 meta.Description,
-                presentation?.Inputs ?? ImmutableArray<string>.Empty,
-                presentation?.Modifies ?? ImmutableArray<string>.Empty,
+                presentation?.Inputs ?? [],
+                presentation?.Modifies ?? [],
                 presentation?.Returns ?? "void",
                 presentation?.FlagsAffected ?? GetFlagsAffected(verb.Flags),
                 presentation?.Signature);
-        }).OrderBy(v => v.Name).ToImmutableArray();
+        }).OrderBy(v => v.Name)];
 
     /// <summary>Presentación dedicada de los verbos con firma propia (E/S por
     /// puertos). Los campos vacíos de Retorna/Banderas evitan filas de relleno
@@ -217,6 +212,12 @@ public static class X64LanguageCatalogProvider
             [],
             string.Empty,
             "frf.zero, frf.carry, frf.overflow, frf.parity, frf.adjust definidas; SF física no expuesta"),
+        "add" => new VerbPresentation(
+            "(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(op1 plus op2 [plus frf.carry])",
+            ["dst y op1: mismo gpr[:ancho]", "op2: gpr[:ancho], bit:N o símbolo.value.length", "plus frf.carry: opcional (ADC; con defaultValue admite ADC r, 0)"],
+            ["dst"],
+            string.Empty,
+            "frf.zero, frf.carry, frf.overflow, frf.parity, frf.adjust definidas; SF física no expuesta"),
         _ => null,
     };
 
@@ -227,25 +228,24 @@ public static class X64LanguageCatalogProvider
         string Returns,
         string FlagsAffected);
 
-    public static ImmutableArray<MagnitudeDescriptor> GetMagnitudeDescriptors() => Enum.GetValues<CoreSyntax.MagnitudeKind>()
+    public static ImmutableArray<MagnitudeDescriptor> GetMagnitudeDescriptors() => [.. Enum.GetValues<CoreSyntax.MagnitudeKind>()
         .Cast<CoreSyntax.MagnitudeKind>().Where(k => k != CoreSyntax.MagnitudeKind.None)
-        .Select(k => { var name = CoreSyntax.MagnitudeNames.Canonical(k); var meta = MagnitudeMetadata.TryGetValue(name, out var m) ? m : new MagnitudeMeta { Description = string.Empty, Syntax = string.Empty, UsageContext = string.Empty }; return new MagnitudeDescriptor(name, meta.Description, $"{name}:N", meta.UsageContext); })
-        .ToImmutableArray();
+        .Select(k => { var name = CoreSyntax.MagnitudeNames.Canonical(k); var meta = MagnitudeMetadata.TryGetValue(name, out var m) ? m : new MagnitudeMeta { Description = string.Empty, Syntax = string.Empty, UsageContext = string.Empty }; return new MagnitudeDescriptor(name, meta.Description, $"{name}:N", meta.UsageContext); })];
 
     public static ImmutableArray<FlowConstructorDescriptor> GetFlowConstructorDescriptors()
     {
-        return new[]
-        {
+        return
+        [
             new FlowConstructorDescriptor(".data", "Declaracion de datos opcional", "Proyecto.data(dt -> { dt.define<byte:N>(d -> d.id(nombre).value(...)) })", "Declara simbolos de datos con capacidad byte:N y valor inicial (entero, cadena o defaultValue).", 1, 1),
             new FlowConstructorDescriptor(".execute", "Seccion ejecutable obligatoria", "Proyecto.execute(ex -> { ex.routines(rt -> { rt.define(d -> { d.id(nombre).returns(...).run(...) }) }) })", "Contiene las rutinas ejecutables del programa. Debe contener al menos una rutina con d.id(main) o _.", 1, 1),
             new FlowConstructorDescriptor(".initialize", "Terminal obligatorio", "Proyecto.data(...).execute(...).initialize()", "Cierra el contrato del programa. Despues de .initialize() no se puede encadenar mas.", 0, 0),
-        }.ToImmutableArray();
+        ];
     }
 
     public static ImmutableArray<DirectiveDescriptor> GetDirectiveDescriptors()
     {
-        return new[]
-        {
+        return
+        [
             new DirectiveDescriptor("define", "define", ".data -> define / .execute -> routines -> define", "dt.define<byte:N>(d -> d.id(nombre).value(valor)) / rt.define(d -> { d.id(nombre).returns(...).run(...) })", "Declara un símbolo de datos o una rutina según la sección activa."),
             new DirectiveDescriptor("routines", "routines", ".execute", "ex.routines(rt -> { rt.define(...) })", "Agrupa las definiciones de rutina de la sección ejecutable."),
             new DirectiveDescriptor("id", "id", ".execute -> routines -> define", "d.id(nombreRutina)", "Identificador único de la rutina."),
@@ -261,12 +261,12 @@ public static class X64LanguageCatalogProvider
             new DirectiveDescriptor("or", "or", "Condición / verbo or", "frf.cond1 or frf.cond2 / receptor.or(fuente)", "Operación OR entre banderas (condición) o bit a bit (verbo)."),
             new DirectiveDescriptor("equal", "equal", "Condición", "frf.equal (alias de frf.zero)", "Alias legible para frf.zero (ZF = 1)."),
             new DirectiveDescriptor("unequal", "unequal", "Condición", "frf.unequal (alias de not frf.zero)", "Alias legible para not frf.zero (ZF = 0)."),
-        }.ToImmutableArray();
+        ];
     }
 
     public static ImmutableArray<ContextualKeywordDescriptor> GetContextualKeywordDescriptors()
     {
-        return new Dictionary<string, ContextualKeywordMeta>
+        return [.. new Dictionary<string, ContextualKeywordMeta>
         {
             { "defaultValue", new ContextualKeywordMeta { Description = "Estado base limpio (todos los bits en cero)", Syntax = "gpr0.copy(defaultValue)", UsageContext = "Emite la forma fisica mas corta para poner el contenedor en cero sin literal duro." } },
             { "if", new ContextualKeywordMeta { Description = "Condiciona un salto al estado de una bandera", Syntax = "ipr.flowJump(@etiqueta if frf.condicion)", UsageContext = "Usado dentro de flowJump para saltos condicionales." } },
@@ -285,8 +285,8 @@ public static class X64LanguageCatalogProvider
             { "mask", new ContextualKeywordMeta { Description = "Palabra contextual de la máscara en test", Syntax = "test(value gpr mask gpr|bit:N)", UsageContext = "Solo después de 'value <gpr>' dentro de test; mask bit:N selecciona un bit único." } },
             { "into", new ContextualKeywordMeta { Description = "Palabra contextual del destino de lectura en puertos", Syntax = "port.inputIO(address <direccion> into gpr0:8|16|32)", UsageContext = "Solo dentro de port.inputIO; indica el acumulador gpr0:8 (AL), gpr0:16 (AX) o gpr0:32 (EAX) que recibe el dato." } },
             { "with", new ContextualKeywordMeta { Description = "Palabra contextual del segundo operando de compare", Syntax = "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(op1 with op2)", UsageContext = "Solo dentro de compare; fija el orden de la resta (op1 - op2): frf.below equivale a op1 < op2. Fuera de compare es un identificador de usuario valido." } },
-        }.Select(kvp => new ContextualKeywordDescriptor(kvp.Key, kvp.Value.Description, kvp.Value.Syntax, kvp.Value.UsageContext))
-            .ToImmutableArray();
+            { "plus", new ContextualKeywordMeta { Description = "Palabra contextual que separa los operandos de add", Syntax = "(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(op1 plus op2 [plus frf.carry])", UsageContext = "Solo dentro de add; 'op1 plus op2' emite ADD y 'op1 plus op2 plus frf.carry' emite ADC. Fuera de add es un identificador de usuario valido." } },
+        }.Select(kvp => new ContextualKeywordDescriptor(kvp.Key, kvp.Value.Description, kvp.Value.Syntax, kvp.Value.UsageContext))];
     }
 
     public static ImmutableArray<SnippetDescriptor> GetSnippetDescriptors() =>
@@ -311,6 +311,16 @@ public static class X64LanguageCatalogProvider
             "compare con tupla de frf y orden with",
             "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(${1:gpr1} with ${2:gpr2})$0",
             "Compara dos registros (op1 - op2) sin modificarlos; 'with' fija el orden de la resta."),
+        new(
+            "add",
+            "add (ADD) sobre tupla física de frf",
+            "(${1:gpr0}; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(${1:gpr0} plus ${2:gpr1})$0",
+            "Suma op1 + op2 mutando dst y las cinco banderas de frf; 'plus' separa los operandos."),
+        new(
+            "addWithCarry",
+            "add (ADC) con plus frf.carry",
+            "(${1:gpr2}; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(${1:gpr2} plus ${2:gpr3} plus frf.carry)$0",
+            "Suma op1 + op2 + CF mutando dst y las cinco banderas de frf; 'plus frf.carry' selecciona ADC."),
         new(
             "flowCall",
             "flowCall con contrato",
@@ -345,7 +355,7 @@ public static class X64LanguageCatalogProvider
             .Select(f => f.GetValue(null) as string)
             .Where(s => !string.IsNullOrEmpty(s))
             .OrderBy(s => s).ToArray();
-        return fields.Select(code => { var c = code ?? string.Empty; var (id, message, severity, category) = GetDiagnosticMetadata(c); return new DiagnosticDescriptor(c, id, message, CoreDiagnostics.DiagnosticSeverity.Error, category); }).ToImmutableArray();
+        return [.. fields.Select(code => { var c = code ?? string.Empty; var (id, message, severity, category) = GetDiagnosticMetadata(c); return new DiagnosticDescriptor(c, id, message, CoreDiagnostics.DiagnosticSeverity.Error, category); })];
     }
 
     private static ImmutableArray<string> GetReceiverNames(CoreSemantics.ReceiverShape shape)
@@ -360,7 +370,7 @@ public static class X64LanguageCatalogProvider
         if ((shape & CoreSemantics.ReceiverShape.Ipr) != 0) { names.Add("ipr"); }
         if ((shape & CoreSemantics.ReceiverShape.Cpu) != 0) { names.Add("cpu"); }
         if ((shape & CoreSemantics.ReceiverShape.Pair) != 0) { names.Add("Pair"); }
-        return names.Count == 0 ? ImmutableArray<string>.Empty : names.ToImmutableArray();
+        return names.Count == 0 ? [] : [.. names];
     }
 
     private static string GetFlagsAffected(CoreSemantics.FlagEffect effect)

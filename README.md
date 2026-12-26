@@ -37,7 +37,7 @@ miCalculadoraCli
                 d.returns(gpr0)
                 d.run((arg1<byte:8>, arg2<byte:8>) -> {
                     gpr0.copy(arg1)
-                    gpr0.add(arg2)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus arg2)
                     ipr.flowStackJump()
                 })
             })

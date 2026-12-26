@@ -1,0 +1,31 @@
+addDemo
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.returns(gpr0)
+                d.run(() -> {
+                    gpr0.copy(defaultValue)
+                    gpr1.copy(defaultValue)
+                    gpr2.copy(defaultValue)
+                    gpr3.copy(defaultValue)
+
+                    // :32 escribe 0..31 y pone a cero los 32 bits MSB (32..63)
+                    gpr10.copy(defaultValue)
+                    gpr10.not()                                                                                // 0xFFFFFFFFFFFFFFFF
+                    (gpr10:32; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr10:32 plus bit:1)  // 0x0000000000000000
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus gpr10)        // gpr0 = 0
+
+                    // Aritmética multiprecisión de 128 bits: (gpr2:gpr1) = 0xFFFF...FFFF + 1 = 0x...0001_0000...0000
+                    gpr1.copy(defaultValue)
+                    gpr1.not()                                                                                // 0xFFFFFFFFFFFFFFFF
+                    (gpr1; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr1 plus bit:1)       // gpr1 = 0, frf.carry = 1
+                    (gpr2; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr2 plus defaultValue plus frf.carry) // gpr2 = 1 (ADC r, 0)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus gpr2)        // gpr0 = 1
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus bit:2)       // gpr0 = 3
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

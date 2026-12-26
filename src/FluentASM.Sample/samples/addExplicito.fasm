@@ -1,0 +1,67 @@
+addExplicito
+    .data(dt -> {
+        dt.define<byte:8>(d -> d.id(mensaje).value("hola"))
+    })
+    .execute(ex -> {
+        ex.routines(rt -> {
+            rt.define(d -> {
+                d.id(main)
+                d.run(() -> {
+                    gpr0.copy(defaultValue)
+                    gpr1.copy(defaultValue)
+                    gpr2.copy(defaultValue)
+                    gpr8.copy(defaultValue)
+                    gpr4:8.copy(gpr0:8)                // SPL disponible para REX con gpr8:8
+
+                    // ADD registro + registro (todos los anchos fisicos)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus gpr1)
+                    (gpr0:32; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:32 plus gpr1:32)
+                    (gpr0:16; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:16 plus gpr1:16)
+                    (gpr0:8; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:8 plus gpr1:8)
+                    (gpr0:8..15; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:8..15 plus gpr1:8..15)
+                    (gpr8:8; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr8:8 plus gpr4:8)
+
+                    // ADC registro + registro + acarreo previo
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus gpr1 plus frf.carry)
+                    (gpr0:32; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:32 plus gpr1:32 plus frf.carry)
+                    (gpr0:16; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:16 plus gpr1:16 plus frf.carry)
+                    (gpr0:8; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:8 plus gpr1:8 plus frf.carry)
+                    (gpr0:8..15; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:8..15 plus gpr1:8..15 plus frf.carry)
+                    (gpr8:8; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr8:8 plus gpr4:8 plus frf.carry)
+
+                    // ADD inmediato: 83 /0 ib, acumulador 04/05, 80 /0 ib, 81 /0 id
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus bit:8)
+                    (gpr1; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr1 plus bit:127)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus bit:1024)
+                    (gpr1; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr1 plus bit:1024)
+                    (gpr0:32; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:32 plus bit:8)
+                    (gpr0:32; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:32 plus bit:1024)
+                    (gpr1:32; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr1:32 plus bit:2147483647)
+                    (gpr0:16; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:16 plus bit:8)
+                    (gpr0:16; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:16 plus bit:1024)
+                    (gpr1:16; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr1:16 plus bit:65535)
+                    (gpr0:8; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:8 plus bit:200)
+                    (gpr1:8; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr1:8 plus bit:200)
+                    (gpr0:8..15; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:8..15 plus bit:255)
+                    (gpr8:8; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr8:8 plus bit:255)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus mensaje.value.length)
+
+                    // ADC inmediato: 83 /2 ib, acumulador 14/15, 80 /2 ib, 81 /2 id y defaultValue (ADC r, 0)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus bit:8 plus frf.carry)
+                    (gpr2; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr2 plus bit:127 plus frf.carry)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus bit:1024 plus frf.carry)
+                    (gpr1; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr1 plus bit:1024 plus frf.carry)
+                    (gpr0:32; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:32 plus bit:8 plus frf.carry)
+                    (gpr1:32; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr1:32 plus bit:1024 plus frf.carry)
+                    (gpr0:16; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:16 plus bit:1024 plus frf.carry)
+                    (gpr0:8; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:8 plus bit:200 plus frf.carry)
+                    (gpr1:8; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr1:8 plus bit:200 plus frf.carry)
+                    (gpr2; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr2 plus defaultValue plus frf.carry)
+                    (gpr0:8; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0:8 plus defaultValue plus frf.carry)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus mensaje.value.length plus frf.carry)
+                    ipr.flowStackJump()
+                })
+            })
+        })
+    })
+    .initialize()

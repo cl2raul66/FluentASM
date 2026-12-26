@@ -52,6 +52,12 @@ internal sealed class VerbValidator
             return;
         }
 
+        if (action.Verb.Text is "add" or "addWithCarry")
+        {
+            ValidateAddAction(action);
+            return;
+        }
+
         if (!VerbCatalog.TryGet(action.Verb.Text, out var definition))
         {
             diagnostics.Error(
@@ -101,6 +107,15 @@ internal sealed class VerbValidator
     {
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(tracker);
+
+        // ADC: 'plus frf.carry' lee CF explícitamente (FASM4012 si está indefinida).
+        if (action.Verb.Text == "add"
+            && action.Arguments.Count == 3
+            && IsFrfMember(action.Arguments[2], "carry"))
+        {
+            tracker.RequireDefinedFlag(FlagSet.Carry, action.Arguments[2]);
+            return;
+        }
 
         if (action.Verb.Text is not ("flowJump" or "conditionalCopy"))
         {
@@ -251,6 +266,181 @@ internal sealed class VerbValidator
                 action.Arguments[1]);
         }
     }
+
+    /// <summary>
+    /// Valida <c>add</c> (Decisión 0047): un solo verbo para <c>ADD</c> y
+    /// <c>ADC</c> con receptor físico canónico
+    /// <c>(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust)</c>
+    /// y operandos <c>(op1 plus op2 [plus frf.carry])</c>. Las formas retiradas
+    /// <c>gprN.add(...)</c> y <c>gprN.addWithCarry(...)</c> diagnostican
+    /// <c>FASM3012</c>.
+    /// </summary>
+    private void ValidateAddAction(ActionStatementSyntax action)
+    {
+        const string flags = "(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust)";
+
+        if (action.Verb.Text == "addWithCarry"
+            || RegisterModel.TryResolve(action.Receiver, out var legacyReceiver) && legacyReceiver.IsGpr)
+        {
+            diagnostics.Error(
+                DiagnosticIds.LegacyName,
+                "Sintaxis retirada: ningún 'add' ocurre sin mutar 'frf' y 'addWithCarry' ya no es un verbo separado. "
+                + $"Usa '{flags}.add(dst plus fuente [plus frf.carry])'.",
+                action.Verb.Location,
+                action.Span);
+            return;
+        }
+
+        if (!IsCanonicalAddReceiver(action.Receiver))
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                $"Receptor inválido para 'add': debe ser exactamente '{flags}' (sin tuplas parciales ni reordenadas).",
+                action.Receiver);
+            return;
+        }
+
+        var tuple = (EffectTupleSyntax)action.Receiver;
+        if (!RegisterModel.TryResolve(tuple.Members[0], out var destination)
+            || !destination.IsGpr
+            || destination.View is RegisterView.Invalid or RegisterView.Member)
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "El primer elemento de la tupla de 'add' debe ser un registro gpr destino válido.",
+                tuple.Members[0]);
+            return;
+        }
+
+        if (destination.Index == 4)
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                $"'{destination.Display}' (Stack / RSP) no se admite en 'add': operar sobre porciones de RSP "
+                + "trunca los bits MSB o rompe la alineación de 16 bytes. "
+                + "Usa 'Stack.reserve(byte:N)' / 'Stack.release(byte:N)'.",
+                tuple.Members[0]);
+            return;
+        }
+
+        if (action.Arguments.Count is < 2 or > 3)
+        {
+            diagnostics.Error(
+                DiagnosticIds.InvalidVerb,
+                "'add' requiere 'add(op1 plus op2)' para ADD o 'add(op1 plus op2 plus frf.carry)' para ADC; "
+                + "la palabra contextual 'plus' fija el orden de los operandos.",
+                action.Verb.Location,
+                action.Span);
+            return;
+        }
+
+        var op1 = action.Arguments[0];
+        if (!RegisterModel.TryResolve(op1, out var first)
+            || !first.IsGpr
+            || first.View is RegisterView.Invalid or RegisterView.Member
+            || first.Index != destination.Index
+            || first.View != destination.View)
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                $"En x64 el primer operando de 'add' debe coincidir exactamente con el destino '{destination.Display}' "
+                + "de la tupla (sin MOV oculto).",
+                op1);
+            return;
+        }
+
+        var op2 = action.Arguments[1];
+        if (op2 is MagnitudeSyntax magnitude)
+        {
+            if (magnitude.Unit.Magnitude != MagnitudeKind.Bit)
+            {
+                diagnostics.Error(
+                    DiagnosticIds.ByteContextExpected,
+                    "'add' no admite 'byte:N' (1 byte = 8 bit): usa 'bit:N' o 'símbolo.value.length'.",
+                    magnitude.Unit.Location,
+                    magnitude.Span);
+            }
+        }
+        else if (op2 is DefaultValueSyntax)
+        {
+            if (action.Arguments.Count != 3)
+            {
+                Error(
+                    DiagnosticIds.InvalidVerb,
+                    "'defaultValue' solo es válido en ADC ('op1 plus defaultValue plus frf.carry') "
+                    + "para emitir 'ADC r, 0'; sumar cero sin acarreo es un no-op (usa test(gprN) para comprobar cero).",
+                    op2);
+            }
+        }
+        else if (DataAccess.TryResolveMember(op2, symbols, out var access))
+        {
+            if (access.Member != DataSymbolMember.ValueLength)
+            {
+                Error(
+                    DiagnosticIds.InvalidVerb,
+                    "'.value', '.address' y las posiciones solo son válidos como fuente directa de 'copy'; "
+                    + "en 'add' usa 'símbolo.value.length' como constante de compilación.",
+                    op2);
+            }
+        }
+        else if (!TryResolveGprOperand(op2, out _))
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "'add' solo admite un registro gpr, 'bit:N', 'símbolo.value.length' o 'defaultValue' "
+                + "(este último solo con 'plus frf.carry') como segundo operando.",
+                op2);
+        }
+
+        if (action.Arguments.Count == 3 && !IsFrfMember(action.Arguments[2], "carry"))
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "El tercer operando de 'add' debe ser exactamente 'frf.carry' en posición final "
+                + "('op1 plus op2 plus frf.carry').",
+                action.Arguments[2]);
+        }
+    }
+
+    /// <summary>Resuelve un operando GPR, incluidos los alias de parámetro de rutina.</summary>
+    private bool TryResolveGprOperand(ExpressionSyntax expression, out RegisterReference reference)
+    {
+        if (RegisterModel.TryResolve(expression, out reference)
+            && reference.IsGpr
+            && reference.View is not (RegisterView.Invalid or RegisterView.Member))
+        {
+            return true;
+        }
+
+        if (expression is IdentifierExpressionSyntax identifier)
+        {
+            var parameter = routine.Parameters.FirstOrDefault(
+                candidate => candidate.Name == identifier.Identifier.Text);
+            if (parameter is not null)
+            {
+                reference = new RegisterReference(
+                    RegisterUnit.Gpr,
+                    parameter.RegisterIndex,
+                    RegisterView.Full,
+                    null,
+                    identifier.Identifier);
+                return true;
+            }
+        }
+
+        reference = default;
+        return false;
+    }
+
+    private static bool IsCanonicalAddReceiver(ExpressionSyntax receiver) =>
+        receiver is EffectTupleSyntax { Members.Count: 6 } tuple
+        && RegisterModel.TryResolve(tuple.Members[0], out var destination)
+        && destination.IsGpr
+        && IsFrfMember(tuple.Members[1], "zero")
+        && IsFrfMember(tuple.Members[2], "carry")
+        && IsFrfMember(tuple.Members[3], "overflow")
+        && IsFrfMember(tuple.Members[4], "parity")
+        && IsFrfMember(tuple.Members[5], "adjust");
 
     private static bool IsCanonicalCompareReceiver(ExpressionSyntax receiver)
     {
