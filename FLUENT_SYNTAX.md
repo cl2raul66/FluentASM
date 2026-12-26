@@ -74,7 +74,7 @@ miCalculadoraCli
                 d.returns(gpr0)
                 d.run((arg1<byte:8>, arg2<byte:8>) -> {
                     gpr0.copy(arg1)
-                    gpr0.add(arg2)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus arg2)
                     ipr.flowStackJump()
                 })
             })
@@ -168,7 +168,7 @@ Solo potencias de 2 (`1 024`), destinados a capacidades de memoria o reservas:
 
 ### 5.1 Sin datos duros en `.execute`
 
-Las instrucciones dentro de `.execute(...)` describen flujos y transformaciones, **nunca datos mágicos incrustados** (por ejemplo, `gpr0.copy(42)` o `gpr0.add(7)` están prohibidos: `FASM2xxx`).
+Las instrucciones dentro de `.execute(...)` describen flujos y transformaciones, **nunca datos mágicos incrustados** (por ejemplo, `gpr0.copy(42)` o `(gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus 7)` están prohibidos: `FASM2xxx`; las constantes de compilación se escriben `bit:N` o `símbolo.value.length`).
 
 Un literal numérico dentro de `.execute(...)` solo es válido cuando describe **forma o estructura física**:
 - Índice de registro (`gpr0`–`gpr15`), porciones (`gpr0:32`, `gpr0:8..15`) y posiciones/rangos de un símbolo de `.data` (`signos:0.value`, `signos:0..1.value`)
@@ -221,7 +221,7 @@ rt.define(d -> {
     d.returns(gpr0)
     d.run((arg1<byte:8>, arg2<byte:8>) -> {
         gpr0.copy(arg1)
-        gpr0.add(arg2)
+        (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus arg2)
         ipr.flowStackJump()
     })
 })
@@ -285,7 +285,7 @@ Los siguientes verbos forman la base común del lenguaje (el soporte exacto, reg
 | Grupo | Verbos |
 |---|---|
 | **Transferencia y memoria** | `copy`, `exchange`, `conditionalCopy`, `copyBlock`, `fillBlock` |
-| **Aritmética entera** | `add`, `sub`, `addWithCarry`, `subWithBorrow`, `increment`, `decrement`, `negate`, `multiply`, `divide`, `compare` |
+| **Aritmética entera** | `add` (`ADD`/`ADC`), `sub`, `subWithBorrow`, `increment`, `decrement`, `negate`, `multiply`, `divide`, `compare` |
 | **Lógica y bits** | `and`, `or`, `xor`, `not`, `test`, `shiftLeft`, `shiftRightLogical`, `rotateLeft`, `rotateRight`, `testBit`, `setBit`, `clearBit`, `toggleBit` |
 | **Banderas (`frf`)** | `carry(1 \| 0 \| not)`, `direction(1 \| 0)`, `interrupt(1 \| 0)` |
 | **Flujo (`ipr`)** | `flowJump`, `flowCall`, `flowStackJump`, `flowLoop` |
@@ -296,9 +296,11 @@ Los siguientes verbos forman la base común del lenguaje (el soporte exacto, reg
 
 > `multiply` y `divide` son verbos comunes con receptor de **par de registros** en la forma canónica `(gpr2;gpr0)` (alto;bajo) y un único argumento fuente; en x64 emiten `MUL`/`DIV` sin signo. `flowLoop` usa la tupla de efectos `(ipr; gpr1.decrement)` y su contador es `gpr1` completo. No existen `multiplyWide`, `divideSigned` ni `signExtend`, y no se exponen instrucciones con signo (`IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD`, `SAR`) ni comparaciones con signo (`JL`/`JGE`/`JLE`/`JG`). `copy` es el único verbo de transferencia con cambio de ancho: extiende con ceros cuando la fuente es más angosta que un registro destino y rechaza con `FASM3022` una fuente más ancha que el destino o que la capacidad de memoria; no existe `copyUnsigned`.
 
-> **Inmediatos de magnitud:** `add` admite la forma `add(bit:N)` (constante de compilación entre `bit:1` y `bit:127`), coherente con `shiftLeft(bit:N)` y `testBit(bit:N)`: `bit:N` es cantidad, no ancho. La extracción de campos de bits con posición dinámica (`bitExtract<bit:N>(from … control …)`) es un verbo por arquitectura: en x64 emite `SHRX` (BMI2, siempre disponible en el target estándar de ISA completa) y se documenta en [FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md) §5.3.
+> **Inmediatos de magnitud:** `add` admite `bit:N` y `símbolo.value.length` (capacidad declarada en bytes como constante de compilación), coherente con `shiftLeft(bit:N)` y `testBit(bit:N)`: `bit:N` es cantidad, no ancho, y `byte:N` se rechaza (`FASM3020`). Los rangos dependen del ancho del destino y se detallan en [FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md) §5.2. La extracción de campos de bits con posición dinámica (`bitExtract<bit:N>(from … control …)`) es un verbo por arquitectura: en x64 emite `SHRX` (BMI2, siempre disponible en el target estándar de ISA completa) y se documenta en [FLUENT_SYNTAX_X64.md](FLUENT_SYNTAX_X64.md) §5.3.
 
 > **Prueba lógica sin destino:** `test` usa el receptor exacto `(frf.zero; frf.parity; frf.carry(0); frf.overflow(0))`; admite `test(gprN)` para auto-prueba o `test(value gprN mask gprM|bit:N)`. `value` y `mask` son palabras contextuales solo dentro de esta forma; `mask bit:N` acepta un único bit y los anchos/rangos físicos se detallan en la guía x64. La sintaxis antigua `gprN.test(...)` se retiró (`FASM3012`), pues ningún GPR se modifica.
+
+> **Suma física y unificada (`ADD` y `ADC`):** `add` usa el receptor exacto `(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust)` y la forma `add(op1 plus op2)` para `ADD` o `add(op1 plus op2 plus frf.carry)` para `ADC`. `plus` es palabra contextual válida solo dentro de `add(...)` y fija el orden de los operandos; en x64 `op1` debe coincidir exactamente con `dst` (sin `MOV` oculto), `gpr4` (`Stack`) queda reservado a `Stack.reserve`/`Stack.release`, y `defaultValue` solo es válido como `op2` en `ADC` (`ADC r, 0`). El segundo operando puede ser un `gpr` del mismo ancho, `bit:N` o `símbolo.value.length`. Las formas antiguas `gprN.add(...)` y `gprN.addWithCarry(...)` se retiraron (`FASM3012`) porque ningún `add` ocurre sin mutar `frf`.
 
 > **Comparación sin destino:** `compare` usa el receptor exacto `(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust)` y la forma `compare(op1 with op2)`: calcula `op1 - op2` descartando el resultado numérico y definiendo las cinco banderas expuestas (`ZF`, `CF`, `OF`, `PF` y `AF`; `SF` se actualiza físicamente pero no se expone). `with` es una palabra contextual válida solo dentro de `compare(...)` y fija el orden asimétrico de la resta: tras la comparación, `ipr.flowJump(@ciclo if frf.below)` se lee como «si `op1` está por debajo de `op2`». Ambos operandos son registros `gpr` de solo lectura del mismo ancho; la sintaxis antigua `gprN.compare(...)` se retiró (`FASM3012`) porque ningún GPR se modifica. No hay auto-comparación útil (`CMP r, r` siempre da cero): para comprobar si un registro vale cero sigue siendo canónico `test(gprN)`.
 
@@ -326,12 +328,17 @@ paramRutina      = ident , "<" , magnitud , ">" ;
 
 sentencia        = etiqueta | accion | accionPuerto ;
 etiqueta         = "@" , identificador , ":" ;
-accion           = accionTest | accionCompare
+accion           = accionTest | accionCompare | accionAdd
                  | receptor , "." , verbo , "(" , [ argumento ] , ")" ;
 accionTest       = receptorTest , "." , "test" , "(" , argumentoTest , ")" ;
 receptorTest     = "(" , "frf.zero" , ";" , "frf.parity" , ";" , "frf.carry(0)" , ";" , "frf.overflow(0)" , ")" ;
 argumentoTest    = operandoReg
                  | "value" , operandoReg , "mask" , ( operandoReg | "bit:" , entero ) ;
+accionAdd        = receptorAdd , "." , "add" , "(" , argumentoAdd , ")" ;
+receptorAdd      = "(" , operandoReg , ";" , "frf.zero" , ";" , "frf.carry" , ";"
+                 , "frf.overflow" , ";" , "frf.parity" , ";" , "frf.adjust" , ")" ;
+argumentoAdd     = operandoReg , "plus" , ( operandoReg | "bit:" , entero | simbolo , ".value.length" | "defaultValue" )
+                 , [ "plus" , "frf.carry" ] ;
 accionCompare    = receptorCompare , "." , "compare" , "(" , argumentoCompare , ")" ;
 receptorCompare  = "(" , "frf.zero" , ";" , "frf.carry" , ";" , "frf.overflow" , ";"
                  , "frf.parity" , ";" , "frf.adjust" , ")" ;
@@ -387,7 +394,7 @@ Para mantener el diseño honesto y evitar abstracciones inventadas sin respaldo 
 |---|---|
 | `FASM1xxx` | Errores léxicos o sintácticos (paréntesis, llaves, flujo *type-state* incompleto) |
 | `FASM2xxx` | Nombre de proyecto vs `.fproj`, duplicados, datos duros prohibidos dentro de `.execute(...)`, miembros inválidos de `.data` (`FASM2021`) y puerto desconocido (`FASM2013`) |
-| `FASM3xxx` | Mezcla inválida entre `bit` y `byte`, anchos o porciones incompatibles (`FASM3022` también exige anchos iguales en `test(value … mask …)` y entre los dos operandos de `compare`), nombres legacy prohibidos (`FASM3012`, incluido `gprN.test(...)`, `gprN.compare(...)`, `loadAddress`, las magnitudes `Bit`/`Byte` y las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)`), conflicto `:8..15` + `REX` (`FASM3002`), sintaxis de corchetes retirada (`FASM3026`), posición de `.data` fuera de capacidad (`FASM3027`) e inmediatos/magnitudes fuera de rango (`FASM3024`, incluido `mask bit:N` fuera del rango físico) |
-| `FASM4xxx` | Verbo no válido para el receptor o miembro de `.data` fuera de `copy`, receptor/forma incorrectos para `test` y `compare` (tupla exacta de `frf` y `op1 with op2`), direccionamiento inválido, lectura de bandera indefinida (`FASM4012`) y operandos inválidos de `port.outputIO`/`port.inputIO` |
-| `FASM5xxx` | Desajuste en contrato de `ipr.flowCall`, lectura de registro invalidado tras llamada o de operando de `test`/`compare` sin recargar (`FASM5003`), contador de `flowLoop` o registros de `test`/`compare`/dirección/dato de puertos usados antes de ser cargados (`FASM5006`), pila desalineada |
+| `FASM3xxx` | Mezcla inválida entre `bit` y `byte` (`FASM3020` en `add` con `byte:N`), anchos o porciones incompatibles (`FASM3022` también exige anchos iguales en `test(value … mask …)`, `compare` y los operandos GPR de `add`), nombres legacy prohibidos (`FASM3012`, incluido `gprN.test(...)`, `gprN.compare(...)`, `gprN.add(...)`, `gprN.addWithCarry(...)`, `loadAddress`, las magnitudes `Bit`/`Byte` y las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)`), conflicto `:8..15` + `REX` (`FASM3002`), sintaxis de corchetes retirada (`FASM3026`), posición de `.data` fuera de capacidad (`FASM3027`) e inmediatos/magnitudes fuera de rango (`FASM3024`, incluido `mask bit:N` y el inmediato de `add` fuera del rango físico del destino) |
+| `FASM4xxx` | Verbo no válido para el receptor o miembro de `.data` fuera de `copy`, receptor/forma incorrectos para `test`, `compare` y `add` (tuplas exactas, `op1 with op2` y `op1 plus op2 [plus frf.carry]`), direccionamiento inválido, lectura de bandera indefinida (`FASM4012`, incluido `plus frf.carry` y banderas anteriores a `Stack.reserve`/`release`) y operandos inválidos de `port.outputIO`/`port.inputIO` |
+| `FASM5xxx` | Desajuste en contrato de `ipr.flowCall`, lectura de registro invalidado tras llamada o de operando de `test`/`compare`/`add` sin recargar (`FASM5003`), contador de `flowLoop` o registros de `test`/`compare`/`add`/dirección/dato de puertos usados antes de ser cargados (`FASM5006`), pila desalineada |
 | `FASM9xxx` | Error interno del compilador |

@@ -714,6 +714,7 @@ public sealed class Parser
         {
             "test" => ParseTestArguments(verb),
             "compare" => ParseCompareArguments(verb),
+            "add" => ParseAddArguments(verb),
             _ => ParseArgumentList(),
         };
         return new ActionStatementSyntax(receiver, verb, callArguments, SpanFrom(start));
@@ -843,6 +844,93 @@ public sealed class Parser
 
         Expect(TokenKind.CloseParen, "')'");
         return arguments;
+    }
+
+    /// <summary>
+    /// Analiza los operandos de <c>add</c> (Decisión 0047):
+    /// <c>(op1 plus op2)</c> para <c>ADD</c> o
+    /// <c>(op1 plus op2 plus frf.carry)</c> para <c>ADC</c>. La palabra
+    /// contextual <c>plus</c> fija el orden de los operandos. Las formas
+    /// retiradas <c>gprN.add(...)</c> y <c>gprN.addWithCarry(...)</c> se
+    /// conservan con un único operando para que el análisis semántico emita
+    /// <c>FASM3012</c> con la forma canónica sugerida.
+    /// </summary>
+    private IReadOnlyList<ExpressionSyntax> ParseAddArguments(Token verb)
+    {
+        var arguments = new List<ExpressionSyntax>();
+        if (!Match(TokenKind.OpenParen))
+        {
+            Error(DiagnosticIds.SyntaxUnexpectedToken, $"Se esperaba '(' tras '{verb.Text}'.", Current);
+            return arguments;
+        }
+
+        if (Match(TokenKind.Comma))
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "'add' no admite operandos separados por coma; usa 'op1 plus op2 [plus frf.carry]'.",
+                tokens[Math.Max(0, index - 1)]);
+            SkipToCloseParen();
+            Expect(TokenKind.CloseParen, "')'");
+            return arguments;
+        }
+
+        if (!Check(TokenKind.CloseParen))
+        {
+            arguments.Add(ParseAddOperand());
+        }
+
+        while (MatchContextualWord("plus"))
+        {
+            if (Check(TokenKind.CloseParen))
+            {
+                Error(
+                    DiagnosticIds.InvalidVerb,
+                    "'add' espera un operando después de 'plus': 'op1 plus op2 [plus frf.carry]'.",
+                    Current);
+                break;
+            }
+
+            arguments.Add(ParseAddOperand());
+        }
+
+        if (Match(TokenKind.Comma))
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "'add' no admite operandos separados por coma; usa 'op1 plus op2 [plus frf.carry]'.",
+                tokens[Math.Max(0, index - 1)]);
+            SkipToCloseParen();
+            Expect(TokenKind.CloseParen, "')'");
+            return arguments;
+        }
+
+        if (!Check(TokenKind.CloseParen))
+        {
+            Error(
+                DiagnosticIds.InvalidVerb,
+                "Forma inválida en 'add': usa 'op1 plus op2' o 'op1 plus op2 plus frf.carry'.",
+                Current);
+            SkipToCloseParen();
+        }
+
+        Expect(TokenKind.CloseParen, "')'");
+        return arguments;
+    }
+
+    /// <summary>
+    /// Analiza un operando de <c>add</c> sin consumir la palabra contextual
+    /// <c>plus</c> como fuente de una magnitud dimensionada (<c>bit:N plus ...</c>).
+    /// </summary>
+    private ExpressionSyntax ParseAddOperand() =>
+        Check(TokenKind.Magnitude) ? ParseMagnitude() : ParseExpression();
+
+    private void SkipToCloseParen()
+    {
+        while (!IsAtEnd && !Check(TokenKind.CloseParen))
+        {
+            Advance();
+        }
     }
 
     private IReadOnlyList<ExpressionSyntax> ParseBitExtractArguments(Token verb)

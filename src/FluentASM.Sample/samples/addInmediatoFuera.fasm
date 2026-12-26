@@ -4,7 +4,8 @@ addInmediatoFuera
             rt.define(d -> {
                 d.id(main)
                 d.run(() -> {
-                    gpr0.add(bit:200)
+                    gpr0.copy(defaultValue)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus bit:2147483648)
                     ipr.flowStackJump()
                 })
             })

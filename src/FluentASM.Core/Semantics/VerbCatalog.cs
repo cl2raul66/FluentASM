@@ -161,9 +161,16 @@ public static class VerbCatalog
             ["fillBlock"] = new("fillBlock", ReceiverShape.Memory, 1, 1, FlagEffect.Preserve),
 
             // 5.2 Aritmética entera.
-            ["add"] = Arithmetic("add", 1),
+            // add (Decisión 0047): un solo verbo para ADD y ADC con receptor
+            // físico (dst; frf.zero; frf.carry; frf.overflow; frf.parity;
+            // frf.adjust) y operandos (op1 plus op2 [plus frf.carry]).
+            ["add"] = new(
+                "add",
+                ReceiverShape.Pair,
+                2,
+                3,
+                new FlagEffect(FlagSet.Arithmetic, FlagSet.None)),
             ["sub"] = Arithmetic("sub", 1),
-            ["addWithCarry"] = Arithmetic("addWithCarry", 1),
             ["subWithBorrow"] = Arithmetic("subWithBorrow", 1),
             // compare (Decisión 0046): el receptor es la tupla exacta de frf y
             // ningún GPR se escribe. Las cinco banderas expuestas (ZF, CF, OF,
@@ -227,8 +234,13 @@ public static class VerbCatalog
             // 5.4 Pila.
             ["push"] = new("push", ReceiverShape.Stack, 1, 1, FlagEffect.Preserve),
             ["pop"] = new("pop", ReceiverShape.Register | ReceiverShape.Frf, 1, 1, FlagEffect.Preserve),
-            ["reserve"] = new("reserve", ReceiverShape.Stack, 1, 1, FlagEffect.Preserve),
-            ["release"] = new("release", ReceiverShape.Stack, 1, 1, FlagEffect.Preserve),
+            // SUB/ADD RSP, imm modifican ZF, CF, OF, PF y AF (y SF físicamente):
+            // el ajuste de pila es estructural, no preserva las banderas previas
+            // y no ofrece un contrato aritmético legible: las deja indefinidas
+            // para que un salto o 'plus frf.carry' posterior emita FASM4012
+            // (Decisión 0047, §3.2 y §9).
+            ["reserve"] = new("reserve", ReceiverShape.Stack, 1, 1, new FlagEffect(FlagSet.None, FlagSet.Arithmetic)),
+            ["release"] = new("release", ReceiverShape.Stack, 1, 1, new FlagEffect(FlagSet.None, FlagSet.Arithmetic)),
 
             // 5.5 Control de flujo.
             ["flowJump"] = new("flowJump", ReceiverShape.Ipr, 1, 1, FlagEffect.Preserve),

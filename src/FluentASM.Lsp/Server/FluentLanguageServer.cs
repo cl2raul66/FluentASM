@@ -440,6 +440,21 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             }
         }
 
+        if (memberToken.Text.Equals("add", StringComparison.Ordinal)
+            && IsAddEffectTuple(tokens, closerIndex)
+            && LspCatalog.TryGetItem("add", out LspCompletionItem addItem)
+            && string.Equals(addItem.Metadata?.Category, "Verbos", StringComparison.Ordinal))
+        {
+            int addOpener = FindMatchingOpenParen(tokens, closerIndex);
+            if (addOpener >= 0)
+            {
+                var addRange = new LspRange(
+                    snapshot.Lines.ToPosition(tokens[addOpener].Span.Start),
+                    snapshot.Lines.ToPosition(memberToken.Span.End));
+                return new Hover(CreateHover(addItem).Contents, addRange);
+            }
+        }
+
         if (!TryParseEffectTuple(tokens, closerIndex, out string high, out string low))
         {
             return null;
@@ -505,6 +520,28 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             .Take(closerIndex - opener + 1)
             .Select(token => token.Text));
         return normalized == "(frf.zero;frf.carry;frf.overflow;frf.parity;frf.adjust)";
+    }
+
+    /// <summary>
+    /// Reconoce la tupla canónica de <c>add</c>
+    /// <c>(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust)</c>
+    /// terminada en <c>closerIndex</c>.
+    /// </summary>
+    private static bool IsAddEffectTuple(IReadOnlyList<Token> tokens, int closerIndex)
+    {
+        int opener = FindMatchingOpenParen(tokens, closerIndex);
+        if (opener < 0)
+        {
+            return false;
+        }
+
+        string normalized = string.Concat(tokens
+            .Skip(opener)
+            .Take(closerIndex - opener + 1)
+            .Select(token => token.Text));
+        const string flags = ";frf.zero;frf.carry;frf.overflow;frf.parity;frf.adjust)";
+        return normalized.StartsWith("(gpr", StringComparison.Ordinal)
+            && normalized.EndsWith(flags, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -1417,6 +1454,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
         actions.AddRange(GetTestMigrationActions(snapshot));
         actions.AddRange(GetCompareMigrationActions(snapshot));
+        actions.AddRange(GetAddMigrationActions(snapshot));
         actions.AddRange(GetTestBitActions(snapshot));
         actions.AddRange(GetPortIoActions(snapshot));
         return actions;
@@ -1514,6 +1552,53 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
                 yield return new LspCodeAction(
                     "Migrar 'compare' a la tupla explícita de frf",
+                    new[] { new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement) },
+                    DiagnosticIds.LegacyName);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Quick Fix de migración de <c>add</c> (Decisión 0047): reemplaza
+    /// <c>X.add(Y)</c> y <c>X.addWithCarry(Y)</c> por
+    /// <c>(X; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(X plus Y [plus frf.carry])</c>.
+    /// </summary>
+    private static IEnumerable<LspCodeAction> GetAddMigrationActions(DocumentSnapshot snapshot)
+    {
+        var diagnostics = snapshot.Diagnostics
+            .Where(diagnostic => string.Equals(diagnostic.Code, DiagnosticIds.LegacyName, StringComparison.Ordinal))
+            .Select(diagnostic => (
+                Start: snapshot.Lines.ToOffset(diagnostic.Range.Start),
+                End: snapshot.Lines.ToOffset(diagnostic.Range.End)))
+            .ToArray();
+
+        foreach (RoutineDefinitionSyntax routine in snapshot.ParseResult.Root.Execute?.Routines ?? [])
+        {
+            foreach (ActionStatementSyntax action in routine.Body.OfType<ActionStatementSyntax>())
+            {
+                if (action.Verb.Text is not ("add" or "addWithCarry")
+                    || !RegisterModel.TryResolve(action.Receiver, out var receiver)
+                    || !receiver.IsGpr
+                    || receiver.Index == 4
+                    || !diagnostics.Any(range => range.Start <= action.Span.End && range.End >= action.Span.Start)
+                    || action.Arguments.Count != 1)
+                {
+                    continue;
+                }
+
+                string receiverText = GetSourceText(snapshot.Text, action.Receiver.Span);
+                string argumentText = GetSourceText(snapshot.Text, action.Arguments[0].Span);
+                string flags = "(" + receiverText
+                    + "; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add("
+                    + receiverText + " plus " + argumentText;
+                string replacement = action.Verb.Text == "addWithCarry"
+                    ? flags + " plus frf.carry)"
+                    : flags + ")";
+
+                yield return new LspCodeAction(
+                    action.Verb.Text == "addWithCarry"
+                        ? "Migrar 'addWithCarry' a la tupla explícita de frf"
+                        : "Migrar 'add' a la tupla explícita de frf",
                     new[] { new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement) },
                     DiagnosticIds.LegacyName);
             }

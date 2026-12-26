@@ -182,19 +182,7 @@ internal sealed class X64InstructionEncoder
                     break;
 
                 case "add":
-                    if (action.Arguments.Count == 1 && action.Arguments[0] is MagnitudeSyntax)
-                    {
-                        EncodeAddImmediate();
-                    }
-                    else
-                    {
-                        EncodeBinary(0x01, 0x03, "add");
-                    }
-
-                    break;
-
-                case "addWithCarry":
-                    EncodeBinary(0x11, 0x13, "adc");
+                    EncodeAdd();
                     break;
 
                 case "sub":
@@ -777,10 +765,10 @@ internal sealed class X64InstructionEncoder
                 return;
             }
 
-            var opcode = sourceSize switch
+            byte[] opcode = sourceSize switch
             {
-                1 => new byte[] { 0x0F, 0xB6 },
-                2 => new byte[] { 0x0F, 0xB7 },
+                1 => [0x0F, 0xB6],
+                2 => [0x0F, 0xB7],
                 _ => [],
             };
 
@@ -1115,11 +1103,6 @@ internal sealed class X64InstructionEncoder
         }
 
         /// <summary>
-        /// Codifica la forma inmediata de <c>add(bit:N)</c>:
-        /// <c>ADD r/m, imm8</c> (<c>83 /0 ib</c> con REX.W cuando el registro es
-        /// de 64 bits). El semántico ya verificó el rango bit:1…bit:127.
-        /// </summary>
-        /// <summary>
         /// Codifica <c>compare(op1 with op2)</c> (Decisión 0046) como la forma
         /// determinista <c>CMP r/m, r</c>: <c>op1</c> en <c>ModRM.rm</c> y
         /// <c>op2</c> en <c>ModRM.reg</c>, de modo que la resta física es
@@ -1156,34 +1139,178 @@ internal sealed class X64InstructionEncoder
                 $"cmp {Describe(action.Arguments[0])}, {Describe(action.Arguments[1])}"));
         }
 
-        private void EncodeAddImmediate()
+        /// <summary>
+        /// Codifica <c>add</c> (Decisión 0047), unificando <c>ADD</c> y <c>ADC</c>
+        /// en una misma rutina parametrizada por <c>/0</c> o <c>/2</c> y las
+        /// bases <c>0x00/0x04</c> o <c>0x10/0x14</c>. El receptor declara el
+        /// destino y las cinco banderas; los operandos son
+        /// <c>(op1 plus op2 [plus frf.carry])</c> con <c>op1 == dst</c> en x64.
+        /// </summary>
+        private void EncodeAdd()
         {
-            if (action.Arguments.Count != 1
-                || action.Arguments[0] is not MagnitudeSyntax magnitude
-                || !MagnitudeInfo.TryCreate(magnitude, out var count)
-                || !count.IsBit
-                || count.Bits is < 1 or > 127)
+            if (action.Receiver is not EffectTupleSyntax { Members.Count: 6 } tuple
+                || !TryResolveRegister(tuple.Members[0], out _, out var destination))
+            {
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    "'add' exige el receptor canónico "
+                    + "(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).");
+                return;
+            }
+
+            if (destination.Number == 4)
+            {
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    "gpr4 (Stack / RSP) no se admite en 'add'; usa 'Stack.reserve(byte:N)' / 'Stack.release(byte:N)'.");
+                return;
+            }
+
+            if (action.Arguments.Count is < 2 or > 3)
+            {
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    "'add' requiere 'add(op1 plus op2)' para ADD o 'add(op1 plus op2 plus frf.carry)' para ADC.");
+                return;
+            }
+
+            bool carry = action.Arguments.Count == 3;
+            if (!TryResolveRegister(action.Arguments[0], out _, out var op1)
+                || op1.Number != destination.Number
+                || op1.Size != destination.Size
+                || op1.High8 != destination.High8)
+            {
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    "En x64 el primer operando de 'add' debe coincidir exactamente con el destino de la tupla.");
+                return;
+            }
+
+            var op2 = action.Arguments[1];
+            if (TryResolveRegister(op2, out _, out var source))
+            {
+                if (source.Size != destination.Size)
+                {
+                    Report(
+                        DiagnosticIds.WidthMismatch,
+                        "Los operandos de 'add' deben tener el mismo ancho.");
+                    return;
+                }
+
+                byte baseOpcode = carry ? (byte)0x11 : (byte)0x01;
+                output.Add(EmitRm(
+                    [ByteOpcode(baseOpcode, destination.Size)],
+                    destination.Size,
+                    w: destination.Size == 8,
+                    source,
+                    new X64RmOperand(destination, null),
+                    $"{(carry ? "adc" : "add")} {Describe(action.Arguments[0])}, {Describe(op2)}"));
+                return;
+            }
+
+            long? immediate = null;
+            if (op2 is MagnitudeSyntax { Unit.Magnitude: MagnitudeKind.Bit } magnitude
+                && MagnitudeInfo.TryCreate(magnitude, out var info)
+                && info.IsBit)
+            {
+                immediate = info.Bits;
+            }
+            else if (DataAccess.TryResolveLengthSource(op2, host.symbols, out var lengthSymbol))
+            {
+                immediate = lengthSymbol.ByteSize;
+            }
+            else if (op2 is DefaultValueSyntax && carry)
+            {
+                immediate = 0;
+            }
+
+            if (immediate is null)
+            {
+                Report(
+                    DiagnosticIds.InvalidVerb,
+                    "'add' requiere como segundo operando un registro gpr, 'bit:N', "
+                    + "'símbolo.value.length' o 'defaultValue' (este último solo con 'plus frf.carry').");
+                return;
+            }
+
+            EmitAddImmediate(destination, immediate.Value, carry, Describe(action.Arguments[0]));
+        }
+
+        /// <summary>
+        /// Emite la forma más corta determinista de <c>ADD/ADC r, inm</c>:
+        /// <c>04/14 ib</c>, <c>80 /0,/2 ib</c>, <c>83 /0,/2 ib</c>,
+        /// <c>05/15 id</c> (acumulador), <c>81 /0,/2 id</c> y sus variantes de
+        /// 16 bits con prefijo <c>66</c>. En 64 bits se extiende el signo del
+        /// bit 31 del inmediato, por lo que el valor máximo es 2 147 483 647.
+        /// </summary>
+        private void EmitAddImmediate(X64Register destination, long value, bool carry, string destinationText)
+        {
+            var size = destination.Size;
+            long max = size switch
+            {
+                1 => 255,
+                2 => 65_535,
+                4 => 4_294_967_295,
+                _ => 2_147_483_647,
+            };
+
+            if (value < 0 || (value == 0 && !carry) || value > max)
             {
                 Report(
                     DiagnosticIds.InvalidMagnitude,
-                    "'add' solo admite un inmediato 'bit:N' con valor entre bit:1 y bit:127 (ADD r/m, imm8).");
+                    $"El inmediato de 'add' en {size * 8} bits debe estar entre {(carry ? 0 : 1)} y {max}.");
                 return;
             }
 
-            if (!TryResolveRegister(action.Receiver, out _, out var destination))
-            {
-                Report(DiagnosticIds.InvalidVerb, "'add(bit:N)' exige un registro destino.");
-                return;
-            }
-
-            var size = destination.Size;
+            bool accumulator = destination.Number == 0 && !destination.High8;
             var builder = new InstructionBuilder();
-            WriteOperandSize(builder, size);
-            WriteRex(builder, w: size == 8, null, 0, null, destination);
-            builder.Add(0x83);
-            WriteModRm(builder, 0, new X64RmOperand(destination, null));
-            builder.Add((byte)count.Bits);
-            output.Add(builder.Build($"add {Describe(action.Receiver)}, {(long)count.Bits}"));
+            string mnemonic = carry ? "adc" : "add";
+            string text = $"{mnemonic} {destinationText}, {value}";
+
+            if (size == 1)
+            {
+                // En 8 bits el inmediato no se extiende de signo (0..255).
+                WriteRex(builder, w: false, null, 0, null, destination);
+                if (accumulator)
+                {
+                    builder.Add((byte)(carry ? 0x14 : 0x04));
+                }
+                else
+                {
+                    builder.Add(0x80);
+                    WriteModRm(builder, carry ? 2 : 0, new X64RmOperand(destination, null));
+                }
+
+                builder.AddImmediate(value, 1);
+            }
+            else if (value <= 127)
+            {
+                // 83 /0 ib o 83 /2 ib: el bit 7 se extiende a los bits superiores.
+                WriteOperandSize(builder, size);
+                WriteRex(builder, w: size == 8, null, 0, null, destination);
+                builder.Add(0x83);
+                WriteModRm(builder, carry ? 2 : 0, new X64RmOperand(destination, null));
+                builder.AddImmediate(value, 1);
+            }
+            else if (accumulator)
+            {
+                // Forma corta del acumulador: 05 id, 15 id, 66 05 iw o 66 15 iw.
+                WriteOperandSize(builder, size);
+                WriteRex(builder, w: size == 8, null, 0, null, destination);
+                builder.Add((byte)(0x05 + (carry ? 0x10 : 0)));
+                builder.AddImmediate(value, size == 8 ? 4 : size);
+            }
+            else
+            {
+                // 81 /0 id, 81 /2 id, 66 81 /0 iw o 66 81 /2 iw.
+                WriteOperandSize(builder, size);
+                WriteRex(builder, w: size == 8, null, 0, null, destination);
+                builder.Add(0x81);
+                WriteModRm(builder, carry ? 2 : 0, new X64RmOperand(destination, null));
+                builder.AddImmediate(value, size == 8 ? 4 : size);
+            }
+
+            output.Add(builder.Build(text));
         }
 
         private void EncodeUnary(byte opcode, int extension, string mnemonic)
@@ -1467,9 +1594,9 @@ internal sealed class X64InstructionEncoder
                 return;
             }
 
-            var opcode = extractBytes == 1
-                ? new byte[] { 0x0F, 0xB6 }
-                : new byte[] { 0x0F, 0xB7 };
+            byte[] opcode = extractBytes == 1
+                ? [0x0F, 0xB6] 
+                : [0x0F, 0xB7];
             var extractView = new X64Register(destination.Number, extractBytes);
             output.Add(EmitRm(
                 opcode,
@@ -2580,5 +2707,3 @@ internal sealed class X64InstructionEncoder
             new([.. bytes], text, fixups, branch);
     }
 }
-
-

@@ -72,6 +72,8 @@ internal static class Program
         ("test explícito sobre frf", "testExplicito.fasm"),
         ("test y terminación por NUL", "testSerial.fasm"),
         ("compare explícito sobre frf", "compareExplicito.fasm"),
+        ("add unificado sobre tupla física", "addExplicito.fasm"),
+        ("add multiprecisión y MSB de :32", "addDemo.fasm"),
     ];
 
     /// <summary>
@@ -91,6 +93,7 @@ internal static class Program
         ("ejecución miembros de .data", "simbolosMiembros.fasm", 0x2140588E),
         ("ejecución bitExtract + add(bit:N)", "bitExtractDemo.fasm", 0xF7),
         ("ejecución compare con orden op1 - op2", "compareDemo.fasm", 1),
+        ("ejecución add :32 (MSB a cero) y multiprecisión 128 bits", "addDemo.fasm", 3),
     ];
 
     /// <summary>
@@ -173,6 +176,18 @@ internal static class Program
             0x00,
             "31 C0 31 C9 31 D2 45 31 C0 40 8A E0 38 C8 38 EC 41 38 E0 "
             + "66 39 C8 39 C8 48 39 D1 C3"),
+        (
+            "imagen add unificado (ADD/ADC, anchos, acumuladores e inmediatos; contrastada con NASM)",
+            "addExplicito.fasm",
+            0x00,
+            "31 C0 31 C9 31 D2 45 31 C0 40 8A E0 48 01 C8 01 C8 66 01 C8 "
+            + "00 C8 00 EC 41 00 E0 48 11 C8 11 C8 66 11 C8 10 C8 10 EC 41 10 E0 "
+            + "48 83 C0 08 48 83 C1 7F 48 05 00 04 00 00 48 81 C1 00 04 00 00 "
+            + "83 C0 08 05 00 04 00 00 81 C1 FF FF FF 7F 66 83 C0 08 66 05 00 04 "
+            + "66 81 C1 FF FF 04 C8 80 C1 C8 80 C4 FF 41 80 C0 FF 48 83 C0 08 "
+            + "48 83 D0 08 48 83 D2 7F 48 15 00 04 00 00 48 81 D1 00 04 00 00 "
+            + "83 D0 08 81 D1 00 04 00 00 66 15 00 04 14 C8 80 D1 C8 48 83 D2 00 "
+            + "14 00 48 83 D0 08 C3 68 6F 6C 61 00 00 00 00"),
     ];
 
     /// <summary>Caso negativo de layout: <c>LOOP</c> no admite forma cercana.</summary>
@@ -204,7 +219,7 @@ internal static class Program
         ("negativo 22: magnitud legacy Bit/Byte", "magnitudLegacy.fasm", "FASM3012", 7, 36),
         ("negativo 23: bitExtract con ancho inválido", "bitExtractAnchoInvalido.fasm", "FASM3024", 7, 37),
         ("negativo 24: bitExtract con operando no completo", "bitExtractOperandoInvalido.fasm", "FASM4001", 7, 21),
-        ("negativo 25: add(bit:N) fuera de 1..127", "addInmediatoFuera.fasm", "FASM3024", 7, 30),
+        ("negativo 25: add(bit:N) fuera de rango en :64", "addInmediatoFuera.fasm", "FASM3024", 8, 101),
         ("negativo 26: puerto de 2 bytes directo en address", "portDosBytesEnAddress.fasm", "FASM4001", 8, 43),
         ("negativo 27: address distinto de gpr2:16", "portAddressInvalido.fasm", "FASM4001", 8, 43),
         ("negativo 28: dato fuera del acumulador", "portDatoInvalido.fasm", "FASM4001", 8, 59),
@@ -229,6 +244,11 @@ internal static class Program
         if (args.Length == 1 && string.Equals(args[0], "--test-0043", StringComparison.Ordinal))
         {
             return RunTest0043Suite();
+        }
+
+        if (args.Length == 1 && string.Equals(args[0], "--test-0046", StringComparison.Ordinal))
+        {
+            return RunTest0046Suite();
         }
 
         return args.Length == 1
@@ -270,6 +290,29 @@ internal static class Program
             Path.Combine(directory, image.File),
             image.EntryOffset,
             image.Hex);
+        return diagnosticFailures + imageFailures == 0 ? 0 : 1;
+    }
+
+    private static int RunTest0046Suite()
+    {
+        var directory = ResolveSamplesDirectory();
+        if (directory is null)
+        {
+            Console.Error.WriteLine("No se encontró el directorio 'samples'.");
+            return 2;
+        }
+
+        int diagnosticFailures = CheckAddDiagnostics();
+        int imageFailures = 0;
+        foreach (var file in new[] { "addExplicito.fasm", "addDemo.fasm", "bucleDemo.fasm" })
+        {
+            var image = ImageSamples.FirstOrDefault(sample => sample.File == file);
+            if (image.File is not null && image.Hex.Length > 0)
+            {
+                imageFailures += CheckImage(Path.Combine(directory, image.File), image.EntryOffset, image.Hex);
+            }
+        }
+
         return diagnosticFailures + imageFailures == 0 ? 0 : 1;
     }
 
@@ -318,6 +361,7 @@ internal static class Program
 
         negativeFailures += CheckTestDiagnostics();
         negativeFailures += CheckCompareDiagnostics();
+        negativeFailures += CheckAddDiagnostics();
 
         var scaffoldFailures = CheckScaffolding();
         var imageFailures = CheckImages(directory);
@@ -696,7 +740,7 @@ internal static class Program
         var failures = 0;
         foreach (var (title, body, expectedId) in cases)
         {
-            failures += CheckCompareCase(title, body, expectedId);
+            failures += CheckDiagnosticCase(title, body, expectedId);
         }
 
         // Miembro de .data usado como operando de compare (fuera de copy).
@@ -842,7 +886,219 @@ internal static class Program
         return failures;
     }
 
-    private static int CheckCompareCase(string title, string body, string expectedId)
+    /// <summary>
+    /// FASM 0046 — diagnósticos y contratos de <c>add</c> unificado (<c>ADD</c>
+    /// y <c>ADC</c>): formas retiradas, tupla física, palabra contextual
+    /// <c>plus</c>, rangos inmediatos, anchos, conflicto REX, protección de
+    /// <c>Stack</c>, banderas definidas e invalidación/carga de operandos.
+    /// </summary>
+    private static int CheckAddDiagnostics()
+    {
+        WriteBanner("FASM 0046 — diagnósticos de add unificado");
+        const string f = "frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust";
+        const string init = "gpr0.copy(defaultValue)\\n                    gpr1.copy(defaultValue)\\n                    gpr2.copy(defaultValue)\\n                    gpr8.copy(defaultValue)";
+        var cases = new (string Title, string Body, string ExpectedId)[]
+        {
+            ("sintaxis legacy gprN.add", $"{init}\\n                    gpr0.add(gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.LegacyName),
+            ("sintaxis legacy addWithCarry", $"{init}\\n                    gpr0.addWithCarry(gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.LegacyName),
+            ("tupla incompleta", $"{init}\\n                    (gpr0; frf.zero; frf.carry).add(gpr0 plus gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidVerb),
+            ("tupla reordenada", $"{init}\\n                    (gpr0; frf.carry; frf.zero; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidVerb),
+            ("falta plus (coma)", $"{init}\\n                    (gpr0; {f}).add(gpr0, gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidVerb),
+            ("op1 distinto de dst", $"{init}\\n                    (gpr0; {f}).add(gpr1 plus gpr2)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidVerb),
+            ("frf.carry fuera de posición final", $"{init}\\n                    (gpr0; {f}).add(gpr0 plus frf.carry plus gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidVerb),
+            ("defaultValue sin plus frf.carry", $"{init}\\n                    (gpr0; {f}).add(gpr0 plus defaultValue)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidVerb),
+            ("gpr4 / Stack en add", $"{init}\\n                    (gpr4; {f}).add(gpr4 plus gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidVerb),
+            ("byte:N en add", $"{init}\\n                    (gpr0; {f}).add(gpr0 plus byte:1)\\n                    ipr.flowStackJump()", DiagnosticIds.ByteContextExpected),
+            ("anchos incompatibles", $"{init}\\n                    (gpr0:32; {f}).add(gpr0:32 plus gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.WidthMismatch),
+            ("conflicto AH + REX", $"{init}\\n                    (gpr0:8..15; {f}).add(gpr0:8..15 plus gpr8:8)\\n                    ipr.flowStackJump()", DiagnosticIds.High8Low8Conflict),
+            ("bit:0 en ADD", $"{init}\\n                    (gpr0; {f}).add(gpr0 plus bit:0)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidMagnitude),
+            ("bit:2147483648 en :64", $"{init}\\n                    (gpr0; {f}).add(gpr0 plus bit:2147483648)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidMagnitude),
+            ("bit:256 en :8", $"{init}\\n                    (gpr0:8; {f}).add(gpr0:8 plus bit:256)\\n                    ipr.flowStackJump()", DiagnosticIds.InvalidMagnitude),
+            ("plus frf.carry tras divide", $"{init}\\n                    gpr3.copy(defaultValue)\\n                    (gpr2;gpr0).divide(gpr3)\\n                    (gpr0; {f}).add(gpr0 plus gpr1 plus frf.carry)\\n                    ipr.flowStackJump()", DiagnosticIds.UndefinedFlag),
+            ("frf.carry tras Stack.release", $"{init}\\n                    Stack.reserve(byte:8)\\n                    Stack.release(byte:8)\\n                    (gpr0; {f}).add(gpr0 plus gpr1 plus frf.carry)\\n                    ipr.flowStackJump()", DiagnosticIds.UndefinedFlag),
+            ("operando sin cargar", $"(gpr0; {f}).add(gpr0 plus gpr1)\\n                    ipr.flowStackJump()", DiagnosticIds.CallInputNotLoaded),
+        };
+
+        var failures = 0;
+        foreach (var (title, body, expectedId) in cases)
+        {
+            failures += CheckDiagnosticCase(title, body, expectedId);
+        }
+
+        // Miembro de .data distinto de .value.length en add (fuera de copy).
+        string dataValueSource = $$"""
+            addValueSource
+                .data(dt -> {
+                    dt.define<byte:8>(d -> d.id(limite).value(5))
+                })
+                .execute(ex -> {
+                    ex.routines(rt -> {
+                        rt.define(d -> {
+                            d.id(main)
+                            d.run(() -> {
+                                gpr0.copy(defaultValue)
+                                (gpr0; {{f}}).add(gpr0 plus limite.value)
+                                ipr.flowStackJump()
+                            })
+                        })
+                    })
+                })
+                .initialize()
+            """;
+        var dataValueParse = Parser.Parse(Lexer.Tokenize(dataValueSource, "<add-value-source>"));
+        _ = SemanticAnalyzer.Analyze(dataValueParse.Root, dataValueParse.Diagnostics);
+        bool dataValueFound = dataValueParse.Diagnostics.Any(diagnostic => diagnostic.Id == DiagnosticIds.InvalidVerb);
+        Console.WriteLine(
+            $"  {(dataValueFound ? "OK" : "FALLO")} — .value fuera de copy: esperado {DiagnosticIds.InvalidVerb}; "
+            + $"recibido {string.Join(", ", dataValueParse.Diagnostics.Select(diagnostic => diagnostic.Id + ": " + diagnostic.Message).Distinct())}.");
+        if (!dataValueFound)
+        {
+            failures++;
+        }
+
+        // suma de símbolo.value.length (capacidad declarada en bytes) como inmediato válido.
+        string dataLengthSource = $$"""
+            addLengthSource
+                .data(dt -> {
+                    dt.define<byte:8>(d -> d.id(mensaje).value("hola"))
+                })
+                .execute(ex -> {
+                    ex.routines(rt -> {
+                        rt.define(d -> {
+                            d.id(main)
+                            d.run(() -> {
+                                gpr0.copy(defaultValue)
+                                (gpr0; {{f}}).add(gpr0 plus mensaje.value.length)
+                                (gpr0; {{f}}).add(gpr0 plus mensaje.value.length plus frf.carry)
+                                ipr.flowStackJump()
+                            })
+                        })
+                    })
+                })
+                .initialize()
+            """;
+        var dataLengthParse = Parser.Parse(Lexer.Tokenize(dataLengthSource, "<add-length-source>"));
+        _ = SemanticAnalyzer.Analyze(dataLengthParse.Root, dataLengthParse.Diagnostics);
+        bool dataLengthClean = dataLengthParse.Diagnostics.All(diagnostic => diagnostic.Severity != DiagnosticSeverity.Error);
+        Console.WriteLine($"  {(dataLengthClean ? "OK" : "FALLO")} — 'símbolo.value.length' válido como inmediato de ADD y ADC; "
+            + $"recibido {string.Join(", ", dataLengthParse.Diagnostics.Select(diagnostic => diagnostic.Id + ": " + diagnostic.Message).Distinct())}.");
+        if (!dataLengthClean)
+        {
+            failures++;
+        }
+
+        // Operando invalidado tras ipr.flowCall(...) (FASM5003).
+        string invalidatedSource = $$"""
+            addInvalidated
+                .execute(ex -> {
+                    ex.routines(rt -> {
+                        rt.define(d -> {
+                            d.id(main)
+                            d.run(() -> {
+                                gpr0.copy(defaultValue)
+                                gpr1.copy(defaultValue)
+                                gpr2.copy(defaultValue)
+                                ipr.flowCall(c -> c.target(consume).inputs(gpr1))
+                                (gpr0; {{f}}).add(gpr0 plus gpr1)
+                                ipr.flowStackJump()
+                            })
+                        })
+                        rt.define(d -> {
+                            d.id(consume)
+                            d.run((arg<byte:8>) -> {
+                                ipr.flowStackJump()
+                            })
+                        })
+                    })
+                })
+                .initialize()
+            """;
+        var invalidatedParse = Parser.Parse(Lexer.Tokenize(invalidatedSource, "<add-invalidated>"));
+        _ = SemanticAnalyzer.Analyze(invalidatedParse.Root, invalidatedParse.Diagnostics);
+        bool invalidatedFound = invalidatedParse.Diagnostics.Any(diagnostic => diagnostic.Id == DiagnosticIds.InvalidatedInputRead);
+        Console.WriteLine(
+            $"  {(invalidatedFound ? "OK" : "FALLO")} — operando invalidado tras flowCall: esperado {DiagnosticIds.InvalidatedInputRead}; "
+            + $"recibido {string.Join(", ", invalidatedParse.Diagnostics.Select(diagnostic => diagnostic.Id).Distinct())}.");
+        if (!invalidatedFound)
+        {
+            failures++;
+        }
+
+        // 'plus' sigue siendo un identificador de usuario válido fuera de add.
+        string plusIdentifierSource = """
+            plusUsuario
+                .data(dt -> {
+                    dt.define<byte:8>(d -> d.id(plus).value(5))
+                })
+                .execute(ex -> {
+                    ex.routines(rt -> {
+                        rt.define(d -> {
+                            d.id(conPlus)
+                            d.run((entrada<byte:8>) -> {
+                                gpr0.copy(entrada)
+                                gpr1.copy(plus.value)
+                                ipr.flowStackJump()
+                            })
+                        })
+                        rt.define(d -> {
+                            d.id(main)
+                            d.run(() -> {
+                                gpr1.copy(defaultValue)
+                                ipr.flowCall(c -> c.target(conPlus).inputs(gpr1))
+                                ipr.flowStackJump()
+                            })
+                        })
+                    })
+                })
+                .initialize()
+            """;
+        var plusIdentifierParse = Parser.Parse(Lexer.Tokenize(plusIdentifierSource, "<plus-usuario>"));
+        _ = SemanticAnalyzer.Analyze(plusIdentifierParse.Root, plusIdentifierParse.Diagnostics);
+        bool plusIdentifierClean = plusIdentifierParse.Diagnostics.All(diagnostic => diagnostic.Severity != DiagnosticSeverity.Error);
+        Console.WriteLine($"  {(plusIdentifierClean ? "OK" : "FALLO")} — 'plus' como identificador de usuario (dato y rutina) compila sin errores; "
+            + $"recibido {string.Join(", ", plusIdentifierParse.Diagnostics.Select(diagnostic => diagnostic.Id + ": " + diagnostic.Message).Distinct())}.");
+        if (!plusIdentifierClean)
+        {
+            failures++;
+        }
+
+        // Las cinco banderas quedan definidas tras ADD/ADC (sin FASM4012).
+        string definedFlagsSource = $$"""
+            addDefinedFlags
+                .execute(ex -> {
+                    ex.routines(rt -> {
+                        rt.define(d -> {
+                            d.id(main)
+                            d.run(() -> {
+                                gpr0.copy(defaultValue)
+                                gpr1.copy(defaultValue)
+                                (gpr0; {{f}}).add(gpr0 plus gpr1)
+                                ipr.flowJump(@fin if frf.adjust)
+                                ipr.flowJump(@fin if frf.carry)
+                                ipr.flowJump(@fin if frf.overflow)
+                                ipr.flowJump(@fin if frf.parity)
+                                ipr.flowJump(@fin if frf.zero)
+                            @fin:
+                                ipr.flowStackJump()
+                            })
+                        })
+                    })
+                })
+                .initialize()
+            """;
+        var definedFlagsParse = Parser.Parse(Lexer.Tokenize(definedFlagsSource, "<add-defined-flags>"));
+        _ = SemanticAnalyzer.Analyze(definedFlagsParse.Root, definedFlagsParse.Diagnostics);
+        bool flagsAreDefined = definedFlagsParse.Diagnostics.All(diagnostic => diagnostic.Id != DiagnosticIds.UndefinedFlag);
+        Console.WriteLine($"  {(flagsAreDefined ? "OK" : "FALLO")} — ZF, CF, OF, PF y AF quedan definidas tras add (sin FASM4012).");
+        if (!flagsAreDefined)
+        {
+            failures++;
+        }
+
+        return failures;
+    }
+
+    private static int CheckDiagnosticCase(string title, string body, string expectedId)
     {
         string normalizedBody = body.Replace("\\n", Environment.NewLine, StringComparison.Ordinal);
         var source = $$"""

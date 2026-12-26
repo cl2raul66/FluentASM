@@ -62,6 +62,24 @@ internal sealed class FlagTracker
                 member.Member.Span);
         }
     }
+
+    /// <summary>
+    /// Verifica que un operando explícito (p. ej. <c>plus frf.carry</c> de
+    /// <c>add</c>) solo lea banderas definidas (<c>FASM4012</c>).
+    /// </summary>
+    public void RequireDefinedFlag(FlagSet flags, ExpressionSyntax expression)
+    {
+        var missing = flags & ~defined;
+        if (missing == 0)
+        {
+            return;
+        }
+
+        var token = SyntaxTraversal.FirstToken(expression);
+        diagnostics.Error(
+            DiagnosticIds.UndefinedFlag,
+            $"'add' lee {FlagCatalog.Describe(missing)}, que la instrucción previa dejó indefinida.",
+            token?.Location,
+            expression.Span);
+    }
 }
-
-

@@ -13,7 +13,7 @@ bucleDemo
                     gpr1.copy(defaultValue)       // contador = 0
                     gpr2.copy(limite.value)       // límite = 5
                 @ciclo:
-                    gpr0.add(gpr1)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus gpr1)
                     gpr1.increment()
                     (frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr1 with gpr2)
                     ipr.flowJump(@ciclo if frf.below)

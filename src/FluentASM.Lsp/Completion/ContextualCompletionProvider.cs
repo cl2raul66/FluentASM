@@ -799,6 +799,8 @@ internal static class ContextualCompletionProvider
                 return CompletionAnalysis.Argument(prefix, scope, "test", method, "frf · test");
             case "compare" when IsCanonicalCompareTuple(tokens, openerIndex):
                 return CompletionAnalysis.Argument(prefix, scope, "compare", method, "frf · compare");
+            case "add" when IsCanonicalAddTuple(tokens, openerIndex):
+                return CompletionAnalysis.Argument(prefix, scope, "add", method, "dst · frf · add");
             case "target" when receiver == "c" && flowCall:
                 return CompletionAnalysis.FlowTarget(prefix, scope, "flowCall · target");
             case "flowCall" when receiver == "ipr":
@@ -1142,6 +1144,22 @@ internal static class ContextualCompletionProvider
             .Replace("${1:gpr1}", "${1:" + compareFirst + "}", StringComparison.Ordinal)
             .Replace("${2:gpr2}", "${2:" + compareSecond + "}", StringComparison.Ordinal);
         AddSnippet(candidates, "compare", "compare", compare, "compare");
+
+        // add (Decisión 0047): ADD y ADC rellenan dst/op1 y op2 con GPR
+        // cargados del mismo ancho cuando el contexto los ofrece.
+        string addFirst = PickLoaded(loaded, "gpr0", fullOnly: true);
+        string addSecond = PickLoaded(
+            loaded.Where(candidate => !string.Equals(candidate, addFirst, StringComparison.Ordinal)).ToList(),
+            "gpr1",
+            fullOnly: true);
+        string add = LanguageCatalog.SnippetsByKey["add"].Template
+            .Replace("${1:gpr0}", "${1:" + addFirst + "}", StringComparison.Ordinal)
+            .Replace("${2:gpr1}", "${2:" + addSecond + "}", StringComparison.Ordinal);
+        string addAdc = LanguageCatalog.SnippetsByKey["addWithCarry"].Template
+            .Replace("${1:gpr2}", "${1:" + addFirst + "}", StringComparison.Ordinal)
+            .Replace("${2:gpr3}", "${2:" + addSecond + "}", StringComparison.Ordinal);
+        AddSnippet(candidates, "add", "add", add, "add");
+        AddSnippet(candidates, "addWithCarry", "addWithCarry", addAdc, "addWithCarry");
 
         foreach (LocalRoutine routine in CollectRoutines(snapshot))
         {
@@ -2504,9 +2522,10 @@ internal static class ContextualCompletionProvider
                 CreateConditionalCopyArgumentCandidates(snapshot, analysis),
             "test" => CreateTestCandidates(snapshot, analysis),
             "compare" => CreateCompareCandidates(snapshot, analysis),
+            "add" => CreateAddCandidates(snapshot, analysis),
             "bitExtract" => CreateBitExtractArgumentCandidates(snapshot, analysis),
             "exchange" or
-            "add" or "sub" or "addWithCarry" or "subWithBorrow" or
+            "sub" or "subWithBorrow" or
             "and" or "or" or "xor" =>
                 CreateValueOperandCandidates(snapshot, analysis),
             "multiply" or "divide" =>
@@ -2796,6 +2815,258 @@ internal static class ContextualCompletionProvider
             "with",
             "compare",
             "00_with",
+            metadata);
+    }
+
+    /// <summary>
+    /// Localiza el paréntesis de argumentos de un <c>add</c> canónico
+    /// (tupla <c>(dst; frf.zero; ...)</c>) anterior al offset indicado.
+    /// </summary>
+    private static int FindAddArgumentOpener(IReadOnlyList<Token> tokens, int offset)
+    {
+        for (int index = tokens.Count - 2; index >= 1; index--)
+        {
+            if (tokens[index].Span.Start >= offset
+                || !string.Equals(tokens[index].Text, "add", StringComparison.Ordinal)
+                || tokens[index + 1].Kind != TokenKind.OpenParen)
+            {
+                continue;
+            }
+
+            return IsCanonicalAddTuple(tokens, index + 1) ? index + 1 : -1;
+        }
+
+        return -1;
+    }
+
+    private static bool IsCanonicalAddTuple(IReadOnlyList<Token> tokens, int argumentOpener)
+    {
+        int methodIndex = argumentOpener - 1;
+        if (methodIndex < 3
+            || !string.Equals(tokens[methodIndex].Text, "add", StringComparison.Ordinal)
+            || tokens[methodIndex - 1].Kind != TokenKind.Dot
+            || tokens[methodIndex - 2].Kind != TokenKind.CloseParen)
+        {
+            return false;
+        }
+
+        int tupleOpener = FindMatchingOpener(
+            tokens,
+            methodIndex - 2,
+            TokenKind.OpenParen,
+            TokenKind.CloseParen);
+        if (tupleOpener < 0)
+        {
+            return false;
+        }
+
+        string tuple = string.Concat(tokens
+            .Skip(tupleOpener)
+            .Take(methodIndex - tupleOpener - 1)
+            .Select(token => token.Text));
+        const string flags = ";frf.zero;frf.carry;frf.overflow;frf.parity;frf.adjust)";
+        return tuple.StartsWith("(gpr", StringComparison.Ordinal)
+            && tuple.EndsWith(flags, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Candidatos dentro de <c>add(...)</c> (Decisión 0047): primero el
+    /// <c>dst</c> de la tupla (en x64 <c>op1 == dst</c>), después la palabra
+    /// contextual <c>plus</c>, luego operandos del mismo ancho que <c>dst</c>
+    /// (<c>gpr</c>, <c>bit:N</c>, <c>símbolo.value.length</c> y
+    /// <c>defaultValue</c>) y finalmente <c>plus frf.carry</c> para ADC.
+    /// </summary>
+    private static IReadOnlyList<Candidate> CreateAddCandidates(
+        DocumentSnapshot snapshot,
+        CompletionAnalysis analysis)
+    {
+        IReadOnlyList<Token> tokens = snapshot.LexResult.Tokens;
+        int opener = FindAddArgumentOpener(tokens, analysis.Prefix.EndOffset);
+        if (opener < 0)
+        {
+            return Array.Empty<Candidate>();
+        }
+
+        var written = tokens
+            .Where(token => token.Span.Start >= tokens[opener].Span.End
+                && token.Span.End <= analysis.Prefix.StartOffset)
+            .ToArray();
+
+        var destination = ParseAddDestination(tokens, opener);
+        if (written.Length == 0)
+        {
+            return destination.Text is not null && LspCatalog.TryGetItem(destination.Text, out LspCompletionItem item)
+                ? [FromCatalog(item, destination.Text, destination.Text, destination.Text, "Registros", "00_" + destination.Text, "Registros")]
+                : Array.Empty<Candidate>();
+        }
+
+        int firstPlus = Array.FindIndex(
+            written,
+            token => string.Equals(token.Text, "plus", StringComparison.Ordinal));
+        if (firstPlus < 0)
+        {
+            return [CreateAddPlusKeywordCandidate()];
+        }
+
+        if (firstPlus == written.Length - 1)
+        {
+            return CreateAddSecondOperandCandidates(snapshot, analysis, destination);
+        }
+
+        int secondPlus = Array.FindIndex(
+            written,
+            firstPlus + 1,
+            token => string.Equals(token.Text, "plus", StringComparison.Ordinal));
+        if (secondPlus < 0)
+        {
+            return [CreateAddCarryKeywordCandidate()];
+        }
+
+        return Array.Empty<Candidate>();
+    }
+
+    private static (int Width, int Index, bool High8, string? Text) ParseAddDestination(
+        IReadOnlyList<Token> tokens,
+        int argumentOpener)
+    {
+        int methodIndex = argumentOpener - 1;
+        int tupleOpener = FindMatchingOpener(
+            tokens,
+            methodIndex - 2,
+            TokenKind.OpenParen,
+            TokenKind.CloseParen);
+        if (tupleOpener < 0)
+        {
+            return (0, -1, false, null);
+        }
+
+        var dstTokens = new List<Token>();
+        for (int index = tupleOpener + 1; index < methodIndex - 2; index++)
+        {
+            if (tokens[index].Kind == TokenKind.Semicolon)
+            {
+                break;
+            }
+
+            dstTokens.Add(tokens[index]);
+        }
+
+        var (width, gprIndex, high8) = ParseCompareOperand(dstTokens);
+        return (width, gprIndex, high8,
+            dstTokens.Count > 0 ? string.Concat(dstTokens.Select(token => token.Text)) : null);
+    }
+
+    private static IReadOnlyList<Candidate> CreateAddSecondOperandCandidates(
+        DocumentSnapshot snapshot,
+        CompletionAnalysis analysis,
+        (int Width, int Index, bool High8, string? Text) destination)
+    {
+        var candidates = new List<Candidate>();
+        foreach (GprDescriptor gpr in LanguageCatalog.Gprs)
+        {
+            if (destination.Index >= 0 && gpr.Index == 4)
+            {
+                continue;
+            }
+
+            foreach (RegisterViewDescriptor view in gpr.ValidViews)
+            {
+                if (destination.Width > 0 && view.Bits != destination.Width)
+                {
+                    continue;
+                }
+
+                string label = gpr.Name + view.Suffix;
+                if (destination.Width == 8)
+                {
+                    bool candidateHigh8 = view.Bits == 8 && label.EndsWith(":8..15", StringComparison.Ordinal);
+                    bool candidateLow8WithRex = view.Bits == 8
+                        && !candidateHigh8
+                        && gpr.Index is >= 4 and <= 7;
+                    if (destination.High8
+                        ? gpr.Index >= 8 || candidateLow8WithRex
+                        : candidateHigh8 && (destination.Index >= 8 || destination.Index is >= 4 and <= 7))
+                    {
+                        continue;
+                    }
+                }
+
+                if (LspCatalog.TryGetItem(label, out LspCompletionItem item))
+                {
+                    candidates.Add(FromCatalog(item, label, label, label, "Registros", "01_" + label, "Registros"));
+                }
+            }
+        }
+
+        foreach (RoutineParameter parameter in analysis.Scope.Parameters)
+        {
+            if (destination.Width == 0 || parameter.Magnitude.Bits == destination.Width)
+            {
+                candidates.Add(CreateParameterCandidate(parameter));
+            }
+        }
+
+        candidates.AddRange(CreateMagnitudeCandidates(MagnitudeUnitKind.Bit));
+        foreach (DataSymbol data in CollectDataSymbols(snapshot))
+        {
+            string label = data.Name + ".value.length";
+            candidates.Add(CreateDataCandidate(data) with
+            {
+                Label = label,
+                Detail = $"Capacidad declarada de {data.Name}: {data.ByteSize} bytes",
+                InsertText = label,
+                FilterText = label,
+            });
+        }
+
+        candidates.AddRange(CreateContextualKeywordCandidates("defaultValue"));
+        return candidates
+            .GroupBy(candidate => candidate.Label, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .ToArray();
+    }
+
+    private static Candidate CreateAddPlusKeywordCandidate()
+    {
+        var metadata = new FluentItemMetadata(
+            "add",
+            "(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(op1 plus op2 [plus frf.carry])",
+            "Palabra contextual que separa los operandos de ADD/ADC",
+            "op1 debe coincidir con dst del receptor",
+            "dst y las cinco banderas de frf",
+            string.Empty,
+            "frf.zero, frf.carry, frf.overflow, frf.parity, frf.adjust definidas");
+        return new Candidate(
+            "plus",
+            CompletionItemKind.Keyword,
+            "Introduce el segundo operando de 'add' (ADD)",
+            MarkupContent.Markdown("Escribe `plus op2` para ADD o `plus op2 plus frf.carry` para ADC. Fuera de `add(...)` es un identificador de usuario válido."),
+            "plus ${1:gpr1}$0",
+            "plus",
+            "add",
+            "00_plus",
+            metadata);
+    }
+
+    private static Candidate CreateAddCarryKeywordCandidate()
+    {
+        var metadata = new FluentItemMetadata(
+            "add",
+            "(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(op1 plus op2 plus frf.carry)",
+            "Añade el acarreo previo frf.carry para seleccionar ADC",
+            "op1, op2 y frf.carry definida (FASM4012 si no lo está)",
+            "dst y las cinco banderas de frf",
+            string.Empty,
+            "frf.zero, frf.carry, frf.overflow, frf.parity, frf.adjust definidas");
+        return new Candidate(
+            "plus frf.carry",
+            CompletionItemKind.Keyword,
+            "Selecciona ADC: suma op1 + op2 + frf.carry",
+            MarkupContent.Markdown("Añade `plus frf.carry` en posición final para emitir `ADC`. Con `defaultValue` emite `ADC r, 0` (`83 /2 00`)."),
+            "plus frf.carry$0",
+            "plus frf.carry",
+            "add",
+            "00_plus frf.carry",
             metadata);
     }
 
