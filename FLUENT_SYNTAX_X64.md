@@ -178,10 +178,9 @@ La columna **Flags** usa: `●` actualizado por la instrucción, `—` intacto, 
 
 | Verbo | Sintaxis | Instrucción x64 | Flags | Notas |
 |---|---|---|---|---|
-| `add` | `gpr0.add(gpr1)` | `ADD r/m64, r64` (`48 01 /r`) | ● `CF,OF,SF,ZF,AF,PF` | Suma |
-| `add` | `gpr0.add(bit:8)` | `ADD r64, imm8` (`48 83 /0 ib`) | ● `CF,OF,SF,ZF,AF,PF` | Forma inmediata: suma la constante de compilación `bit:N` con `1 ≤ N ≤ 127` (`FASM3024` fuera de rango); es cantidad, no ancho |
+| `add` | `(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(op1 plus op2)` | `ADD r/m, r` o `ADD r/m, inm` (`/0`) | ● `CF,OF,SF,ZF,AF,PF` | Unifica `ADD` con todos los anchos e inmediatos; ver subtablas de codificación |
+| `add` | `(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(op1 plus op2 plus frf.carry)` | `ADC r/m, r` o `ADC r/m, inm` (`/2`) | ● `CF,OF,SF,ZF,AF,PF` | Lee `frf.carry` explícitamente (`FASM4012` si está indefinida); `defaultValue` solo aquí (`ADC r, 0`) |
 | `sub` | `gpr0.sub(gpr1)` | `SUB r/m64, r64` (`48 29 /r`) | ● `CF,OF,SF,ZF,AF,PF` | Resta |
-| `addWithCarry` | `gpr0.addWithCarry(gpr1)` | `ADC r/m64, r64` (`48 11 /r`) | ● `CF,OF,SF,ZF,AF,PF` | Suma incluyendo `frf.carry` |
 | `subWithBorrow` | `gpr0.subWithBorrow(gpr1)` | `SBB r/m64, r64` (`48 19 /r`) | ● `CF,OF,SF,ZF,AF,PF` | Resta incluyendo préstamo `frf.carry` |
 | `increment` | `gpr0.increment()` | `INC r/m64` (`48 FF /0`) | ● `OF,SF,ZF,AF,PF` (`CF` —) | Suma 1; **no** altera `frf.carry` |
 | `decrement` | `gpr0.decrement()` | `DEC r/m64` (`48 FF /1`) | ● `OF,SF,ZF,AF,PF` (`CF` —) | Resta 1; **no** altera `frf.carry` |
@@ -202,6 +201,33 @@ Codificación determinista de `compare` por ancho (siempre `CMP r/m, r`: `op1` e
 | 64 bits | `compare(gpr1 with gpr2)` | `48 39 /r` | `CMP RCX, RDX` | `48 39 D1` |
 
 > `compare` no admite auto-comparación útil (`CMP r, r` siempre produce `ZF=1, CF=0, OF=0, PF=1, AF=0`): para comprobar si un registro vale cero se mantiene `test(gprN)` (además más corta: `48 85 C0` frente a `48 83 F8 00`). Tampoco admite inmediatos, `defaultValue`, `bit:N` ni lectura directa de `.data` (`limite.value` solo es fuente de `copy`). `CMP` actualiza físicamente `SF` en `RFLAGS`, pero `frf.sign` no se expone y no hay saltos con signo (`JL`/`JG`): las condiciones válidas tras `compare` siguen siendo `equal`, `notEqual`, `below`, `belowOrEqual`, `above`, `aboveOrEqual`, `zero`, `carry`, `overflow` y `parity`.
+
+Codificación determinista de `add` (Decisión 0047): una misma rutina parametrizada emite `ADD` (`/0`, base `0x00`/`0x04`) o `ADC` (`/2`, base `0x10`/`0x14`) siempre en la forma más corta. El receptor declara `dst` y las cinco banderas; en x64 `op1` debe coincidir exactamente con `dst` y `gpr4` (`Stack`) está reservado a `Stack.reserve`/`Stack.release` (`FASM4001`). `:32` pone a cero los 32 bits `MSB` (`32..63`); `:16`, `:8` y `:8..15` preservan los bits superiores (*merge*).
+
+| Ancho | Ejemplo (`ADD`; `ADC` suma `0x10` al opcode base y `plus frf.carry`) | `ADD` | `ADC` |
+|---|---|---|---|
+| 64 bits | `add(gpr0 plus gpr1)` | `48 01 C8` | `48 11 C8` |
+| 32 bits | `add(gpr0:32 plus gpr1:32)` | `01 C8` | `11 C8` |
+| 16 bits | `add(gpr0:16 plus gpr1:16)` | `66 01 C8` | `66 11 C8` |
+| 8 bits | `add(gpr0:8 plus gpr1:8)` | `00 C8` | `10 C8` |
+| 8 bits altos | `add(gpr0:8..15 plus gpr1:8..15)` | `00 EC` | `10 EC` |
+| 8 bits con `REX` | `add(gpr8:8 plus gpr4:8)` | `41 00 E0` | `41 10 E0` |
+
+| Destino | Rango válido (`0` solo `ADC`) | Forma más corta `ADD` | Forma más corta `ADC` | Fuera de rango |
+|---|---|---|---|---|
+| `:64` | `1..127` | `48 83 /0 ib` (4 B) | `48 83 /2 ib` (4 B) | `FASM3024` |
+| `gpr0` (`:64`) | `128..2_147_483_647` | `48 05 id` (6 B) | `48 15 id` (6 B) | `>= 2_147_483_648` → `FASM3024` |
+| `gpr1..15` (`:64`) | `128..2_147_483_647` | `48 81 /0 id` (7–8 B) | `48 81 /2 id` (7–8 B) | `>= 2_147_483_648` → `FASM3024` |
+| `:32` | `1..127` | `83 /0 ib` (3–4 B) | `83 /2 ib` (3–4 B) | `FASM3024` |
+| `gpr0:32` | `128..4_294_967_295` | `05 id` (5 B) | `15 id` (5 B) | `> 4_294_967_295` → `FASM3024` |
+| `gpr1..15:32` | `128..4_294_967_295` | `81 /0 id` (6–7 B) | `81 /2 id` (6–7 B) | `> 4_294_967_295` → `FASM3024` |
+| `:16` | `1..127` | `66 83 /0 ib` (4–5 B) | `66 83 /2 ib` (4–5 B) | `FASM3024` |
+| `gpr0:16` | `128..65_535` | `66 05 iw` (4 B) | `66 15 iw` (4 B) | `> 65_535` → `FASM3024` |
+| `gpr1..15:16` | `128..65_535` | `66 81 /0 iw` (5–6 B) | `66 81 /2 iw` (5–6 B) | `> 65_535` → `FASM3024` |
+| `gpr0:8` | `1..255` | `04 ib` (2 B) | `14 ib` (2 B) | `> 255` → `FASM3024` |
+| `gpr1..15:8` / `:8..15` | `1..255` | `80 /0 ib` (3–4 B) | `80 /2 ib` (3–4 B) | `> 255` → `FASM3024` |
+
+> `bit:N` se extiende de signo desde el `MSB` del inmediato (`imm8` en `83 /0`/`83 /2`, `imm32` en destinos de 64 bits): por eso en `:64` no se admiten constantes `>= 2_147_483_648` y en `83 /0`/`83 /2` solo se usan valores `1..127`. `símbolo.value.length` aporta la capacidad declarada en bytes. `byte:N` se rechaza (`FASM3020`), `.value`/`.address` siguen reservados a `copy`, `defaultValue` solo es válido en `ADC` (`83 /2 00` / `14 00`) y `:8..15` no se combina con prefijo `REX` (`FASM3002`). El sample `src/FluentASM.Sample/samples/addExplicito.fasm` contrasta byte a byte todas estas formas con NASM.
 
 > **Sin instrucciones con signo:** el catálogo de Fase 1 no expone `IMUL`, `IDIV`, `CQO`, `MOVSX`/`MOVSXD` ni `SAR`, ni comparaciones con signo (`JL`/`JGE`/`JLE`/`JG`). Por eso `multiply` y `divide` son siempre sin signo, usan el par receptor `(gpr2;gpr0)` (alto;bajo) y no existen `multiplyWide`, `divideSigned` ni `signExtend`. `negate` y las operaciones ALU siguen actualizando físicamente `SF` y `OF` en `RFLAGS`, pero `frf.sign` no es una condición legible; solo se ofrecen saltos condicionales de igualdad, acarreo, paridad, desbordamiento (`frf.overflow`) y sus alias sin signo. `copy` es el único verbo de transferencia con cambio de ancho: extiende con ceros cuando la fuente es más angosta (`MOVZX` para 8/16 bits; `MOV r32` para 32→64, porque la arquitectura ya pone a cero los 32 bits altos); `copyUnsigned` se retiró por redundante y no era una operación con signo. Una fuente más ancha que el destino registral o que la capacidad de memoria produce `FASM3022`; nunca se trunca en silencio.
 
@@ -245,8 +271,10 @@ Codificación determinista de `compare` por ancho (siempre `CMP r/m, r`: `op1` e
 | `pop(Stack)` | `gpr0.pop(Stack)` | `POP r64` (`58+rd`) | `gpr0 = [gpr4]; gpr4 += 8` |
 | `Stack.push(frf)` | `Stack.push(frf)` | `PUSHFQ` (`9C`) | Guarda banderas de 64 bits en la pila |
 | `frf.pop(Stack)` | `frf.pop(Stack)` | `POPFQ` (`9D`) | Restaura banderas de 64 bits desde la pila |
-| `Stack.reserve` | `Stack.reserve(byte:16)` | `SUB RSP, imm` (`48 83 /5 ib`) | Reserva espacio alineado |
-| `Stack.release` | `Stack.release(byte:16)` | `ADD RSP, imm` (`48 83 /0 ib`) | Libera espacio reservado |
+| `Stack.reserve` | `Stack.reserve(byte:16)` | `SUB RSP, imm` (`48 83 /5 ib`) | Reserva espacio alineado; modifica `frf` |
+| `Stack.release` | `Stack.release(byte:16)` | `ADD RSP, imm` (`48 83 /0 ib`) | Libera espacio reservado; modifica `frf` |
+
+> **Banderas y `MSB` de `Stack` (Decisión 0047):** `SUB`/`ADD RSP, imm` ejecutan instrucciones aritméticas reales que sobrescriben `ZF`, `CF`, `OF`, `PF` y `AF` (y actualizan `SF` físicamente), sin preservar las banderas previas. El analizador Tipo 1 deja esas banderas **indefinidas** tras `Stack.reserve`/`Stack.release`, de modo que un salto condicional o un `plus frf.carry` que lea un estado anterior al ajuste de pila emite `FASM4012`: debe existir una nueva definición explícita (p. ej. `add`, `compare` o `test`) antes de consultarlas. Por el mismo motivo, `gpr4` y sus porciones nunca se admiten como destino de `add` (`FASM4001`): `:32` truncaría los 32 bits `MSB` de `RSP` y `:16`/`:8` romperían la alineación de 16 bytes requerida por `ipr.flowCall(...)`.
 
 ### 5.5 Control de Flujo (`ipr`) y las 16 Condiciones (`frf`)
 
@@ -359,7 +387,7 @@ miCalculadoraCli
                 d.returns(gpr0)
                 d.run((arg1<byte:8>, arg2<byte:8>) -> {
                     gpr0.copy(arg1)
-                    gpr0.add(arg2)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus arg2)
                     ipr.flowStackJump()
                 })
             })
@@ -387,7 +415,7 @@ bucleDemo
                     gpr1.copy(defaultValue)       // contador = 0
                     gpr2.copy(limite.value)       // límite = 5
                 @ciclo:
-                    gpr0.add(gpr1)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus gpr1)
                     gpr1.increment()
                     (frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr1 with gpr2)
                     ipr.flowJump(@ciclo if frf.below)
@@ -434,13 +462,13 @@ gpr2.copy(defaultValue)              // RDX = 0 (parte alta del dividendo)
 (gpr2;gpr0).divide(gpr3)             // gpr2:gpr0 / gpr3 -> gpr0 = cociente, gpr2 = resto
 Stack.push(gpr2)                     // guarda el resto
 gpr3.copy(asciiCero.value)
-gpr0.add(gpr3)
+(gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus gpr3)
 gpr2.copy(port.com1)                 // DX = 0x03F8 (dirección del puerto)
 port.outputIO(address gpr2:16 value gpr0:8) // imprime el dígito del cociente
 gpr2.pop(Stack)
 gpr0.copy(gpr2)
 gpr3.copy(asciiCero.value)
-gpr0.add(gpr3)
+(gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus gpr3)
 gpr2.copy(port.com1)                 // gpr2 se usó como resto: se recarga la dirección
 port.outputIO(address gpr2:16 value gpr0:8) // imprime el dígito del resto
 ```
@@ -491,7 +519,7 @@ bitExtractDemo
                     gpr10.copy(valor.value)                        // 0x1234567890ABCDEF
                     gpr9.copy(defaultValue)                        // posición = 0
                     gpr0.bitExtract<bit:8>(from gpr10 control gpr9) // byte bajo = 0xEF, ceros arriba
-                    gpr0.add(bit:8)                                // 0xEF + 8 = 0xF7
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus bit:8) // 0xEF + 8 = 0xF7
                     ipr.flowStackJump()
                 })
             })
@@ -500,9 +528,9 @@ bitExtractDemo
     .initialize()
 ```
 
-`gpr0.bitExtract<bit:8>(from gpr10 control gpr9)` emite `C4 C2 B3 F7 C2` (`SHRX rax, r10, r9`, VEX) seguido de `48 0F B6 C0` (`MOVZX rax, al`): `gpr0` recibe el byte en la posición dinámica de `gpr9` con ceros en los 56 bits altos, y `gpr10` conserva el texto. `gpr0.add(bit:8)` emite `48 83 C0 08` (`ADD rax, imm8`): la forma inmediata cierra el hueco de sumar una constante de compilación sin `.data` (los literales en `.execute` son `FASM2007` y `increment()` solo suma 1).
+`gpr0.bitExtract<bit:8>(from gpr10 control gpr9)` emite `C4 C2 B3 F7 C2` (`SHRX rax, r10, r9`, VEX) seguido de `48 0F B6 C0` (`MOVZX rax, al`): `gpr0` recibe el byte en la posición dinámica de `gpr9` con ceros en los 56 bits altos, y `gpr10` conserva el texto. `(gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus bit:8)` emite `48 83 C0 08` (`ADD rax, imm8`): la forma inmediata cierra el hueco de sumar una constante de compilación sin `.data` (los literales en `.execute` son `FASM2007` y `increment()` solo suma 1).
 
-La variante *bare metal* `bitExtractSerial` recorre `"hola"` byte a byte por COM1 (`gpr9.add(bit:8)` avanza la posición 8 bits por vuelta) sin destruir `gpr3` ni gastar un registro de copia de trabajo: carga `gpr2.copy(port.com1)` una sola vez antes del bucle y emite solo `OUT DX, AL` (`EE`) por vuelta con `port.outputIO(address gpr2:16 value gpr0:8)`; se valida en QEMU con `-cpu max`.
+La variante *bare metal* `bitExtractSerial` recorre `"hola"` byte a byte por COM1 (`(gpr9; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr9 plus bit:8)` avanza la posición 8 bits por vuelta) sin destruir `gpr3` ni gastar un registro de copia de trabajo: carga `gpr2.copy(port.com1)` una sola vez antes del bucle y emite solo `OUT DX, AL` (`EE`) por vuelta con `port.outputIO(address gpr2:16 value gpr0:8)`; se valida en QEMU con `-cpu max`.
 
 
 ### 7.7 Prueba lógica explícita de cero y máscaras
@@ -526,24 +554,24 @@ El sample ejecutable `src/FluentASM.Sample/samples/testExplicito.fasm` cubre aut
 | `FASM2013` | Puerto fuera del catálogo (`port.com3`, …) o símbolo desconocido |
 | `FASM2021` | Miembro inválido de un símbolo de `.data` (solo `.value`, `.value.length`, `.address`, o antiguo `.length` con sugerencia a `.value.length`) |
 | `FASM3002` | Conflicto entre `gpr0:8..15`–`gpr3:8..15` y un operando que exige prefijo `REX` (`gpr8`–`gpr15`, `gpr4:8`–`gpr7:8`, operandos de 64 bits) |
-| `FASM3012` | Uso de nombre o verbo legacy prohibido (`GprN`, `Ipr`, `Frf`, `Rax`, `Eax`, `RIP`, `rFlags`, `Mov`, `Ret`, `loadAddress`, las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)`, `gprN.test(...)` y `gprN.compare(...)`, etc.); para `test` y `compare` indica que ningún GPR se modifica y sugiere la tupla canónica de `frf` |
+| `FASM3012` | Uso de nombre o verbo legacy prohibido (`GprN`, `Ipr`, `Frf`, `Rax`, `Eax`, `RIP`, `rFlags`, `Mov`, `Ret`, `loadAddress`, las formas de puerto `port.X.copy(...)` / `gpr0:N.copy(port.X)`, `gprN.test(...)`, `gprN.compare(...)`, `gprN.add(...)` y `gprN.addWithCarry(...)`, etc.); para `add`, `test` y `compare` sugiere la tupla canónica de `frf` y explica los efectos reales |
 | `FASM3013` | Índice de `gpr` fuera de rango (`gpr0`–`gpr15`) |
 | `FASM3014` | Porción inválida (`gpr0:12`, `gpr0:4`), sintaxis antigua con punto (`gpr0.low32`, `gpr0.low8`, ...), miembro de registro (`.value`/`.address`) o `:` aplicado a una unidad que no es `gprN` ni símbolo de `.data` |
 | `FASM3015` | Porción `:8..15` usada en `gpr4`–`gpr15` |
-| `FASM3020` / `FASM3021` | Mezcla inválida de `bit` y `byte` según el contexto |
-| `FASM3022` | Ancho incompatible entre receptor y fuente, máscaras `value`/`mask` de `test`, operandos `op1`/`op2` de `compare`, o fuente que no cabe en la capacidad de memoria del destino; en `copy`, la fuente más angosta que un registro se extiende con ceros y nunca se trunca |
-| `FASM3024` | Magnitud mal formada o fuera de rango: `add(bit:N)` fuera de `1..127`, `bitExtract<bit:N>` fuera de `8`, `16` o `32`, o `test(mask bit:N)` fuera del ancho/`imm32` representable |
+| `FASM3020` / `FASM3021` | Mezcla inválida de `bit` y `byte` según el contexto (`byte:N` se rechaza en `add`: usa `bit:N` o `símbolo.value.length`) |
+| `FASM3022` | Ancho incompatible entre receptor y fuente, máscaras `value`/`mask` de `test`, operandos `op1`/`op2` de `compare` o los operandos GPR de `add`, o fuente que no cabe en la capacidad de memoria del destino; en `copy`, la fuente más angosta que un registro se extiende con ceros y nunca se trunca |
+| `FASM3024` | Magnitud mal formada o fuera de rango: inmediato de `add` igual a `0` en `ADD` o fuera del límite físico del destino (`> 255` en `:8`, `> 65_535` en `:16`, `> 4_294_967_295` en `:32`, `>= 2_147_483_648` en `:64`), `bitExtract<bit:N>` fuera de `8`, `16` o `32`, o `test(mask bit:N)` fuera del ancho/`imm32` representable |
 | `FASM3026` | Sintaxis de corchetes `[...]` o `Port[...]` retirada; usar `.value`/`.address`/posición o un puerto con nombre del catálogo (`port.com1`, `port.pic1`, …) |
 | `FASM3027` | Posición o rango de un símbolo de `.data` fuera de su capacidad declarada |
 | `FASM3060` | Acceso directo inválido a `ipr` con `.copy` |
-| `FASM4001` | Verbo no aplicable al receptor, par `(gpr2;gpr0)` ausente/invertido en `multiply`/`divide`, tupla de efectos de `test` o `compare` distinta de la forma exacta, `compare` sin dos operandos `op1 with op2`, miembro de `.data` fuera de `copy`, argumento de verbo inválido, o operandos de `port.outputIO`/`port.inputIO` fuera de su forma |
+| `FASM4001` | Verbo no aplicable al receptor, par `(gpr2;gpr0)` ausente/invertido en `multiply`/`divide`, tupla de efectos de `test`, `compare` o `add` distinta de la forma exacta, `compare` sin `op1 with op2`, `add` sin `op1 plus op2 [plus frf.carry]`, `op1 != dst` o `gpr4` en `add`, `defaultValue` sin `plus frf.carry`, miembro de `.data` fuera de `copy`, argumento de verbo inválido, o operandos de `port.outputIO`/`port.inputIO` fuera de su forma |
 | `FASM4002` | Escala de direccionamiento inválida (solo 1, 2, 4 u 8) |
 | `FASM4003` | `gpr4` usado como índice en direccionamiento SIB |
-| `FASM4012` | Lectura de bandera en `frf` dejada indefinida por la instrucción previa |
+| `FASM4012` | Lectura de bandera en `frf` dejada indefinida por la instrucción previa, incluido `plus frf.carry` de `add` tras `divide` o tras `Stack.reserve`/`Stack.release` |
 | `FASM4022` | `LOOP` de `flowLoop` fuera de `rel8` (`-128..127`), o referencia relativa que no cabe en su hueco |
 | `FASM4026` | Copia directa memoria → memoria con `.copy` |
 | `FASM5002` / `FASM5003` | Contrato de `ipr.flowCall` incompleto, lectura de entrada invalidada o pila desalineada |
-| `FASM5006` | Contador `gpr1` de `flowLoop`, operandos GPR de `test`/`compare` o dirección/dato de `port.outputIO`/`port.inputIO` usados antes de ser cargados |
+| `FASM5006` | Contador `gpr1` de `flowLoop`, operandos GPR de `test`/`compare`/`add` o dirección/dato de `port.outputIO`/`port.inputIO` usados antes de ser cargados |
 
 
 ## 9. Elementos Diferidos a Fases Posteriores (2+)

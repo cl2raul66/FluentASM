@@ -15,9 +15,9 @@ simbolosMiembros
                     gpr2.copy(signos.value)                 // contenido completo ".,@!" = 0x21402C2E
                     gpr1.copy(byte:1 signos:0.value)        // posición 0: '.' = 0x2E
                     gpr0.copy(gpr2)
-                    gpr0.add(gpr8)
-                    gpr0.add(gpr11)
-                    gpr0.add(gpr1)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus gpr8)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus gpr11)
+                    (gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus gpr1)
                     ipr.flowStackJump()
                 })
             })
