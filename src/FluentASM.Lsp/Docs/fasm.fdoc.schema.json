@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "./fasm.fdoc.schema.json",
+  "title": "FluentASM language documentation (fdoc.json v1)",
+  "description": "Catálogo externo multilingüe de documentación del lenguaje, resuelto por clave canónica desde FluentASM.Lsp. Fuente para el binario indexado fasm.fdoc de Fase 4.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "locale", "fallbackLocale", "entries"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 1 },
+    "locale": { "enum": ["es", "en"] },
+    "fallbackLocale": { "enum": ["es", "en"] },
+    "entries": {
+      "type": "object",
+      "description": "Entradas indexadas por clave canónica independiente del idioma (verb., reg., unit., flag., port., diag.).",
+      "propertyNames": {
+        "pattern": "^(verb|reg|unit|flag|port|diag)\\."
+      },
+      "additionalProperties": { "$ref": "#/$defs/entry" }
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary"],
+      "properties": {
+        "summary": { "type": "string", "minLength": 1 },
+        "physics": { "type": "string" },
+        "syntax": { "type": "string" },
+        "examples": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "seeAlso": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

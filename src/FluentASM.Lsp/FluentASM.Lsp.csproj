@@ -15,4 +15,15 @@
     <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.0" />
   </ItemGroup>
 
+  <!-- Documentación v1 (fdoc.json): incrustada para viajar con el ensamblado
+       tanto en el IDE in-process como en la publicación del LSP. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Docs\fasm.es.fdoc.json" LogicalName="FluentASM.Lsp.Docs.fasm.es.fdoc.json" />
+    <EmbeddedResource Include="Docs\fasm.en.fdoc.json" LogicalName="FluentASM.Lsp.Docs.fasm.en.fdoc.json" />
+    <EmbeddedResource Include="Docs\fasm.fdoc.schema.json" LogicalName="FluentASM.Lsp.Docs.fasm.fdoc.schema.json" />
+    <None Include="Docs\fasm.es.fdoc.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Docs\fasm.en.fdoc.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Docs\fasm.fdoc.schema.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
