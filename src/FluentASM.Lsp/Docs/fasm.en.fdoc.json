@@ -1,0 +1,893 @@
+{
+  "$schema": "./fasm.fdoc.schema.json",
+  "schemaVersion": 1,
+  "locale": "en",
+  "fallbackLocale": "es",
+  "entries": {
+    "verb.copy": {
+      "summary": "Copies the source value into the destination. Zero-extends when the source is narrower than a register destination.",
+      "physics": "On x64 emits MOV, MOVZX (8/16→64), or MOV r32 (32→64). Does not modify frf except copy(defaultValue) (XOR r32, r32).",
+      "syntax": "destination.copy(source)",
+      "examples": [
+        "gpr0.copy(gpr1)",
+        "gpr0.copy(numA.value)",
+        "gpr0.copy(defaultValue)"
+      ],
+      "seeAlso": [
+        "verb.exchange",
+        "verb.conditionalCopy"
+      ]
+    },
+    "verb.add": {
+      "summary": "Explicit arithmetic addition (ADD) or add with carry (ADC) declaring the destination and all five affected flags.",
+      "physics": "Updates CF, OF, SF, ZF, AF, and PF. On x64 op1 must match dst. With 'plus frf.carry' CF must be defined.",
+      "syntax": "(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(op1 plus op2 [plus frf.carry])",
+      "examples": [
+        "(gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus gpr1)",
+        "(gpr0; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(gpr0 plus bit:8)"
+      ],
+      "seeAlso": [
+        "verb.sub",
+        "flag.frf.carry"
+      ]
+    },
+    "verb.compare": {
+      "summary": "Compares two registers by computing op1 - op2 and discarding the numeric result.",
+      "physics": "Does not write any GPR. Defines ZF, CF, OF, PF, and AF (SF is updated physically but not exposed).",
+      "syntax": "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(op1 with op2)",
+      "examples": [
+        "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(gpr1 with gpr2)"
+      ],
+      "seeAlso": [
+        "verb.test",
+        "flag.frf.zero"
+      ]
+    },
+    "verb.exchange": {
+      "summary": "Exchanges the values of two operands (XCHG).",
+      "physics": "Does not modify frf; with memory on x64 emits an implicit locked bus cycle.",
+      "syntax": "destination.exchange(source)"
+    },
+    "verb.conditionalCopy": {
+      "summary": "Copies the source into the destination only when the indicated flag condition holds (CMOVcc).",
+      "physics": "Reads flags without modifying them; the condition must be defined.",
+      "syntax": "destination.conditionalCopy(source if frf.cond)",
+      "seeAlso": [
+        "verb.copy",
+        "unit.frf"
+      ]
+    },
+    "verb.copyBlock": {
+      "summary": "Memory block copy (REP MOVSB), retired in Phase 1 along with bracket syntax.",
+      "physics": "Rejected with FASM3026; use explicit copies with verb.copy.",
+      "syntax": "",
+      "seeAlso": [
+        "diag.FASM3026",
+        "verb.copy"
+      ]
+    },
+    "verb.fillBlock": {
+      "summary": "Memory block fill (REP STOSB), retired in Phase 1 along with bracket syntax.",
+      "physics": "Rejected with FASM3026; use explicit assignments with verb.copy.",
+      "syntax": "",
+      "seeAlso": [
+        "diag.FASM3026",
+        "verb.copy"
+      ]
+    },
+    "verb.sub": {
+      "summary": "Arithmetic subtraction without borrow (SUB).",
+      "physics": "Defines the ALU arithmetic flags and updates the destination.",
+      "syntax": "destination.sub(source)",
+      "seeAlso": [
+        "verb.subWithBorrow",
+        "verb.add"
+      ]
+    },
+    "verb.subWithBorrow": {
+      "summary": "Subtract with borrow (SBB), which also subtracts frf.carry along with the source.",
+      "physics": "Requires frf.carry to be defined; updates the destination and arithmetic flags.",
+      "syntax": "destination.subWithBorrow(source)",
+      "seeAlso": [
+        "verb.sub",
+        "flag.frf.carry"
+      ]
+    },
+    "verb.increment": {
+      "summary": "Increments the operand by one (INC).",
+      "physics": "Updates arithmetic flags except CF, which is preserved.",
+      "syntax": "destination.increment()"
+    },
+    "verb.decrement": {
+      "summary": "Decrements the operand by one (DEC).",
+      "physics": "Updates arithmetic flags except CF, which is preserved.",
+      "syntax": "destination.decrement()"
+    },
+    "verb.negate": {
+      "summary": "Computes the two's complement of the operand (NEG).",
+      "physics": "CF = 1 unless the operand is zero; updates arithmetic flags.",
+      "syntax": "destination.negate()"
+    },
+    "verb.multiply": {
+      "summary": "Unsigned wide multiplication (MUL) producing a result split across two registers.",
+      "physics": "On x64 uses the (gpr2;gpr0) pair and defines CF and OF; remaining frf bits are undefined.",
+      "syntax": "(gpr2;gpr0).multiply(source)"
+    },
+    "verb.divide": {
+      "summary": "Unsigned division (DIV) with a wide dividend split across two registers.",
+      "physics": "Produces quotient and remainder in the (gpr2;gpr0) pair; all flags are undefined.",
+      "syntax": "(gpr2;gpr0).divide(source)"
+    },
+    "verb.and": {
+      "summary": "Bitwise AND between destination and source.",
+      "physics": "Defines ZF, SF, and PF; clears CF and OF and leaves AF undefined.",
+      "syntax": "destination.and(source)"
+    },
+    "verb.or": {
+      "summary": "Bitwise OR between destination and source.",
+      "physics": "Defines ZF, SF, and PF; clears CF and OF and leaves AF undefined.",
+      "syntax": "destination.or(source)"
+    },
+    "verb.xor": {
+      "summary": "Bitwise XOR between destination and source.",
+      "physics": "Defines ZF, SF, and PF; clears CF and OF and leaves AF undefined.",
+      "syntax": "destination.xor(source)"
+    },
+    "verb.test": {
+      "summary": "Logical AND without writing the destination: updates ZF and PF, clears CF and OF to 0, and leaves AF undefined.",
+      "physics": "Does not modify any GPR. The receiver tuple declares frf.zero, frf.parity, frf.carry(0), and frf.overflow(0).",
+      "syntax": "(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value <gpr> mask <gpr|bit:N>)",
+      "examples": [
+        "(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value gpr0 mask bit:8)"
+      ],
+      "seeAlso": [
+        "verb.compare",
+        "flag.frf.zero"
+      ]
+    },
+    "verb.not": {
+      "summary": "Inverts every bit of the operand (NOT).",
+      "physics": "Does not modify frf.",
+      "syntax": "destination.not()"
+    },
+    "verb.shiftLeft": {
+      "summary": "Shifts the operand bits to the left (SHL/SAL).",
+      "physics": "CF receives the last bit shifted out; defines ZF, SF, and PF.",
+      "syntax": "destination.shiftLeft(bit:N)"
+    },
+    "verb.shiftRightLogical": {
+      "summary": "Shifts the operand bits to the right with zero fill (SHR).",
+      "physics": "CF receives the last bit shifted out; defines ZF, SF, and PF.",
+      "syntax": "destination.shiftRightLogical(bit:N)"
+    },
+    "verb.rotateLeft": {
+      "summary": "Rotates the operand bits to the left (ROL).",
+      "physics": "Updates CF; OF is defined for one-bit rotations.",
+      "syntax": "destination.rotateLeft(bit:N)"
+    },
+    "verb.rotateRight": {
+      "summary": "Rotates the operand bits to the right (ROR).",
+      "physics": "Updates CF; OF is defined for one-bit rotations.",
+      "syntax": "destination.rotateRight(bit:N)"
+    },
+    "verb.testBit": {
+      "summary": "Tests the bit at the given position (BT) and reflects it in CF.",
+      "physics": "Does not modify the operand; CF receives the selected bit.",
+      "syntax": "destination.testBit(bit:N)"
+    },
+    "verb.setBit": {
+      "summary": "Sets the bit at the given position to 1 (BTS) and stores its previous value in CF.",
+      "physics": "Writes one bit in the operand and updates CF.",
+      "syntax": "destination.setBit(bit:N)"
+    },
+    "verb.clearBit": {
+      "summary": "Clears the bit at the given position to 0 (BTR) and stores its previous value in CF.",
+      "physics": "Writes one bit in the operand and updates CF.",
+      "syntax": "destination.clearBit(bit:N)"
+    },
+    "verb.toggleBit": {
+      "summary": "Toggles the bit at the given position (BTC) and stores its previous value in CF.",
+      "physics": "Writes one bit in the operand and updates CF.",
+      "syntax": "destination.toggleBit(bit:N)"
+    },
+    "verb.bitExtract": {
+      "summary": "Extracts an N-bit field from a dynamic position (SHRX + MOVZX, BMI2).",
+      "physics": "Emits SHRX, always available on the standard target; the destination is zero-extended.",
+      "syntax": "destination.bitExtract<bit:N>(from source control position)",
+      "examples": [
+        "gpr0.bitExtract<bit:8>(from gpr1 control gpr9)"
+      ]
+    },
+    "verb.push": {
+      "summary": "Pushes an operand onto the stack (PUSH), decrementing gpr4 (RSP).",
+      "physics": "Modifies gpr4; does not modify frf. Must be balanced with verb.pop before returning.",
+      "syntax": "Stack.push(operand)",
+      "seeAlso": [
+        "verb.pop",
+        "unit.Stack"
+      ]
+    },
+    "verb.pop": {
+      "summary": "Pops a value into a register or frf (POP), incrementing gpr4 (RSP).",
+      "physics": "Modifies gpr4 and the destination; does not modify flags unless the destination is frf.",
+      "syntax": "destination.pop(Stack)",
+      "seeAlso": [
+        "verb.push",
+        "unit.Stack"
+      ]
+    },
+    "verb.reserve": {
+      "summary": "Reserves stack space by subtracting from gpr4 (SUB RSP).",
+      "physics": "Modifies gpr4 and leaves arithmetic flags undefined; the stack must remain 16-byte aligned.",
+      "syntax": "Stack.reserve(byte:N)"
+    },
+    "verb.release": {
+      "summary": "Releases stack space by adding to gpr4 (ADD RSP).",
+      "physics": "Modifies gpr4 and leaves arithmetic flags undefined.",
+      "syntax": "Stack.release(byte:N)"
+    },
+    "verb.flowJump": {
+      "summary": "Unconditional or conditional control-flow jump to a local label (JMP/Jcc).",
+      "physics": "Modifies ipr; with 'if' requires a defined flag condition.",
+      "syntax": "ipr.flowJump(@label [if frf.cond])",
+      "seeAlso": [
+        "unit.ipr",
+        "unit.frf"
+      ]
+    },
+    "verb.flowCall": {
+      "summary": "Calls a routine declaring inputs and output (CALL).",
+      "physics": "Modifies ipr and gpr4; invalidates volatile registers and leaves all flags undefined.",
+      "syntax": "ipr.flowCall(c -> c.target(...).inputs(...).output(...))",
+      "seeAlso": [
+        "diag.FASM5003",
+        "diag.FASM5006"
+      ]
+    },
+    "verb.flowStackJump": {
+      "summary": "Returns from the current routine (RET) using the stacked address.",
+      "physics": "Modifies ipr and gpr4; explicitly closes the routine.",
+      "syntax": "ipr.flowStackJump()"
+    },
+    "verb.flowLoop": {
+      "summary": "Loop with a full gpr1 counter (LOOP) requiring the effect tuple (ipr; gpr1.decrement).",
+      "physics": "Decrements 64-bit gpr1 (REX.W) and jumps while non-zero; does not modify frf. Requires gpr1 to be loaded (FASM5006).",
+      "syntax": "(ipr; gpr1.decrement).flowLoop(@label)",
+      "seeAlso": [
+        "reg.gpr1",
+        "diag.FASM4001"
+      ]
+    },
+    "verb.noOperation": {
+      "summary": "No-op operation (NOP) with no effect on registers or flags.",
+      "physics": "Does not modify any CPU state.",
+      "syntax": "cpu.noOperation()"
+    },
+    "verb.pause": {
+      "summary": "Efficient pause for spin loops (PAUSE / F3 90).",
+      "physics": "Does not modify registers or flags; reduces power consumption in spin-locks.",
+      "syntax": "cpu.pause()"
+    },
+    "verb.halt": {
+      "summary": "Halts the CPU until the next interrupt (HLT).",
+      "physics": "Does not modify registers or flags.",
+      "syntax": "cpu.halt()"
+    },
+    "verb.outputIO": {
+      "summary": "Writes a value to an I/O port (OUT), declaring address and data with no hidden MOV DX.",
+      "physics": "Address accepts gpr2:16 (DX) or a 1-byte port as imm8; data accepts gpr0:8/16/32. Does not modify frf or gpr2.",
+      "syntax": "port.outputIO(address gpr2:16 | port.<1B> value gpr0:8|16|32)",
+      "examples": [
+        "port.outputIO(address gpr2:16 value gpr0:8)"
+      ],
+      "seeAlso": [
+        "verb.inputIO",
+        "port.com1"
+      ]
+    },
+    "verb.inputIO": {
+      "summary": "Reads a value from an I/O port (IN), declaring address and accumulator with no hidden MOV DX.",
+      "physics": "Address accepts gpr2:16 (DX) or a 1-byte port as imm8; destination is gpr0:8/16/32. Does not modify frf or gpr2.",
+      "syntax": "port.inputIO(address gpr2:16 | port.<1B> into gpr0:8|16|32)",
+      "seeAlso": [
+        "verb.outputIO",
+        "unit.port"
+      ]
+    },
+    "verb.carry": {
+      "summary": "Sets, clears, or inverts frf.carry (STC/CLC/CMC).",
+      "physics": "Modifies CF only.",
+      "syntax": "frf.carry(1 | 0 | not)",
+      "seeAlso": [
+        "flag.frf.carry"
+      ]
+    },
+    "verb.interrupt": {
+      "summary": "Enables or disables interrupts by modifying frf.interrupt (CLI/STI).",
+      "physics": "Modifies IF only.",
+      "syntax": "frf.interrupt(1 | 0)",
+      "seeAlso": [
+        "flag.frf.interrupt"
+      ]
+    },
+    "verb.direction": {
+      "summary": "Sets block direction by modifying frf.direction (CLD/STD).",
+      "physics": "Modifies DF only (0=forward, 1=backward).",
+      "syntax": "frf.direction(1 | 0)",
+      "seeAlso": [
+        "flag.frf.direction"
+      ]
+    },
+    "reg.gpr0": {
+      "summary": "General-purpose register 0 (RAX): primary return value and accumulator in multiply/divide; volatile.",
+      "physics": "64 bits. Views: :64 replaces all 64 bits; :32 zero-extends bits 32-63; :16, :8, and :8..15 merge and preserve upper bits.",
+      "syntax": "gpr0 | gpr0:32 | gpr0:16 | gpr0:8 | gpr0:8..15",
+      "seeAlso": [
+        "verb.copy",
+        "verb.multiply"
+      ]
+    },
+    "reg.gpr1": {
+      "summary": "General-purpose register 1 (RCX): input 1 and flowLoop counter (full gpr1, 64 bits); volatile.",
+      "physics": "64 bits. Views: :64 replaces all 64 bits; :32 zero-extends; :16, :8, and :8..15 merge. Must be loaded before flowLoop (FASM5006).",
+      "syntax": "gpr1 | gpr1:32 | gpr1:16 | gpr1:8 | gpr1:8..15",
+      "seeAlso": [
+        "verb.flowLoop",
+        "diag.FASM5006"
+      ]
+    },
+    "reg.gpr2": {
+      "summary": "General-purpose register 2 (RDX): input 2, high half in multiply/divide, and I/O address register (DX) for 2-byte ports; volatile.",
+      "physics": "64 bits. Views: :64 replaces all 64 bits; :32 zero-extends; :16, :8, and :8..15 merge. Load the address with gpr2.copy(port.X).",
+      "syntax": "gpr2 | gpr2:32 | gpr2:16 | gpr2:8 | gpr2:8..15",
+      "seeAlso": [
+        "verb.outputIO",
+        "verb.inputIO"
+      ]
+    },
+    "reg.gpr3": {
+      "summary": "General-purpose register 3 (RBX): callee-saved.",
+      "physics": "64 bits. Views: :64 replaces all 64 bits; :32 zero-extends; :16, :8, and :8..15 merge.",
+      "syntax": "gpr3 | gpr3:32 | gpr3:16 | gpr3:8 | gpr3:8..15"
+    },
+    "reg.gpr4": {
+      "summary": "General-purpose register 4 (RSP): stack pointer (Stack); cannot be used as an SIB index.",
+      "physics": "64 bits. Views: :64, :32, :16, and :8; :8..15 is not available. Manipulated through Stack.push/pop/reserve/release.",
+      "syntax": "gpr4 | gpr4:32 | gpr4:16 | gpr4:8",
+      "seeAlso": [
+        "unit.Stack",
+        "diag.FASM4003"
+      ]
+    },
+    "reg.gpr5": {
+      "summary": "General-purpose register 5 (RBP): frame pointer, callee-saved.",
+      "physics": "64 bits. Views: :64, :32, :16, and :8; :8..15 is not available.",
+      "syntax": "gpr5 | gpr5:32 | gpr5:16 | gpr5:8"
+    },
+    "reg.gpr6": {
+      "summary": "General-purpose register 6 (RSI): callee-saved.",
+      "physics": "64 bits. Views: :64, :32, :16, and :8; :8..15 is not available.",
+      "syntax": "gpr6 | gpr6:32 | gpr6:16 | gpr6:8"
+    },
+    "reg.gpr7": {
+      "summary": "General-purpose register 7 (RDI): callee-saved.",
+      "physics": "64 bits. Views: :64, :32, :16, and :8; :8..15 is not available.",
+      "syntax": "gpr7 | gpr7:32 | gpr7:16 | gpr7:8"
+    },
+    "reg.gpr8": {
+      "summary": "General-purpose register 8 (R8): input 3; volatile.",
+      "physics": "64 bits. Views: :64, :32, :16, and :8; :8..15 is not available.",
+      "syntax": "gpr8 | gpr8:32 | gpr8:16 | gpr8:8"
+    },
+    "reg.gpr9": {
+      "summary": "General-purpose register 9 (R9): input 4; volatile.",
+      "physics": "64 bits. Views: :64, :32, :16, and :8; :8..15 is not available.",
+      "syntax": "gpr9 | gpr9:32 | gpr9:16 | gpr9:8",
+      "seeAlso": [
+        "verb.bitExtract"
+      ]
+    },
+    "reg.gpr10": {
+      "summary": "General-purpose register 10 (R10): volatile.",
+      "physics": "64 bits. Views: :64, :32, :16, and :8; :8..15 is not available.",
+      "syntax": "gpr10 | gpr10:32 | gpr10:16 | gpr10:8"
+    },
+    "reg.gpr11": {
+      "summary": "General-purpose register 11 (R11): volatile.",
+      "physics": "64 bits. Views: :64, :32, :16, and :8; :8..15 is not available.",
+      "syntax": "gpr11 | gpr11:32 | gpr11:16 | gpr11:8"
+    },
+    "reg.gpr12": {
+      "summary": "General-purpose register 12 (R12): callee-saved.",
+      "physics": "64 bits. Views: :64, :32, :16, and :8; :8..15 is not available.",
+      "syntax": "gpr12 | gpr12:32 | gpr12:16 | gpr12:8"
+    },
+    "reg.gpr13": {
+      "summary": "General-purpose register 13 (R13): callee-saved.",
+      "physics": "64 bits. Views: :64, :32, :16, and :8; :8..15 is not available.",
+      "syntax": "gpr13 | gpr13:32 | gpr13:16 | gpr13:8"
+    },
+    "reg.gpr14": {
+      "summary": "General-purpose register 14 (R14): callee-saved.",
+      "physics": "64 bits. Views: :64, :32, :16, and :8; :8..15 is not available.",
+      "syntax": "gpr14 | gpr14:32 | gpr14:16 | gpr14:8"
+    },
+    "reg.gpr15": {
+      "summary": "General-purpose register 15 (R15): callee-saved.",
+      "physics": "64 bits. Views: :64, :32, :16, and :8; :8..15 is not available.",
+      "syntax": "gpr15 | gpr15:32 | gpr15:16 | gpr15:8"
+    },
+    "unit.frf": {
+      "summary": "Flags register (RFLAGS): ALU status and CPU control.",
+      "physics": "Its members (frf.zero, frf.carry, frf.overflow, frf.parity, frf.adjust, frf.interrupt, frf.direction) are declared explicitly as receivers or conditions.",
+      "syntax": "frf.<flag>",
+      "seeAlso": [
+        "flag.frf.zero",
+        "flag.frf.carry",
+        "diag.FASM4012"
+      ]
+    },
+    "unit.ipr": {
+      "summary": "Instruction pointer (RIP): controls program flow.",
+      "physics": "Modified by flow verbs (flowJump, flowCall, flowStackJump, flowLoop); direct access with copy is forbidden (FASM3060).",
+      "syntax": "ipr.flowJump(@label) | ipr.current",
+      "seeAlso": [
+        "verb.flowJump",
+        "verb.flowCall",
+        "diag.FASM3060"
+      ]
+    },
+    "unit.Stack": {
+      "summary": "Stack over gpr4 (RSP), with explicit push and reservation operations.",
+      "physics": "gpr4 adjustments must be balanced within each routine and kept 16-byte aligned on calls.",
+      "syntax": "Stack.push(...) | Stack.pop(...) | Stack.reserve(byte:N) | Stack.release(byte:N)",
+      "seeAlso": [
+        "reg.gpr4",
+        "diag.FASM5004",
+        "diag.FASM5007"
+      ]
+    },
+    "unit.cpu": {
+      "summary": "Machine control unit: operations without program state.",
+      "physics": "Groups noOperation, pause, and halt; none modifies general-purpose registers or frf.",
+      "syntax": "cpu.noOperation() | cpu.pause() | cpu.halt()",
+      "seeAlso": [
+        "verb.noOperation",
+        "verb.halt"
+      ]
+    },
+    "unit.port": {
+      "summary": "16-bit I/O space with a width-typed port catalog.",
+      "physics": "1-byte ports (0x00-0xFF) accept an imm8 address; 2-byte ports are addressed only through gpr2:16 (DX) after an explicit copy.",
+      "syntax": "port.<name> | port.outputIO(...) | port.inputIO(...)",
+      "seeAlso": [
+        "verb.outputIO",
+        "verb.inputIO",
+        "port.com1"
+      ]
+    },
+    "flag.frf.zero": {
+      "summary": "Result equals zero (ZF).",
+      "physics": "Bit 6 of RFLAGS. Defined by most ALU operations, compare, and test.",
+      "seeAlso": [
+        "unit.frf",
+        "verb.test"
+      ]
+    },
+    "flag.frf.carry": {
+      "summary": "Unsigned carry / borrow (CF).",
+      "physics": "Bit 0 of RFLAGS. Updated by add, sub, compare, shifts, rotates, bit operations, and frf.carry(...).",
+      "seeAlso": [
+        "unit.frf",
+        "verb.add"
+      ]
+    },
+    "flag.frf.parity": {
+      "summary": "Even parity of the low byte (PF).",
+      "physics": "Bit 2 of RFLAGS. Defined by standard ALU operations and test.",
+      "seeAlso": [
+        "unit.frf"
+      ]
+    },
+    "flag.frf.adjust": {
+      "summary": "BCD auxiliary carry (AF).",
+      "physics": "Bit 4 of RFLAGS. Defined by add, sub, and compare; left undefined by test.",
+      "seeAlso": [
+        "unit.frf",
+        "verb.test"
+      ]
+    },
+    "flag.frf.interrupt": {
+      "summary": "Interrupt enable (IF).",
+      "physics": "Bit 9 of RFLAGS. Modified only by frf.interrupt(1 | 0).",
+      "seeAlso": [
+        "verb.interrupt"
+      ]
+    },
+    "flag.frf.direction": {
+      "summary": "Block direction (DF: 0=forward, 1=backward).",
+      "physics": "Bit 10 of RFLAGS. Modified only by frf.direction(1 | 0).",
+      "seeAlso": [
+        "verb.direction"
+      ]
+    },
+    "flag.frf.overflow": {
+      "summary": "Signed overflow (OF).",
+      "physics": "Bit 11 of RFLAGS. Defined by add, sub, compare, and multiply*; cleared to 0 by test.",
+      "seeAlso": [
+        "unit.frf",
+        "verb.add"
+      ]
+    },
+    "flag.frf.below": {
+      "summary": "Readable alias for frf.carry (CF = 1): below in an unsigned comparison.",
+      "physics": "Evaluates CF = 1.",
+      "seeAlso": [
+        "flag.frf.carry",
+        "verb.flowJump"
+      ]
+    },
+    "flag.frf.aboveOrEqual": {
+      "summary": "Readable alias for not frf.carry (CF = 0): above or equal in an unsigned comparison.",
+      "physics": "Evaluates CF = 0.",
+      "seeAlso": [
+        "flag.frf.carry"
+      ]
+    },
+    "flag.frf.equal": {
+      "summary": "Readable alias for frf.zero (ZF = 1).",
+      "physics": "Evaluates ZF = 1.",
+      "seeAlso": [
+        "flag.frf.zero"
+      ]
+    },
+    "flag.frf.notEqual": {
+      "summary": "Readable alias for not frf.zero (ZF = 0).",
+      "physics": "Evaluates ZF = 0.",
+      "seeAlso": [
+        "flag.frf.zero"
+      ]
+    },
+    "flag.frf.belowOrEqual": {
+      "summary": "Readable alias for frf.carry or frf.zero (CF = 1 or ZF = 1).",
+      "physics": "Evaluates CF = 1 or ZF = 1.",
+      "seeAlso": [
+        "flag.frf.carry",
+        "flag.frf.zero"
+      ]
+    },
+    "flag.frf.above": {
+      "summary": "Readable alias for not frf.carry and not frf.zero (CF = 0 and ZF = 0).",
+      "physics": "Evaluates CF = 0 and ZF = 0.",
+      "seeAlso": [
+        "flag.frf.carry",
+        "flag.frf.zero"
+      ]
+    },
+    "port.com1": {
+      "summary": "Serial port COM1 (0x03F8), 2-byte I/O address.",
+      "physics": "Must be loaded into gpr2 (DX) first and accessed via port.outputIO or port.inputIO.",
+      "syntax": "gpr2.copy(port.com1)",
+      "examples": [
+        "gpr2.copy(port.com1)",
+        "port.outputIO(address gpr2:16 value gpr0:8)"
+      ],
+      "seeAlso": [
+        "port.com2"
+      ]
+    },
+    "port.com2": {
+      "summary": "Serial port COM2 (0x02F8), 2-byte I/O address.",
+      "physics": "Must be loaded into gpr2 (DX) first and accessed via port.outputIO or port.inputIO.",
+      "syntax": "gpr2.copy(port.com2)",
+      "seeAlso": [
+        "port.com1"
+      ]
+    },
+    "port.pic1": {
+      "summary": "Master PIC (0x0020), interrupt command/status, 1 byte.",
+      "physics": "Fits in the imm8 immediate: accepts a direct address in port.outputIO/port.inputIO.",
+      "syntax": "port.outputIO(address port.pic1 value gpr0:8)"
+    },
+    "port.pic1Data": {
+      "summary": "Master PIC (0x0021), interrupt data, 1 byte.",
+      "physics": "Fits in the imm8 immediate: accepts a direct address.",
+      "syntax": "port.outputIO(address port.pic1Data value gpr0:8)"
+    },
+    "port.pitChannel0": {
+      "summary": "PIT counter 0 (0x0040), timer data, 1 byte.",
+      "physics": "Fits in the imm8 immediate: accepts a direct address.",
+      "syntax": "port.outputIO(address port.pitChannel0 value gpr0:8)"
+    },
+    "port.pitCommand": {
+      "summary": "PIT (0x0043), counter mode command, 1 byte.",
+      "physics": "Fits in the imm8 immediate: accepts a direct address.",
+      "syntax": "port.outputIO(address port.pitCommand value gpr0:8)"
+    },
+    "port.ps2Data": {
+      "summary": "PS/2 controller (0x0060), keyboard data, 1 byte.",
+      "physics": "Fits in the imm8 immediate: accepts a direct address.",
+      "syntax": "port.inputIO(address port.ps2Data into gpr0:8)"
+    },
+    "port.ps2Status": {
+      "summary": "PS/2 controller (0x0064), status/input, 1 byte.",
+      "physics": "Fits in the imm8 immediate: accepts a direct address.",
+      "syntax": "port.inputIO(address port.ps2Status into gpr0:8)"
+    },
+    "port.cmosAddr": {
+      "summary": "CMOS/RTC (0x0070), register index, 1 byte.",
+      "physics": "Fits in the imm8 immediate: accepts a direct address.",
+      "syntax": "port.outputIO(address port.cmosAddr value gpr0:8)"
+    },
+    "port.cmosData": {
+      "summary": "CMOS/RTC (0x0071), register data, 1 byte.",
+      "physics": "Fits in the imm8 immediate: accepts a direct address.",
+      "syntax": "port.inputIO(address port.cmosData into gpr0:8)"
+    },
+    "port.postDebug": {
+      "summary": "POST debug port (0x0080), boot code, 1 byte.",
+      "physics": "Fits in the imm8 immediate: accepts a direct address.",
+      "syntax": "port.outputIO(address port.postDebug value gpr0:8)"
+    },
+    "port.pic2": {
+      "summary": "Slave PIC (0x00A0), interrupt command/status, 1 byte.",
+      "physics": "Fits in the imm8 immediate: accepts a direct address.",
+      "syntax": "port.outputIO(address port.pic2 value gpr0:8)"
+    },
+    "port.pic2Data": {
+      "summary": "Slave PIC (0x00A1), interrupt data, 1 byte.",
+      "physics": "Fits in the imm8 immediate: accepts a direct address.",
+      "syntax": "port.outputIO(address port.pic2Data value gpr0:8)"
+    },
+    "diag.FASM1001": {
+      "summary": "Character that does not belong to the language.",
+      "physics": "Remove the character or use a valid comment or string."
+    },
+    "diag.FASM1002": {
+      "summary": "Unterminated /* ... */ block comment.",
+      "physics": "Close the block with */ before the end of the file."
+    },
+    "diag.FASM1003": {
+      "summary": "String without a closing quote.",
+      "physics": "Close the string with the matching quote."
+    },
+    "diag.FASM1004": {
+      "summary": "Unknown or incomplete escape sequence inside a string.",
+      "physics": "Use a valid escape sequence."
+    },
+    "diag.FASM1005": {
+      "summary": "Malformed or out-of-range numeric literal.",
+      "physics": "Check separators and the representable range of the magnitude."
+    },
+    "diag.FASM1006": {
+      "summary": "Local label @name without a valid name.",
+      "physics": "Write @ followed by a valid identifier."
+    },
+    "diag.FASM1101": {
+      "summary": "Unexpected or missing token in a fluent construct.",
+      "physics": "Complete the construct following the canonical syntax."
+    },
+    "diag.FASM1102": {
+      "summary": "Incomplete or out-of-order type-state flow.",
+      "physics": "Respect the order of sections and fluent constructors."
+    },
+    "diag.FASM1103": {
+      "summary": "Invalid data definition inside .data(...).",
+      "physics": "Use dt.define<byte:N>(d -> d.id(name)...) with an explicit capacity."
+    },
+    "diag.FASM1104": {
+      "summary": "Invalid routine definition inside .execute(...).",
+      "physics": "Use ex.routines(rt -> { rt.define(...) })."
+    },
+    "diag.FASM1105": {
+      "summary": "Unrecognized fluent statement or expression.",
+      "physics": "Review the receiver, verb, and arguments."
+    },
+    "diag.FASM1106": {
+      "summary": "Invalid d.run(...) signature or parameter list.",
+      "physics": "Declare up to four typed inputs with a physical magnitude."
+    },
+    "diag.FASM1107": {
+      "summary": "Invalid memory operand or address expression.",
+      "physics": "Use an addressing form supported by the language."
+    },
+    "diag.FASM1108": {
+      "summary": "Invalid if condition.",
+      "physics": "Use a defined flag or flag combination from frf."
+    },
+    "diag.FASM2001": {
+      "summary": "The specified .fproj file does not exist on disk.",
+      "physics": "Check the path to the project manifest."
+    },
+    "diag.FASM2002": {
+      "summary": ".fproj line with invalid syntax, empty value, or unknown key.",
+      "physics": "Use valid keys and values according to the .fproj v1 format."
+    },
+    "diag.FASM2003": {
+      "summary": "A required field is missing from the .fproj.",
+      "physics": "Declare all required fields of the manifest."
+    },
+    "diag.FASM2004": {
+      "summary": "Duplicate single-value field in the .fproj or duplicated source file.",
+      "physics": "Each key and each source file must appear only once."
+    },
+    "diag.FASM2005": {
+      "summary": "Target architecture unsupported in Phase 1 (x64 only).",
+      "physics": "Declare target x64."
+    },
+    "diag.FASM2006": {
+      "summary": "Invalid project identifier or entry point.",
+      "physics": "Use a valid identifier consistent with the project name."
+    },
+    "diag.FASM2007": {
+      "summary": "Hardcoded literal written inside .execute(...).",
+      "physics": "Hardcoded data belongs in .data; use declared symbols in .execute."
+    },
+    "diag.FASM2008": {
+      "summary": "A source file declared in the .fproj does not exist on disk.",
+      "physics": "Check the source paths declared in the manifest."
+    },
+    "diag.FASM2009": {
+      "summary": "The project name does not match the .fproj file name.",
+      "physics": "Rename the file or adjust the name key in the manifest."
+    },
+    "diag.FASM2010": {
+      "summary": "Duplicate symbol, routine, parameter, or label.",
+      "physics": "Each name must be unique in its scope."
+    },
+    "diag.FASM2011": {
+      "summary": "The payload declared in .value(...) does not fit the symbol capacity.",
+      "physics": "Increase the dt.define<byte:N> magnitude or shorten the data."
+    },
+    "diag.FASM2013": {
+      "summary": "Reference to a symbol or label that does not exist in scope.",
+      "physics": "Declare the symbol or correct the name."
+    },
+    "diag.FASM2015": {
+      "summary": "A routine declares more than four input parameters.",
+      "physics": "Reduce the parameters or group them into a data symbol."
+    },
+    "diag.FASM2016": {
+      "summary": "Parameter of d.run(...) without a declared physical capacity.",
+      "physics": "Declare each input with its magnitude, for example arg1<byte:8>."
+    },
+    "diag.FASM2017": {
+      "summary": "Unknown value in the kind key of the .fproj.",
+      "physics": "Use a kind value supported by the manifest."
+    },
+    "diag.FASM2018": {
+      "summary": "Unsupported data value shape (only integer, string, or defaultValue).",
+      "physics": "Use an integer, a string, or defaultValue in d.value(...)."
+    },
+    "diag.FASM2019": {
+      "summary": "Identifier reserved by the physical model used as a user symbol.",
+      "physics": "Choose another name for the symbol or label."
+    },
+    "diag.FASM2020": {
+      "summary": "A part declares its own entryPoint or output.",
+      "physics": "The entry point and output belong to the project manifest, not to parts."
+    },
+    "diag.FASM2021": {
+      "summary": "Unsupported member on a .data symbol or invalid .address/.value/.value.length form.",
+      "physics": "Use .address or .value.length only as a supported source of copy and .value for declared data."
+    },
+    "diag.FASM3002": {
+      "summary": "Conflict between gprN:8..15 and gprM:8 with a REX prefix in the same instruction.",
+      "physics": "REX disables high-byte registers AH/CH/DH/BH; do not mix :8..15 with operands requiring REX."
+    },
+    "diag.FASM3012": {
+      "summary": "Usage of a forbidden legacy name or verb.",
+      "physics": "Always use canonical lowercase/camelCase names and explicit frf tuples where required.",
+      "syntax": "",
+      "examples": [],
+      "seeAlso": [
+        "verb.add",
+        "verb.compare"
+      ]
+    },
+    "diag.FASM3013": {
+      "summary": "GPR index outside the range 0–15.",
+      "physics": "General-purpose registers run from gpr0 to gpr15."
+    },
+    "diag.FASM3014": {
+      "summary": "Unknown register view.",
+      "physics": "Use :64, :32, :16, :8, or :8..15 depending on the register."
+    },
+    "diag.FASM3015": {
+      "summary": "View :8..15 used on a register that does not have it (gpr4–gpr15).",
+      "physics": ":8..15 exists only on gpr0–gpr3."
+    },
+    "diag.FASM3020": {
+      "summary": "Expected a byte magnitude but received a bit magnitude.",
+      "physics": "Use byte:N for memory, stack, and alignment."
+    },
+    "diag.FASM3021": {
+      "summary": "Expected a bit magnitude but received a byte magnitude.",
+      "physics": "Use bit:N for widths, immediates, and shifts."
+    },
+    "diag.FASM3022": {
+      "summary": "Incompatible width between receiver, source, and memory capacity.",
+      "physics": "Adjust views and byte:N capacity so they match."
+    },
+    "diag.FASM3023": {
+      "summary": "Missing explicit byte:N capacity in a register-based memory access.",
+      "physics": "Bracket syntax is retired; use declared symbol members."
+    },
+    "diag.FASM3024": {
+      "summary": "Malformed, empty, or out-of-range magnitude.",
+      "physics": "Review the value N and the range of the bit/byte unit."
+    },
+    "diag.FASM3025": {
+      "summary": "Invalid routine return receiver.",
+      "physics": "Declare d.returns(gprN) with a valid general-purpose register."
+    },
+    "diag.FASM3026": {
+      "summary": "Retired bracket syntax ([operand] or Port[...]).",
+      "physics": "Use the canonical bracket-free syntax of the language."
+    },
+    "diag.FASM3027": {
+      "summary": "Position or range on a .data symbol outside its declared capacity.",
+      "physics": "Respect the byte:N capacity of the symbol."
+    },
+    "diag.FASM3060": {
+      "summary": "Invalid direct access to ipr with .copy.",
+      "physics": "The instruction pointer changes only through flow verbs."
+    },
+    "diag.FASM4001": {
+      "summary": "Verb not valid for the receiver type or effect tuple.",
+      "physics": "Use the canonical receiver and exact tuple required by each verb (for example add, compare, test, flowLoop)."
+    },
+    "diag.FASM4002": {
+      "summary": "Invalid addressing scale (only 1, 2, 4, or 8).",
+      "physics": "Use a memory scale of 1, 2, 4, or 8 bytes."
+    },
+    "diag.FASM4003": {
+      "summary": "gpr4 used as an index in SIB addressing.",
+      "physics": "gpr4 is the stack pointer (Stack) and cannot be used as a SIB index."
+    },
+    "diag.FASM4005": {
+      "summary": "Incorrect argument count for the verb.",
+      "physics": "Respect the arity declared in the verb signature."
+    },
+    "diag.FASM4012": {
+      "summary": "Read of an frf flag left undefined by the preceding instruction.",
+      "physics": "Define the flag before reading it or use a verb that declares it explicitly in a tuple."
+    },
+    "diag.FASM4022": {
+      "summary": "Relative reference (rel8/rel32) whose target does not fit its field.",
+      "physics": "Shorten the distance to the target or restructure the jump."
+    },
+    "diag.FASM4026": {
+      "summary": "Direct memory → memory copy with .copy(...).",
+      "physics": "Load the value into a register and then write it with another copy."
+    },
+    "diag.FASM5001": {
+      "summary": "The target of ipr.flowCall(...) does not exist.",
+      "physics": "Declare the routine or correct the call target."
+    },
+    "diag.FASM5002": {
+      "summary": "Contract of ipr.flowCall(...) does not match the target routine.",
+      "physics": "Match inputs, magnitudes, and return value with the routine signature."
+    },
+    "diag.FASM5003": {
+      "summary": "Read of a register logically invalidated after ipr.flowCall(...).",
+      "physics": "Reload the register after the call or use a preserved register."
+    },
+    "diag.FASM5004": {
+      "summary": "Incorrect stack balance (push/pop/reserve/release).",
+      "physics": "Balance every push and reservation before returning."
+    },
+    "diag.FASM5005": {
+      "summary": "Routine does not explicitly close with ipr.flowStackJump() or cpu.halt().",
+      "physics": "Close the routine with an explicit return or halt."
+    },
+    "diag.FASM5006": {
+      "summary": "Input of ipr.flowCall(...) or flowLoop counter used before being loaded.",
+      "physics": "Load the input into its assigned physical register before using it or calling."
+    },
+    "diag.FASM5007": {
+      "summary": "Stack misaligned to 16 bytes at ipr.flowCall(...).",
+      "physics": "Adjust reserve/release to keep RSP 16-byte aligned before the call."
+    }
+  }
+}

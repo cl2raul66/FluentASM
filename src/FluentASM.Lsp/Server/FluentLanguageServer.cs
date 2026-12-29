@@ -6,6 +6,7 @@ using FluentASM.Core.Syntax.Ast;
 using FluentASM.Lsp.Catalog;
 using FluentASM.Lsp.Completion;
 using FluentASM.Lsp.Diagnostics;
+using FluentASM.Lsp.Docs;
 using FluentASM.Lsp.Formatting;
 using FluentASM.Lsp.Protocol;
 using Microsoft.Extensions.Logging;
@@ -28,20 +29,22 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
     private readonly DocumentStore store;
     private readonly FasmFormatter formatter;
     private readonly IncidentRecorder? incidents;
+    private readonly FdocCatalog docs;
 
     /// <summary>Indentación de reserva cuando no hay configuración legible.</summary>
     private const string DefaultIndentUnit = "    ";
 
     /// <summary>Crea el servidor sin registro estructurado.</summary>
     public FluentLanguageServer()
-        : this(null)
+        : this((ILoggerFactory?)null)
     {
     }
 
     /// <summary>
     /// Crea el servidor con registro estructurado opcional. Los fallos internos
     /// del pipeline y los snapshots descartados se escriben con
-    /// <see cref="ILoggerFactory"/>.
+    /// <see cref="ILoggerFactory"/>. La documentación se carga una sola vez al
+    /// iniciar el servicio, resolviendo el idioma según el sistema operativo.
     /// </summary>
     /// <param name="loggerFactory">Fábrica de registro; puede ser <c>null</c>.</param>
     /// <param name="incidents">
@@ -49,11 +52,27 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
     /// para trazar los fallos inesperados del motor de formateo.
     /// </param>
     public FluentLanguageServer(ILoggerFactory? loggerFactory, IncidentRecorder? incidents = null)
+        : this(new FdocCatalog(), loggerFactory, incidents)
     {
+    }
+
+    /// <summary>
+    /// Crea el servidor con un índice de documentación explícito, útil para
+    /// pruebas o para fijar un idioma y directorio de <c>.fdoc.json</c>.
+    /// </summary>
+    public FluentLanguageServer(
+        FdocCatalog docs,
+        ILoggerFactory? loggerFactory = null,
+        IncidentRecorder? incidents = null)
+    {
+        this.docs = docs ?? throw new ArgumentNullException(nameof(docs));
         store = new DocumentStore(loggerFactory);
         this.incidents = incidents;
         formatter = new FasmFormatter(incidents: incidents);
     }
+
+    /// <summary>Índice de documentación del lenguaje usado por este servicio.</summary>
+    public FdocCatalog Documentation => docs;
 
     /// <summary>
     /// Ruta física del documento vigente, usada para resolver
@@ -241,7 +260,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
             // Un documento vacío sigue siendo un contexto raíz válido: Ctrl+Espacio
             // debe ofrecer los constructores canónicos aun antes de escribir código.
-            return ContextualCompletionProvider.GetCompletions(snapshot, position, cancellationToken);
+            return LocalizeCompletions(
+                ContextualCompletionProvider.GetCompletions(snapshot, position, cancellationToken));
         }
         catch (OperationCanceledException)
         {
@@ -259,6 +279,38 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             Context: "Raíz",
             Caret: position,
             Version: null);
+
+    /// <summary>
+    /// Aplica el catálogo externo a los ítems que tienen clave canónica. Los
+    /// ítems sin entrada en <c>fdoc.json</c> conservan los metadatos de Core.
+    /// </summary>
+    private CompletionList LocalizeCompletions(CompletionList completions)
+    {
+        var items = new LspCompletionItem[completions.Items.Count];
+        for (int index = 0; index < items.Length; index++)
+        {
+            LspCompletionItem item = completions.Items[index];
+            string? key = FdocKeys.ForCompletionItem(item);
+            items[index] = key is not null && docs.TryGet(key, out FdocEntry? entry)
+                ? ApplyFdoc(item, key, entry)
+                : item;
+        }
+
+        return completions with { Items = items };
+    }
+
+    private LspCompletionItem ApplyFdoc(LspCompletionItem item, string key, FdocEntry entry)
+    {
+        string? summary = string.IsNullOrWhiteSpace(entry.Summary) ? null : entry.Summary;
+        return item with
+        {
+            Detail = summary ?? item.Detail,
+            Documentation = MarkupContent.Markdown(docs.Format(key)),
+            Metadata = item.Metadata is { } metadata
+                ? metadata with { Description = summary ?? metadata.Description }
+                : null,
+        };
+    }
 
     /// <inheritdoc />
     public Hover? GetHover(string uri, Position position)
@@ -287,7 +339,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         var token = tokens[index];
 
         // 0. Porción de registro: gprN:32, gprN:16, gprN:8, gprN:8..15, gprN:64
-        var sliceHover = TryGetGprSliceHover(snapshot, tokens, index, offset);
+        var sliceHover = TryGetGprSliceHover(snapshot, tokens, index, offset, docs);
         if (sliceHover is not null)
         {
             return sliceHover;
@@ -299,7 +351,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             tokens[index - 1].Kind == TokenKind.Dot &&
             tokens[index - 2].Kind == TokenKind.CloseParen)
         {
-            var hover = GetEffectTupleHover(snapshot, tokens, index - 2, token, offset);
+            var hover = GetEffectTupleHover(snapshot, tokens, index - 2, token, offset, docs);
             if (hover != null)
             {
                 return hover;
@@ -312,7 +364,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             tokens[index - 1].Kind == TokenKind.Dot &&
             tokens[index - 2].Kind == TokenKind.Port)
         {
-            var portHover = GetNamedPortHover(snapshot, tokens[index - 2], token, offset);
+            var portHover = GetNamedPortHover(snapshot, tokens[index - 2], token, offset, docs);
             if (portHover is not null)
             {
                 return portHover;
@@ -327,7 +379,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         {
             var receiverToken = tokens[index - 2];
             var memberToken = token;
-            return GetMemberHover(snapshot, receiverToken, memberToken, offset);
+            return GetMemberHover(snapshot, receiverToken, memberToken, offset, docs);
         }
 
         // 1b. Member access: caret en el receptor (ej. gpr1 en gpr1.copy)
@@ -342,7 +394,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             // Verificar que el offset está dentro del receptor
             if (offset >= receiverToken.Span.Start && offset <= receiverToken.Span.End)
             {
-                return GetMemberHover(snapshot, receiverToken, memberToken, offset);
+                return GetMemberHover(snapshot, receiverToken, memberToken, offset, docs);
             }
         }
 
@@ -358,7 +410,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             token.Kind == TokenKind.Equal ||
             token.Kind == TokenKind.Unequal)
         {
-            return GetIdentifierHover(snapshot, token, offset);
+            return GetIdentifierHover(snapshot, token, offset, docs);
         }
 
         // 3. Label @etiqueta
@@ -408,7 +460,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         IReadOnlyList<Token> tokens,
         int closerIndex,
         Token memberToken,
-        int offset)
+        int offset,
+        FdocCatalog docs)
     {
         if (memberToken.Text.Equals("test", StringComparison.Ordinal)
             && IsTestEffectTuple(tokens, closerIndex)
@@ -421,7 +474,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 var testRange = new LspRange(
                     snapshot.Lines.ToPosition(tokens[testOpener].Span.Start),
                     snapshot.Lines.ToPosition(memberToken.Span.End));
-                return new Hover(CreateHover(testItem).Contents, testRange);
+                return new Hover(CreateHover(testItem, docs).Contents, testRange);
             }
         }
 
@@ -436,7 +489,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 var compareRange = new LspRange(
                     snapshot.Lines.ToPosition(tokens[compareOpener].Span.Start),
                     snapshot.Lines.ToPosition(memberToken.Span.End));
-                return new Hover(CreateHover(compareItem).Contents, compareRange);
+                return new Hover(CreateHover(compareItem, docs).Contents, compareRange);
             }
         }
 
@@ -451,7 +504,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 var addRange = new LspRange(
                     snapshot.Lines.ToPosition(tokens[addOpener].Span.Start),
                     snapshot.Lines.ToPosition(memberToken.Span.End));
-                return new Hover(CreateHover(addItem).Contents, addRange);
+                return new Hover(CreateHover(addItem, docs).Contents, addRange);
             }
         }
 
@@ -475,6 +528,12 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         var range = new LspRange(
             snapshot.Lines.ToPosition(tokens[openerIndex].Span.Start),
             snapshot.Lines.ToPosition(memberToken.Span.End));
+
+        string fdocFlowLoop = docs.Format(FdocKeys.ForVerb("flowLoop"));
+        if (!string.IsNullOrEmpty(fdocFlowLoop))
+        {
+            return new Hover(MarkupContent.Markdown(fdocFlowLoop), range);
+        }
 
         string markdown =
             "**(ipr; gpr1.decrement).flowLoop(@etiqueta)**\n\n---\n" +
@@ -554,7 +613,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         DocumentSnapshot snapshot,
         Token portToken,
         Token nameToken,
-        int offset)
+        int offset,
+        FdocCatalog docs)
     {
         if (offset < nameToken.Span.Start || offset > nameToken.Span.End)
         {
@@ -569,6 +629,12 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         var range = new LspRange(
             snapshot.Lines.ToPosition(portToken.Span.Start),
             snapshot.Lines.ToPosition(nameToken.Span.End));
+
+        string fdoc = docs.Format(FdocKeys.ForPort(entry.QualifiedName));
+        if (!string.IsNullOrEmpty(fdoc))
+        {
+            return new Hover(MarkupContent.Markdown(fdoc), range);
+        }
 
         string usage = entry.SupportsDirectAddress
             ? "Admite 'address' directo en port.outputIO/port.inputIO (inmediato imm8); su dirección también se carga en un gpr con copy."
@@ -666,7 +732,12 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         return -1;
     }
 
-    private static Hover? GetMemberHover(DocumentSnapshot snapshot, Token receiverToken, Token memberToken, int offset)
+    private static Hover? GetMemberHover(
+        DocumentSnapshot snapshot,
+        Token receiverToken,
+        Token memberToken,
+        int offset,
+        FdocCatalog docs)
     {
         string receiver = receiverToken.Text;
         string member = memberToken.Text;
@@ -678,6 +749,23 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             snapshot.Lines.ToPosition(rangeStart),
             snapshot.Lines.ToPosition(rangeEnd));
 
+        // Documentación externa por clave canónica antes de los respaldos de Core.
+        string? fdocKey = receiver switch
+        {
+            "frf" => FdocKeys.ForFlag(member),
+            "ipr" => FdocKeys.ForUnit("ipr"),
+            "port" => FdocKeys.ForPort(member),
+            _ => null,
+        };
+        if (fdocKey is not null)
+        {
+            string fdoc = docs.Format(fdocKey);
+            if (!string.IsNullOrEmpty(fdoc))
+            {
+                return new Hover(MarkupContent.Markdown(fdoc), range);
+            }
+        }
+
         // Resolver receptor físico
         if (RegisterModel.TryResolveName(receiverToken, out var receiverRef))
         {
@@ -685,7 +773,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             if (receiverRef.Unit == RegisterUnit.Gpr)
             {
                 // Primero verbos válidos para el registro
-                var verbHover = GetVerbForReceiverHover("gpr", receiverRef.Index, member, range);
+                var verbHover = GetVerbForReceiverHover("gpr", receiverRef.Index, member, range, docs);
                 if (verbHover != null)
                 {
                     return verbHover;
@@ -696,14 +784,14 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             if (receiverRef.Unit == RegisterUnit.Frf)
             {
                 // Primero intentar como bandera/miembro de Frf
-                var flagHover = GetFlagMemberHover(member, range);
+                var flagHover = GetFlagMemberHover(member, range, docs);
                 if (flagHover != null)
                 {
                     return flagHover;
                 }
 
                 // Luego intentar como verbo de frf
-                var verbHover = GetVerbForReceiverHover("frf", -1, member, range);
+                var verbHover = GetVerbForReceiverHover("frf", -1, member, range, docs);
                 if (verbHover != null)
                 {
                     return verbHover;
@@ -714,14 +802,14 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             if (receiverRef.Unit == RegisterUnit.Ipr)
             {
                 // Miembros directos de ipr
-                var iprHover = GetIprMemberHover(member, range);
+                var iprHover = GetIprMemberHover(member, range, docs);
                 if (iprHover != null)
                 {
                     return iprHover;
                 }
 
                 // Verbos de ipr
-                var verbHover = GetVerbForReceiverHover("ipr", -1, member, range);
+                var verbHover = GetVerbForReceiverHover("ipr", -1, member, range, docs);
                 if (verbHover != null)
                 {
                     return verbHover;
@@ -731,13 +819,13 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             // Stack
             if (receiverRef.Unit == RegisterUnit.Stack)
             {
-                var stackHover = GetStackMemberHover(member, range);
+                var stackHover = GetStackMemberHover(member, range, docs);
                 if (stackHover != null)
                 {
                     return stackHover;
                 }
 
-                var verbHover = GetVerbForReceiverHover("Stack", -1, member, range);
+                var verbHover = GetVerbForReceiverHover("Stack", -1, member, range, docs);
                 if (verbHover != null)
                 {
                     return verbHover;
@@ -747,13 +835,13 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             // cpu
             if (receiverRef.Unit == RegisterUnit.Cpu)
             {
-                var cpuHover = GetCpuMemberHover(member, range);
+                var cpuHover = GetCpuMemberHover(member, range, docs);
                 if (cpuHover != null)
                 {
                     return cpuHover;
                 }
 
-                var verbHover = GetVerbForReceiverHover("cpu", -1, member, range);
+                var verbHover = GetVerbForReceiverHover("cpu", -1, member, range, docs);
                 if (verbHover != null)
                 {
                     return verbHover;
@@ -764,7 +852,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         // Miembros de directivas de sección y de contrato (dt.define,
         // ex.routines, rt.define, d.id, d.value, d.returns, d.run, c.target,
         // c.inputs, c.output): Quick Info con firma única según el contexto.
-        var directiveHover = GetDirectiveMemberHover(receiver, member, range);
+        var directiveHover = GetDirectiveMemberHover(receiver, member, range, docs);
         if (directiveHover != null)
         {
             return directiveHover;
@@ -793,7 +881,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         string fullName = receiver + "." + member;
         if (LspCatalog.TryGetItem(fullName, out var item))
         {
-            var hover = CreateHover(item);
+            var hover = CreateHover(item, docs);
             return hover with { Range = range };
         }
 
@@ -806,7 +894,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         DocumentSnapshot snapshot,
         IReadOnlyList<Token> tokens,
         int index,
-        int offset)
+        int offset,
+        FdocCatalog docs)
     {
         // Buscar el patrón gprN : Integer [.. Integer] alrededor del token bajo el cursor.
         for (int start = Math.Max(0, index - 4); start <= index; start++)
@@ -878,6 +967,13 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             var range = new LspRange(
                 snapshot.Lines.ToPosition(tokens[start].Span.Start),
                 snapshot.Lines.ToPosition(tokens[last].Span.End));
+
+            string fdoc = docs.Format(FdocKeys.ForRegister(gpr.Name));
+            if (!string.IsNullOrEmpty(fdoc))
+            {
+                return new Hover(MarkupContent.Markdown(fdoc), range);
+            }
+
             string markdown = $"**{label}**\n\n---\n- **Categoría:** Registros\n- **Descripción:** {effect}\n- **Ancho:** {bits} bits\n- **Registro físico:** {GetGprHardwareRef(gprIndex)}";
 
             return new Hover(MarkupContent.Markdown(markdown), range);
@@ -886,8 +982,14 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         return null;
     }
 
-    private static Hover? GetFlagMemberHover(string member, LspRange range)
+    private static Hover? GetFlagMemberHover(string member, LspRange range, FdocCatalog docs)
     {
+        string fdoc = docs.Format(FdocKeys.ForFlag(member));
+        if (!string.IsNullOrEmpty(fdoc))
+        {
+            return new Hover(MarkupContent.Markdown(fdoc), range);
+        }
+
         // Bandera física
         if (FlagCatalog.TryGetFlags(member, out var flags) && flags != FlagSet.None)
         {
@@ -914,8 +1016,14 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         return null;
     }
 
-    private static Hover? GetIprMemberHover(string member, LspRange range)
+    private static Hover? GetIprMemberHover(string member, LspRange range, FdocCatalog docs)
     {
+        string fdoc = docs.Format(FdocKeys.ForUnit("ipr"));
+        if (!string.IsNullOrEmpty(fdoc))
+        {
+            return new Hover(MarkupContent.Markdown(fdoc), range);
+        }
+
         if (member.Equals("current", StringComparison.Ordinal))
         {
             string markdown = $"**ipr.current**\n\n---\n- **Categoría:** Registros\n- **Descripción:** Puntero de instrucción actual (RIP).\n- **Uso:** Solo lectura en contextos de dirección relativa.";
@@ -926,8 +1034,17 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         return null;
     }
 
-    private static Hover? GetStackMemberHover(string member, LspRange range)
+    private static Hover? GetStackMemberHover(string member, LspRange range, FdocCatalog docs)
     {
+        if (member is "push" or "pop" or "reserve" or "release")
+        {
+            string fdoc = docs.Format(FdocKeys.ForVerb(member));
+            if (!string.IsNullOrEmpty(fdoc))
+            {
+                return new Hover(MarkupContent.Markdown(fdoc), range);
+            }
+        }
+
         var members = new Dictionary<string, string>
         {
             ["push"] = "Apila un operando en la pila (PUSH). Receptor: Stack. Argumento: registro | memoria | port.",
@@ -946,8 +1063,17 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         return null;
     }
 
-    private static Hover? GetCpuMemberHover(string member, LspRange range)
+    private static Hover? GetCpuMemberHover(string member, LspRange range, FdocCatalog docs)
     {
+        if (member is "noOperation" or "pause" or "halt")
+        {
+            string fdoc = docs.Format(FdocKeys.ForVerb(member));
+            if (!string.IsNullOrEmpty(fdoc))
+            {
+                return new Hover(MarkupContent.Markdown(fdoc), range);
+            }
+        }
+
         var members = new Dictionary<string, string>
         {
             ["noOperation"] = "Operación nula (NOP). No modifica estado.",
@@ -965,7 +1091,12 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         return null;
     }
 
-    private static Hover? GetVerbForReceiverHover(string receiverType, int receiverIndex, string member, LspRange range)
+    private static Hover? GetVerbForReceiverHover(
+        string receiverType,
+        int receiverIndex,
+        string member,
+        LspRange range,
+        FdocCatalog docs)
     {
         // Buscar el verbo en el catálogo de verbos
         if (!VerbCatalog.Definitions.TryGetValue(member, out var verbDef))
@@ -987,6 +1118,13 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         if ((verbDef.Receivers & receiverShape) == 0)
         {
             return null;
+        }
+
+        // Documentación externa por clave canónica (preferente sobre los respaldos de Core).
+        string fdoc = docs.Format(FdocKeys.ForVerb(member));
+        if (!string.IsNullOrEmpty(fdoc))
+        {
+            return new Hover(MarkupContent.Markdown(fdoc), range);
         }
 
         // Buscar descriptor enriquecido en LanguageCatalog
@@ -1016,7 +1154,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
     /// declara rutinas) y la documentación explica la Unidad/Tamaño sin repetir
     /// la descripción ni usar Markdown (la tarjeta lo pinta como texto plano).
     /// </summary>
-    private static Hover? GetDirectiveMemberHover(string receiver, string member, LspRange range)
+    private static Hover? GetDirectiveMemberHover(string receiver, string member, LspRange range, FdocCatalog docs)
     {
         if (!DirectiveReceivers.Contains(receiver))
         {
@@ -1050,7 +1188,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         // id, value, returns, run, target, inputs, output: ítem del catálogo.
         if (LspCatalog.TryGetItem(member, out var item))
         {
-            var hover = CreateHover(item);
+            var hover = CreateHover(item, docs);
             return hover with { Range = range };
         }
 
@@ -1087,7 +1225,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         return null;
     }
 
-    private static Hover? GetIdentifierHover(DocumentSnapshot snapshot, Token token, int offset)
+    private static Hover? GetIdentifierHover(DocumentSnapshot snapshot, Token token, int offset, FdocCatalog docs)
     {
         string name = token.Text;
         int rangeStart = token.Span.Start;
@@ -1099,7 +1237,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         // 1. Catálogo LSP (registros, unidades, verbos, magnitudes, etc.)
         if (LspCatalog.TryGetItem(name, out var item))
         {
-            var hover = CreateHover(item);
+            var hover = CreateHover(item, docs);
             return hover with { Range = range };
         }
 
@@ -1949,8 +2087,18 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         return token.Text;
     }
 
-    private static Hover CreateHover(LspCompletionItem item)
+    private static Hover CreateHover(LspCompletionItem item, FdocCatalog docs)
     {
+        string? canonicalKey = FdocKeys.ForCompletionItem(item);
+        if (canonicalKey is not null)
+        {
+            string fdoc = docs.Format(canonicalKey);
+            if (!string.IsNullOrEmpty(fdoc))
+            {
+                return new Hover(MarkupContent.Markdown(fdoc));
+            }
+        }
+
         string markdown = item.Documentation?.Value ?? $"**{item.Label}**\n\n{item.Detail}";
         if (item.Metadata is { } metadata)
         {
