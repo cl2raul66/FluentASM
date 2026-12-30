@@ -242,7 +242,7 @@ public static class LspCatalog
     {
         var doc = flag.PhysicalMeaning;
         var meta = new FluentItemMetadata(
-            Category: "Registros",
+            Category: "Banderas",
             Signature: "frf." + flag.Name + ": bit",
             Description: flag.PhysicalMeaning,
             Inputs: "ALU status",
@@ -265,7 +265,7 @@ public static class LspCatalog
     {
         var doc = "Alias legible: `" + alias.CanonicalForm + "`\n\nBits evaluados: " + alias.BitsEvaluated;
         var meta = new FluentItemMetadata(
-            Category: "Registros",
+            Category: "Banderas",
             Signature: "frf." + alias.Alias + " (" + alias.CanonicalForm + ")",
             Description: "Alias legible para `" + alias.CanonicalForm + "`." + "\n\nBits evaluados: " + alias.BitsEvaluated,
             Inputs: "ALU status",

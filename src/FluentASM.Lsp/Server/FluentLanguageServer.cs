@@ -306,6 +306,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         {
             Detail = summary ?? item.Detail,
             Documentation = MarkupContent.Markdown(docs.Format(key)),
+            Fdoc = docs.GetCard(key),
             Metadata = item.Metadata is { } metadata
                 ? metadata with { Description = summary ?? metadata.Description }
                 : null,
@@ -529,10 +530,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             snapshot.Lines.ToPosition(tokens[openerIndex].Span.Start),
             snapshot.Lines.ToPosition(memberToken.Span.End));
 
-        string fdocFlowLoop = docs.Format(FdocKeys.ForVerb("flowLoop"));
-        if (!string.IsNullOrEmpty(fdocFlowLoop))
+        Hover? flowLoopFdoc = TryCreateFdocHover(docs, FdocKeys.ForVerb("flowLoop"), range);
+        if (flowLoopFdoc is not null)
         {
-            return new Hover(MarkupContent.Markdown(fdocFlowLoop), range);
+            return flowLoopFdoc;
         }
 
         string markdown =
@@ -630,10 +631,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             snapshot.Lines.ToPosition(portToken.Span.Start),
             snapshot.Lines.ToPosition(nameToken.Span.End));
 
-        string fdoc = docs.Format(FdocKeys.ForPort(entry.QualifiedName));
-        if (!string.IsNullOrEmpty(fdoc))
+        Hover? portFdoc = TryCreateFdocHover(docs, FdocKeys.ForPort(entry.QualifiedName), range);
+        if (portFdoc is not null)
         {
-            return new Hover(MarkupContent.Markdown(fdoc), range);
+            return portFdoc;
         }
 
         string usage = entry.SupportsDirectAddress
@@ -759,10 +760,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         };
         if (fdocKey is not null)
         {
-            string fdoc = docs.Format(fdocKey);
-            if (!string.IsNullOrEmpty(fdoc))
+            Hover? memberFdoc = TryCreateFdocHover(docs, fdocKey, range);
+            if (memberFdoc is not null)
             {
-                return new Hover(MarkupContent.Markdown(fdoc), range);
+                return memberFdoc;
             }
         }
 
@@ -968,10 +969,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 snapshot.Lines.ToPosition(tokens[start].Span.Start),
                 snapshot.Lines.ToPosition(tokens[last].Span.End));
 
-            string fdoc = docs.Format(FdocKeys.ForRegister(gpr.Name));
-            if (!string.IsNullOrEmpty(fdoc))
+            Hover? registerFdoc = TryCreateFdocHover(docs, FdocKeys.ForRegister(gpr.Name), range);
+            if (registerFdoc is not null)
             {
-                return new Hover(MarkupContent.Markdown(fdoc), range);
+                return registerFdoc;
             }
 
             string markdown = $"**{label}**\n\n---\n- **Categoría:** Registros\n- **Descripción:** {effect}\n- **Ancho:** {bits} bits\n- **Registro físico:** {GetGprHardwareRef(gprIndex)}";
@@ -984,10 +985,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
     private static Hover? GetFlagMemberHover(string member, LspRange range, FdocCatalog docs)
     {
-        string fdoc = docs.Format(FdocKeys.ForFlag(member));
-        if (!string.IsNullOrEmpty(fdoc))
+        Hover? flagFdoc = TryCreateFdocHover(docs, FdocKeys.ForFlag(member), range);
+        if (flagFdoc is not null)
         {
-            return new Hover(MarkupContent.Markdown(fdoc), range);
+            return flagFdoc;
         }
 
         // Bandera física
@@ -1018,10 +1019,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
     private static Hover? GetIprMemberHover(string member, LspRange range, FdocCatalog docs)
     {
-        string fdoc = docs.Format(FdocKeys.ForUnit("ipr"));
-        if (!string.IsNullOrEmpty(fdoc))
+        Hover? iprFdoc = TryCreateFdocHover(docs, FdocKeys.ForUnit("ipr"), range);
+        if (iprFdoc is not null)
         {
-            return new Hover(MarkupContent.Markdown(fdoc), range);
+            return iprFdoc;
         }
 
         if (member.Equals("current", StringComparison.Ordinal))
@@ -1038,10 +1039,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
     {
         if (member is "push" or "pop" or "reserve" or "release")
         {
-            string fdoc = docs.Format(FdocKeys.ForVerb(member));
-            if (!string.IsNullOrEmpty(fdoc))
+            Hover? stackFdoc = TryCreateFdocHover(docs, FdocKeys.ForVerb(member), range);
+            if (stackFdoc is not null)
             {
-                return new Hover(MarkupContent.Markdown(fdoc), range);
+                return stackFdoc;
             }
         }
 
@@ -1067,10 +1068,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
     {
         if (member is "noOperation" or "pause" or "halt")
         {
-            string fdoc = docs.Format(FdocKeys.ForVerb(member));
-            if (!string.IsNullOrEmpty(fdoc))
+            Hover? cpuFdoc = TryCreateFdocHover(docs, FdocKeys.ForVerb(member), range);
+            if (cpuFdoc is not null)
             {
-                return new Hover(MarkupContent.Markdown(fdoc), range);
+                return cpuFdoc;
             }
         }
 
@@ -1121,10 +1122,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         }
 
         // Documentación externa por clave canónica (preferente sobre los respaldos de Core).
-        string fdoc = docs.Format(FdocKeys.ForVerb(member));
-        if (!string.IsNullOrEmpty(fdoc))
+        Hover? verbFdoc = TryCreateFdocHover(docs, FdocKeys.ForVerb(member), range);
+        if (verbFdoc is not null)
         {
-            return new Hover(MarkupContent.Markdown(fdoc), range);
+            return verbFdoc;
         }
 
         // Buscar descriptor enriquecido en LanguageCatalog
@@ -2087,6 +2088,18 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         return token.Text;
     }
 
+    /// <summary>
+    /// Hover de documentación externa: entrega tanto el Markdown de respaldo
+    /// como la tarjeta estructurada <see cref="FdocCard"/> para la IDE.
+    /// </summary>
+    private static Hover? TryCreateFdocHover(FdocCatalog docs, string canonicalKey, LspRange range)
+    {
+        string markdown = docs.Format(canonicalKey);
+        return string.IsNullOrEmpty(markdown)
+            ? null
+            : new Hover(MarkupContent.Markdown(markdown), range, docs.GetCard(canonicalKey));
+    }
+
     private static Hover CreateHover(LspCompletionItem item, FdocCatalog docs)
     {
         string? canonicalKey = FdocKeys.ForCompletionItem(item);
@@ -2095,7 +2108,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             string fdoc = docs.Format(canonicalKey);
             if (!string.IsNullOrEmpty(fdoc))
             {
-                return new Hover(MarkupContent.Markdown(fdoc));
+                return new Hover(
+                    MarkupContent.Markdown(fdoc),
+                    Fdoc: docs.GetCard(canonicalKey),
+                    Metadata: item.Metadata);
             }
         }
 

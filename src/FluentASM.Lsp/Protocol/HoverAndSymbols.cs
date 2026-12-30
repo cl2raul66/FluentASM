@@ -12,7 +12,11 @@ public sealed record MarkupContent(string Kind, string Value)
 /// <summary>
 /// Información de ayuda emergente (Hover) al situar el cursor sobre un elemento.
 /// </summary>
-public sealed record Hover(MarkupContent Contents, LspRange? Range = null);
+public sealed record Hover(
+    MarkupContent Contents,
+    LspRange? Range = null,
+    FdocCard? Fdoc = null,
+    FluentItemMetadata? Metadata = null);
 
 /// <summary>
 /// Tipo de símbolo de documento según LSP.

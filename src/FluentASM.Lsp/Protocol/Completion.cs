@@ -82,7 +82,8 @@ public sealed record LspCompletionItem(
     LspTextEdit? TextEdit = null,
     string? Category = null,
     int? CaretOffset = null,
-    InsertTextFormat InsertTextFormat = InsertTextFormat.PlainText);
+    InsertTextFormat InsertTextFormat = InsertTextFormat.PlainText,
+    FdocCard? Fdoc = null);
 
 /// <summary>
 /// Lista de autocompletados devueltos por el Language Server.
