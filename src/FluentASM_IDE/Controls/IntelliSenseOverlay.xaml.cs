@@ -89,6 +89,62 @@ public sealed partial class IntelliSenseOverlay : UserControl
         DependencyProperty.Register(nameof(SelectedFlags), typeof(string), typeof(IntelliSenseOverlay),
             new PropertyMetadata(string.Empty));
 
+    public static readonly DependencyProperty SelectedSummaryProperty =
+        DependencyProperty.Register(nameof(SelectedSummary), typeof(string), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(string.Empty));
+
+    public static readonly DependencyProperty SelectedCategoryProperty =
+        DependencyProperty.Register(nameof(SelectedCategory), typeof(string), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(string.Empty));
+
+    public static readonly DependencyProperty SelectedIconProperty =
+        DependencyProperty.Register(nameof(SelectedIcon), typeof(FluentIconKind), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(FluentIconKind.Code));
+
+    public static readonly DependencyProperty SummaryVisibilityProperty =
+        DependencyProperty.Register(nameof(SummaryVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(Visibility.Collapsed));
+
+    public static readonly DependencyProperty PhysicsVisibilityProperty =
+        DependencyProperty.Register(nameof(PhysicsVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(Visibility.Collapsed));
+
+    public static readonly DependencyProperty SyntaxVisibilityProperty =
+        DependencyProperty.Register(nameof(SyntaxVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(Visibility.Collapsed));
+
+    public static readonly DependencyProperty ExamplesVisibilityProperty =
+        DependencyProperty.Register(nameof(ExamplesVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(Visibility.Collapsed));
+
+    public static readonly DependencyProperty SeeAlsoVisibilityProperty =
+        DependencyProperty.Register(nameof(SeeAlsoVisibility), typeof(Visibility), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(Visibility.Collapsed));
+
+    public static readonly DependencyProperty SelectedPhysicsProperty =
+        DependencyProperty.Register(nameof(SelectedPhysics), typeof(string), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(string.Empty));
+
+    public static readonly DependencyProperty SelectedPhysicsLabelProperty =
+        DependencyProperty.Register(nameof(SelectedPhysicsLabel), typeof(string), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(string.Empty));
+
+    public static readonly DependencyProperty SelectedSyntaxProperty =
+        DependencyProperty.Register(nameof(SelectedSyntax), typeof(string), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(string.Empty));
+
+    public static readonly DependencyProperty SelectedSyntaxLabelProperty =
+        DependencyProperty.Register(nameof(SelectedSyntaxLabel), typeof(string), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(string.Empty));
+
+    public static readonly DependencyProperty SelectedExamplesLabelProperty =
+        DependencyProperty.Register(nameof(SelectedExamplesLabel), typeof(string), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(string.Empty));
+
+    public static readonly DependencyProperty SelectedSeeAlsoLabelProperty =
+        DependencyProperty.Register(nameof(SelectedSeeAlsoLabel), typeof(string), typeof(IntelliSenseOverlay),
+            new PropertyMetadata(string.Empty));
+
     public ObservableCollection<CompletionItem>? ItemsSource
     {
         get => (ObservableCollection<CompletionItem>?)GetValue(ItemsSourceProperty);
@@ -203,9 +259,97 @@ public sealed partial class IntelliSenseOverlay : UserControl
         private set => SetValue(SelectedFlagsProperty, value);
     }
 
+    public string SelectedSummary
+    {
+        get => (string)GetValue(SelectedSummaryProperty);
+        private set => SetValue(SelectedSummaryProperty, value);
+    }
+
+    public string SelectedCategory
+    {
+        get => (string)GetValue(SelectedCategoryProperty);
+        private set => SetValue(SelectedCategoryProperty, value);
+    }
+
+    public FluentIconKind SelectedIcon
+    {
+        get => (FluentIconKind)GetValue(SelectedIconProperty);
+        private set => SetValue(SelectedIconProperty, value);
+    }
+
+    public Visibility SummaryVisibility
+    {
+        get => (Visibility)GetValue(SummaryVisibilityProperty);
+        private set => SetValue(SummaryVisibilityProperty, value);
+    }
+
+    public Visibility PhysicsVisibility
+    {
+        get => (Visibility)GetValue(PhysicsVisibilityProperty);
+        private set => SetValue(PhysicsVisibilityProperty, value);
+    }
+
+    public Visibility SyntaxVisibility
+    {
+        get => (Visibility)GetValue(SyntaxVisibilityProperty);
+        private set => SetValue(SyntaxVisibilityProperty, value);
+    }
+
+    public Visibility ExamplesVisibility
+    {
+        get => (Visibility)GetValue(ExamplesVisibilityProperty);
+        private set => SetValue(ExamplesVisibilityProperty, value);
+    }
+
+    public Visibility SeeAlsoVisibility
+    {
+        get => (Visibility)GetValue(SeeAlsoVisibilityProperty);
+        private set => SetValue(SeeAlsoVisibilityProperty, value);
+    }
+
+    public string SelectedPhysics
+    {
+        get => (string)GetValue(SelectedPhysicsProperty);
+        private set => SetValue(SelectedPhysicsProperty, value);
+    }
+
+    public string SelectedPhysicsLabel
+    {
+        get => (string)GetValue(SelectedPhysicsLabelProperty);
+        private set => SetValue(SelectedPhysicsLabelProperty, value);
+    }
+
+    public string SelectedSyntax
+    {
+        get => (string)GetValue(SelectedSyntaxProperty);
+        private set => SetValue(SelectedSyntaxProperty, value);
+    }
+
+    public string SelectedSyntaxLabel
+    {
+        get => (string)GetValue(SelectedSyntaxLabelProperty);
+        private set => SetValue(SelectedSyntaxLabelProperty, value);
+    }
+
+    public string SelectedExamplesLabel
+    {
+        get => (string)GetValue(SelectedExamplesLabelProperty);
+        private set => SetValue(SelectedExamplesLabelProperty, value);
+    }
+
+    public string SelectedSeeAlsoLabel
+    {
+        get => (string)GetValue(SelectedSeeAlsoLabelProperty);
+        private set => SetValue(SelectedSeeAlsoLabelProperty, value);
+    }
+
     public ObservableCollection<CompletionItem> DisplayedItems { get; } = new();
 
     public ObservableCollection<CompletionCategory> Categories { get; } = new();
+
+    public ObservableCollection<string> SelectedExamples { get; } = new();
+
+    public ObservableCollection<string> SelectedSeeAlso { get; } = new();
 
     public string CurrentCategory { get; private set; } = AllCategoryKey;
 
@@ -410,6 +554,38 @@ public sealed partial class IntelliSenseOverlay : UserControl
         SelectedModifies = item?.Modifies ?? string.Empty;
         SelectedReturns = item?.Returns ?? string.Empty;
         SelectedFlags = item?.FlagsAffected ?? string.Empty;
+        SelectedSummary = item?.SelectedSummary ?? string.Empty;
+        SelectedCategory = item?.SelectedCategory ?? string.Empty;
+        SelectedIcon = item?.SelectedIcon ?? FluentIconKind.Code;
+        SummaryVisibility = item?.SummaryVisibility ?? Visibility.Collapsed;
+        PhysicsVisibility = item?.PhysicsVisibility ?? Visibility.Collapsed;
+        SyntaxVisibility = item?.SyntaxVisibility ?? Visibility.Collapsed;
+        ExamplesVisibility = item?.ExamplesVisibility ?? Visibility.Collapsed;
+        SeeAlsoVisibility = item?.SeeAlsoVisibility ?? Visibility.Collapsed;
+        SelectedPhysics = item?.SelectedPhysics ?? string.Empty;
+        SelectedPhysicsLabel = item?.SelectedPhysicsLabel ?? string.Empty;
+        SelectedSyntax = item?.SelectedSyntax ?? string.Empty;
+        SelectedSyntaxLabel = item?.SelectedSyntaxLabel ?? string.Empty;
+        SelectedExamplesLabel = item?.SelectedExamplesLabel ?? string.Empty;
+        SelectedSeeAlsoLabel = item?.SelectedSeeAlsoLabel ?? string.Empty;
+
+        SelectedExamples.Clear();
+        if (item?.SelectedExamples is { } examples)
+        {
+            foreach (string example in examples)
+            {
+                SelectedExamples.Add(example);
+            }
+        }
+
+        SelectedSeeAlso.Clear();
+        if (item?.SelectedSeeAlso is { } seeAlso)
+        {
+            foreach (string key in seeAlso)
+            {
+                SelectedSeeAlso.Add(key);
+            }
+        }
     }
 
     private void ScrollIntoView(CompletionItem item)
