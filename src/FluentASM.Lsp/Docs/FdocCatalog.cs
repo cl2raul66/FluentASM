@@ -127,6 +127,10 @@ public sealed class FdocCatalog
     public FdocEntry? Get(string canonicalKey) =>
         TryGet(canonicalKey, out FdocEntry? entry) ? entry : null;
 
+    /// <summary>Devuelve la tarjeta estructurada de una clave canónica, o <c>null</c> si no existe.</summary>
+    public FdocCard? GetCard(string canonicalKey) =>
+        TryGetCard(canonicalKey, out FdocCard? card) ? card : null;
+
     /// <summary>
     /// Devuelve el resumen breve de una clave canónica, o <c>null</c> si no existe.
     /// </summary>
@@ -155,6 +159,48 @@ public sealed class FdocCatalog
 
     /// <summary>Formatea una entrada con las etiquetas del idioma activo.</summary>
     public string Format(FdocEntry entry) => Format(entry, null, Locale);
+
+    /// <summary>
+    /// Obtiene la tarjeta estructurada de una clave canónica, con las etiquetas
+    /// de sección localizadas en el idioma de la entrada resuelta. Los campos
+    /// vacíos se dejan en <c>null</c> o lista vacía (Decisión 0033).
+    /// </summary>
+    public bool TryGetCard(string canonicalKey, [NotNullWhen(true)] out FdocCard? card)
+    {
+        if (!TryGet(canonicalKey, out FdocEntry? entry))
+        {
+            card = null;
+            return false;
+        }
+
+        string labelsLocale = entryLocales.TryGetValue(canonicalKey, out string? found)
+            ? found
+            : Locale;
+        bool spanish = string.Equals(labelsLocale, SpanishLocale, StringComparison.Ordinal);
+
+        var examples = entry.Examples
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .Select(item => item.Trim())
+            .ToArray();
+        var seeAlso = entry.SeeAlso
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .Select(item => item.Trim())
+            .ToArray();
+
+        card = new FdocCard(
+            Key: canonicalKey,
+            Category: FdocKeys.CategoryFor(canonicalKey) ?? string.Empty,
+            Summary: entry.Summary.Trim(),
+            Physics: string.IsNullOrWhiteSpace(entry.Physics) ? null : entry.Physics.Trim(),
+            Syntax: string.IsNullOrWhiteSpace(entry.Syntax) ? null : entry.Syntax.Trim(),
+            Examples: examples.Length > 0 ? examples : null,
+            SeeAlso: seeAlso.Length > 0 ? seeAlso : null,
+            PhysicsLabel: spanish ? "Física" : "Physics",
+            SyntaxLabel: spanish ? "Sintaxis" : "Syntax",
+            ExamplesLabel: spanish ? "Ejemplos" : "Examples",
+            SeeAlsoLabel: spanish ? "Ver también" : "See also");
+        return true;
+    }
 
     /// <summary>
     /// Valida las claves cargadas contra <see cref="LanguageCatalog"/>. Devuelve una
@@ -438,6 +484,26 @@ public static class FdocKeys
         name.StartsWith("frf.", StringComparison.Ordinal) ? "flag." + name : "flag.frf." + name;
     public static string ForPort(string name) => name.StartsWith("port.", StringComparison.Ordinal) ? name : "port." + name;
     public static string ForDiagnostic(string code) => "diag." + code;
+
+    /// <summary>Categoría canónica de una clave <c>fdoc.json</c> para filtrado en el IDE.</summary>
+    public static string? CategoryFor(string canonicalKey)
+    {
+        int dot = canonicalKey.IndexOf('.');
+        if (dot < 0)
+        {
+            return null;
+        }
+
+        return canonicalKey[..dot] switch
+        {
+            "verb" => "Verbos",
+            "reg" or "unit" => "Registros",
+            "flag" => "Banderas",
+            "port" => "Puertos",
+            "diag" => "Diagnósticos",
+            _ => null,
+        };
+    }
 
     /// <summary>Indica si una clave respeta los prefijos canónicos de v1.</summary>
     public static bool IsCanonical(string key)

@@ -89,4 +89,19 @@ public enum FluentIconKind
 
     /// <summary>Compilación correcta.</summary>
     CheckmarkCircle,
+
+    /// <summary>Puerto de E/S: categoría de puertos.</summary>
+    Plug,
+
+    /// <summary>Flujo estructurado: categoría de flujo.</summary>
+    Flow,
+
+    /// <summary>Símbolo numérico: categoría de magnitudes.</summary>
+    NumberSymbol,
+
+    /// <summary>Engranaje: categoría de directivas.</summary>
+    Settings,
+
+    /// <summary>Prohibido: categoría de nombres legacy.</summary>
+    Blocked,
 }

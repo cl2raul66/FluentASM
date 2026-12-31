@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using CommunityToolkit.Mvvm.ComponentModel;
 using FluentASM.Lsp.Protocol;
 using Microsoft.UI.Xaml;
@@ -32,6 +30,7 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
     public bool IsRoutine { get; set; }
     public bool HasSignature { get; set; }
     public string Documentation { get; set; } = string.Empty;
+    public FdocCard? Fdoc { get; set; }
     public bool HasExplicitInsertText { get; set; }
     public string InsertText { get; set; } = string.Empty;
     public string FilterText { get; set; } = string.Empty;
@@ -44,28 +43,6 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
         FluentASM.Lsp.Protocol.LspCompletionItem lsp,
         LspRange? replaceRange = null)
     {
-        FluentIconKind icon = lsp.Kind switch
-        {
-            FluentASM.Lsp.Protocol.CompletionItemKind.Method => FluentIconKind.Code,
-            FluentASM.Lsp.Protocol.CompletionItemKind.Variable => FluentIconKind.Variable,
-            FluentASM.Lsp.Protocol.CompletionItemKind.Field => FluentIconKind.Field,
-            FluentASM.Lsp.Protocol.CompletionItemKind.Function => FluentIconKind.Symbols,
-            FluentASM.Lsp.Protocol.CompletionItemKind.Keyword => FluentIconKind.Keyword,
-            FluentASM.Lsp.Protocol.CompletionItemKind.Reference => FluentIconKind.Reference,
-            _ => FluentIconKind.Code
-        };
-
-        string colorHex = lsp.Kind switch
-        {
-            FluentASM.Lsp.Protocol.CompletionItemKind.Method => "#60CDFF",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Variable => "#81CFFF",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Field => "#A4C9DE",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Function => "#FFD4BE",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Keyword => "#BDC8CF",
-            FluentASM.Lsp.Protocol.CompletionItemKind.Reference => "#B4E4FF",
-            _ => "#60CDFF"
-        };
-
         string category = lsp.Category ?? lsp.Metadata?.Category ?? lsp.Kind switch
         {
             FluentASM.Lsp.Protocol.CompletionItemKind.Method => "Verbos",
@@ -74,6 +51,25 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
             FluentASM.Lsp.Protocol.CompletionItemKind.Reference => "Etiquetas",
             FluentASM.Lsp.Protocol.CompletionItemKind.Keyword => "Directivas",
             _ => "Verbos"
+        };
+
+        // Un único catálogo de iconos (Fluent UI System Icons) asociado a la
+        // categoría canónica entregada por el LSP (proposal-0048 §5).
+        FluentIconKind icon = CompletionCategory.IconFor(category);
+
+        string colorHex = category switch
+        {
+            "Verbos" => "#60CDFF",
+            "Registros" => "#81CFFF",
+            "Banderas" => "#FF9E9E",
+            "Puertos" => "#9EE8C8",
+            "Diagnósticos" => "#FFB454",
+            "Flujo" => "#C4A8FF",
+            "Magnitudes" => "#A4C9DE",
+            "Contexto" => "#BDC8CF",
+            "Directivas" => "#FFD4BE",
+            "Legacy (prohibido)" => "#FF8080",
+            _ => "#60CDFF"
         };
 
         bool isVerb = lsp.Kind == FluentASM.Lsp.Protocol.CompletionItemKind.Method;
@@ -100,6 +96,7 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
             IconColorHex = colorHex,
             Category = category,
             Documentation = lsp.Documentation?.Value ?? string.Empty,
+            Fdoc = lsp.Fdoc,
             IsVerb = isVerb,
             IsRoutine = isRoutine,
             HasSignature = lsp.Metadata is not null && !string.IsNullOrWhiteSpace(lsp.Metadata.Signature)
@@ -124,8 +121,11 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
     public Visibility DetailVisibility =>
         string.IsNullOrWhiteSpace(Detail) ? Visibility.Collapsed : Visibility.Visible;
 
+    /// <summary>Documentación libre de respaldo solo para ítems sin entrada fdoc.</summary>
     public Visibility DocumentationTextVisibility =>
-        string.IsNullOrWhiteSpace(Documentation) ? Visibility.Collapsed : Visibility.Visible;
+        Fdoc is null && !string.IsNullOrWhiteSpace(Documentation)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
     public Visibility InputsVisibility =>
         ShowsOperationDetails && !string.IsNullOrWhiteSpace(Inputs)
@@ -163,6 +163,41 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
 
     public Visibility DocCardVisibility => (IsSelected && HasQuickInfo) ? Visibility.Visible : Visibility.Collapsed;
 
+    // Tarjeta visual estilo Visual Studio Community: cada sección proviene del
+    // FdocCard estructurado entregado por el LSP (sin Markdown ni textos propios).
+    public string SelectedSummary => Fdoc?.Summary ?? Detail;
+
+    public string SelectedCategory => Fdoc?.Category ?? Category;
+
+    public FluentIconKind SelectedIcon => CompletionCategory.IconFor(SelectedCategory);
+
+    public Visibility SummaryVisibility =>
+        !string.IsNullOrWhiteSpace(SelectedSummary) ? Visibility.Visible : Visibility.Collapsed;
+
+    public string? SelectedPhysics => Fdoc?.Physics;
+    public string SelectedPhysicsLabel => Fdoc?.PhysicsLabel ?? string.Empty;
+
+    public Visibility PhysicsVisibility =>
+        !string.IsNullOrWhiteSpace(SelectedPhysics) ? Visibility.Visible : Visibility.Collapsed;
+
+    public string? SelectedSyntax => Fdoc?.Syntax;
+    public string SelectedSyntaxLabel => Fdoc?.SyntaxLabel ?? string.Empty;
+
+    public Visibility SyntaxVisibility =>
+        !string.IsNullOrWhiteSpace(SelectedSyntax) ? Visibility.Visible : Visibility.Collapsed;
+
+    public IReadOnlyList<string> SelectedExamples => Fdoc?.Examples ?? [];
+    public string SelectedExamplesLabel => Fdoc?.ExamplesLabel ?? string.Empty;
+
+    public Visibility ExamplesVisibility =>
+        SelectedExamples.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    public IReadOnlyList<string> SelectedSeeAlso => Fdoc?.SeeAlso ?? [];
+    public string SelectedSeeAlsoLabel => Fdoc?.SeeAlsoLabel ?? string.Empty;
+
+    public Visibility SeeAlsoVisibility =>
+        SelectedSeeAlso.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
     public void RefreshTheme()
     {
         OnPropertyChanged(nameof(ItemBackground));
@@ -172,6 +207,7 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
     {
         get
         {
+            
             if (BrushCache.TryGetValue(IconColorHex, out var cached))
                 return cached;
 

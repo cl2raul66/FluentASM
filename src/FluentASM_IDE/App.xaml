@@ -72,6 +72,14 @@
                     <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="{StaticResource BadgeBackgroundColor}" />
                     <SolidColorBrush x:Key="BadgeBorderBrush" Color="{StaticResource BadgeBorderColor}" />
                     <SolidColorBrush x:Key="PaletteItemActiveBrush" Color="{StaticResource PaletteItemActiveColor}" />
+
+                    <!-- IntelliSense: tarjetas flotantes estilo Visual Studio Community. -->
+                    <Color x:Key="CardBackgroundColor">#F8FFFFFF</Color>
+                    <Color x:Key="CardBorderColor">#C4CBD4</Color>
+                    <Color x:Key="AccentFillColor">#0067C0</Color>
+                    <SolidColorBrush x:Key="CardBackgroundBrush" Color="{StaticResource CardBackgroundColor}" />
+                    <SolidColorBrush x:Key="CardBorderBrush" Color="{StaticResource CardBorderColor}" />
+                    <SolidColorBrush x:Key="AccentFillBrush" Color="{StaticResource AccentFillColor}" />
                 </ResourceDictionary>
 
                 <!--  ==============================================  -->
@@ -133,6 +141,14 @@
                     <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="{StaticResource BadgeBackgroundColor}" />
                     <SolidColorBrush x:Key="BadgeBorderBrush" Color="{StaticResource BadgeBorderColor}" />
                     <SolidColorBrush x:Key="PaletteItemActiveBrush" Color="{StaticResource PaletteItemActiveColor}" />
+
+                    <!-- IntelliSense: tarjetas flotantes estilo Visual Studio Community. -->
+                    <Color x:Key="CardBackgroundColor">#F8FFFFFF</Color>
+                    <Color x:Key="CardBorderColor">#C4CBD4</Color>
+                    <Color x:Key="AccentFillColor">#0067C0</Color>
+                    <SolidColorBrush x:Key="CardBackgroundBrush" Color="{StaticResource CardBackgroundColor}" />
+                    <SolidColorBrush x:Key="CardBorderBrush" Color="{StaticResource CardBorderColor}" />
+                    <SolidColorBrush x:Key="AccentFillBrush" Color="{StaticResource AccentFillColor}" />
                 </ResourceDictionary>
 
                 <!--  ==============================================  -->
@@ -194,6 +210,14 @@
                     <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="{StaticResource BadgeBackgroundColor}" />
                     <SolidColorBrush x:Key="BadgeBorderBrush" Color="{StaticResource BadgeBorderColor}" />
                     <SolidColorBrush x:Key="PaletteItemActiveBrush" Color="{StaticResource PaletteItemActiveColor}" />
+
+                    <!-- IntelliSense: tarjetas flotantes estilo Visual Studio Community. -->
+                    <Color x:Key="CardBackgroundColor">#F8FFFFFF</Color>
+                    <Color x:Key="CardBorderColor">#C4CBD4</Color>
+                    <Color x:Key="AccentFillColor">#0067C0</Color>
+                    <SolidColorBrush x:Key="CardBackgroundBrush" Color="{StaticResource CardBackgroundColor}" />
+                    <SolidColorBrush x:Key="CardBorderBrush" Color="{StaticResource CardBorderColor}" />
+                    <SolidColorBrush x:Key="AccentFillBrush" Color="{StaticResource AccentFillColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 

@@ -26,17 +26,17 @@ namespace FluentASM.Core.Catalog;
 public static class LanguageCatalog
 {
     /// <summary>Arquitecturas soportadas en el catalogo.</summary>
-    public static IReadOnlyList<string> Architectures { get; } = ImmutableList.Create("x64");
+    public static IReadOnlyList<string> Architectures { get; } = ["x64"];
 
     // ---------------------------------------------------------------------
     // REGISTROS
     // ---------------------------------------------------------------------
 
     /// <summary>Registros de proposito general con sus porciones validas.</summary>
-    public static IReadOnlyList<GprDescriptor> Gprs { get; } = X64LanguageCatalogProvider.GetGprDescriptors().ToImmutableList();
+    public static IReadOnlyList<GprDescriptor> Gprs { get; } = [.. X64LanguageCatalogProvider.GetGprDescriptors()];
 
     /// <summary>Unidades fisicas no-GPR (frf, ipr, Stack, cpu, Port).</summary>
-    public static IReadOnlyList<UnitDescriptor> Units { get; } = X64LanguageCatalogProvider.GetUnitDescriptors().ToImmutableList();
+    public static IReadOnlyList<UnitDescriptor> Units { get; } = [.. X64LanguageCatalogProvider.GetUnitDescriptors()];
 
     /// <summary>Catálogo de puertos de E/S con dirección, ancho físico y descripción.</summary>
     public static IReadOnlyList<PortDescriptor> Ports { get; } = X64LanguageCatalogProvider.GetPortDescriptors().ToImmutableList();
@@ -49,31 +49,31 @@ public static class LanguageCatalog
     // ---------------------------------------------------------------------
 
     /// <summary>Banderas fisicas del registro <c>frf</c>.</summary>
-    public static IReadOnlyList<FlagDescriptor> Flags { get; } = X64LanguageCatalogProvider.GetFlagDescriptors().ToImmutableList();
+    public static IReadOnlyList<FlagDescriptor> Flags { get; } = [.. X64LanguageCatalogProvider.GetFlagDescriptors()];
 
     /// <summary>Alias legibles para condiciones de salto.</summary>
-    public static IReadOnlyList<FlagAliasDescriptor> FlagAliases { get; } = X64LanguageCatalogProvider.GetFlagAliasDescriptors().ToImmutableList();
+    public static IReadOnlyList<FlagAliasDescriptor> FlagAliases { get; } = [.. X64LanguageCatalogProvider.GetFlagAliasDescriptors()];
 
     // ---------------------------------------------------------------------
     // VERBOS
     // ---------------------------------------------------------------------
 
     /// <summary>Verbos canonicos de Fase 1 con su descripcion completa.</summary>
-    public static IReadOnlyList<VerbDescriptor> Verbs { get; } = X64LanguageCatalogProvider.GetVerbDescriptors().ToImmutableList();
+    public static IReadOnlyList<VerbDescriptor> Verbs { get; } = [.. X64LanguageCatalogProvider.GetVerbDescriptors()];
 
     // ---------------------------------------------------------------------
     // MAGNITUDES
     // ---------------------------------------------------------------------
 
     /// <summary>Magnitudes fisicas <c>bit:N</c> y <c>byte:N</c> y sus multiplos.</summary>
-    public static IReadOnlyList<MagnitudeDescriptor> Magnitudes { get; } = X64LanguageCatalogProvider.GetMagnitudeDescriptors().ToImmutableList();
+    public static IReadOnlyList<MagnitudeDescriptor> Magnitudes { get; } = [.. X64LanguageCatalogProvider.GetMagnitudeDescriptors()];
 
     // ---------------------------------------------------------------------
     // PALABRAS CLAVE DEL FLUJO TYPE-STATE
     // ---------------------------------------------------------------------
 
     /// <summary>Constructores fluidos de nivel superior (<c>.data</c>, <c>.execute</c>, <c>.initialize</c>).</summary>
-    public static IReadOnlyList<FlowConstructorDescriptor> FlowConstructors { get; } = X64LanguageCatalogProvider.GetFlowConstructorDescriptors().ToImmutableList();
+    public static IReadOnlyList<FlowConstructorDescriptor> FlowConstructors { get; } = [.. X64LanguageCatalogProvider.GetFlowConstructorDescriptors()];
 
     /// <summary>
     /// Constructores de flujo indexados por nombre canonico (incluido el punto
@@ -83,13 +83,13 @@ public static class LanguageCatalog
         FlowConstructors.ToImmutableDictionary(descriptor => descriptor.CanonicalName, StringComparer.Ordinal);
 
     /// <summary>Directivas dentro de <c>.data</c> y <c>.execute</c>.</summary>
-    public static IReadOnlyList<DirectiveDescriptor> Directives { get; } = X64LanguageCatalogProvider.GetDirectiveDescriptors().ToImmutableList();
+    public static IReadOnlyList<DirectiveDescriptor> Directives { get; } = [.. X64LanguageCatalogProvider.GetDirectiveDescriptors()];
 
     /// <summary>Palabras contextuales (<c>defaultValue</c>, <c>if</c>, <c>not</c>, etc.).</summary>
-    public static IReadOnlyList<ContextualKeywordDescriptor> ContextualKeywords { get; } = X64LanguageCatalogProvider.GetContextualKeywordDescriptors().ToImmutableList();
+    public static IReadOnlyList<ContextualKeywordDescriptor> ContextualKeywords { get; } = [.. X64LanguageCatalogProvider.GetContextualKeywordDescriptors()];
 
     /// <summary>Plantillas canónicas de snippets para instrucciones complejas.</summary>
-    public static IReadOnlyList<SnippetDescriptor> Snippets { get; } = X64LanguageCatalogProvider.GetSnippetDescriptors().ToImmutableList();
+    public static IReadOnlyList<SnippetDescriptor> Snippets { get; } = [.. X64LanguageCatalogProvider.GetSnippetDescriptors()];
 
     /// <summary>Plantillas de snippet indexadas por clave canónica.</summary>
     public static IReadOnlyDictionary<string, SnippetDescriptor> SnippetsByKey { get; } =
@@ -100,5 +100,5 @@ public static class LanguageCatalog
     // ---------------------------------------------------------------------
 
     /// <summary>Codigos de diagnostico estables <c>FASMxxxx</c>.</summary>
-    public static IReadOnlyList<DiagnosticDescriptor> Diagnostics { get; } = X64LanguageCatalogProvider.GetDiagnosticDescriptors().ToImmutableList();
+    public static IReadOnlyList<DiagnosticDescriptor> Diagnostics { get; } = [.. X64LanguageCatalogProvider.GetDiagnosticDescriptors()];
 }
