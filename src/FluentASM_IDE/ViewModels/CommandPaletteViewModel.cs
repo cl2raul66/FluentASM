@@ -224,9 +224,9 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
                 Icon = incident.Level is IncidentLevel.Error
                     ? FluentIconKind.Error
                     : (incident.Level is IncidentLevel.Warning ? FluentIconKind.Warning : FluentIconKind.Info),
-                IconColorHex = incident.Level is IncidentLevel.Error
-                    ? "#FFB4AB"
-                    : (incident.Level is IncidentLevel.Warning ? "#FFD4BE" : "#60CDFF"),
+                IconColorKey = incident.Level is IncidentLevel.Error
+                    ? "SeverityErrorBrush"
+                    : (incident.Level is IncidentLevel.Warning ? "SeverityWarningBrush" : "CategoryVerbBrush"),
                 IsActive = false,
                 IsCommand = false
             });
@@ -325,7 +325,6 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
         ArgumentNullException.ThrowIfNull(message);
         RunOnUiThread(() =>
         {
-            PaletteItemTheme.IsDark = message.IsDark;
             foreach (var command in AllCommands)
             {
                 command.RefreshTheme();
@@ -487,7 +486,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Description = description,
             Category = "Información",
             Icon = FluentIconKind.Info,
-            IconColorHex = "#B4E4FF",
+            IconColorKey = "PaletteInfoBrush",
             IsCommand = false,
             IsSelectable = false
         });
@@ -550,7 +549,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Símbolos (@)",
             Icon = symbol.Kind is SymbolKind.Function ? FluentIconKind.Symbols : FluentIconKind.Info,
-            IconColorHex = symbol.Kind is SymbolKind.Function ? "#81CFFF" : "#B4E4FF",
+            IconColorKey = symbol.Kind is SymbolKind.Function ? "CategoryRegisterBrush" : "PaletteInfoBrush",
             IsActive = false,
             IsCommand = false
         });
@@ -578,7 +577,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Comandos (/)",
             Icon = FluentIconKind.Sync,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = true,
             IsCommand = true
         });
@@ -590,7 +589,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "Ctrl+O",
             Category = "Comandos (/)",
             Icon = FluentIconKind.FolderOpen,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = true
         });
@@ -603,7 +602,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "Ctrl+S",
             Category = "Comandos (/)",
             Icon = FluentIconKind.Save,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = true
         });
@@ -616,7 +615,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "Ctrl+K, Ctrl+D",
             Category = "Comandos (/)",
             Icon = FluentIconKind.TextFormat,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = true
         });
@@ -630,7 +629,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Comandos (/)",
             Icon = FluentIconKind.DocumentEdit,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = true
         });
@@ -643,7 +642,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "Ctrl+K, Ctrl+C",
             Category = "Comandos (/)",
             Icon = FluentIconKind.DocumentEdit,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = true
         });
@@ -656,7 +655,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Comandos (/)",
             Icon = FluentIconKind.Outline,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = true
         });
@@ -669,7 +668,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "Ctrl+Shift+O",
             Category = "Comandos (/)",
             Icon = FluentIconKind.Symbols,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = true
         });
@@ -681,7 +680,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Comandos (/)",
             Icon = FluentIconKind.Timeline,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = true
         });
@@ -694,7 +693,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "Ctrl+B",
             Category = "Comandos (/)",
             Icon = FluentIconKind.Code,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = true
         });
@@ -707,7 +706,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "F5",
             Category = "Comandos (/)",
             Icon = FluentIconKind.Play,
-            IconColorHex = "#81CFFF",
+            IconColorKey = "CategoryRegisterBrush",
             IsActive = false,
             IsCommand = true
         });
@@ -719,7 +718,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Comandos (/)",
             Icon = FluentIconKind.TextDensity,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = true
         };
@@ -733,7 +732,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Ayuda y Referencia",
             Icon = FluentIconKind.Register,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = false,
             IsReference = true
@@ -746,7 +745,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Ayuda y Referencia",
             Icon = FluentIconKind.Branch,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = false,
             IsReference = true
@@ -759,7 +758,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Ayuda y Referencia",
             Icon = FluentIconKind.Flag,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = false,
             IsReference = true
@@ -772,7 +771,7 @@ public partial class CommandPaletteViewModel : UiThreadRecipient,
             Shortcut = "",
             Category = "Ayuda y Referencia",
             Icon = FluentIconKind.Database,
-            IconColorHex = "#60CDFF",
+            IconColorKey = "CategoryVerbBrush",
             IsActive = false,
             IsCommand = false,
             IsReference = true

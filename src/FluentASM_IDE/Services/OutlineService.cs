@@ -1,5 +1,6 @@
 using System;
 using FluentASM_IDE.Common.Services;
+using FluentASM_IDE.Helpers;
 using FluentASM_IDE.Models;
 using FluentASM.Lsp.Protocol;
 using Microsoft.UI.Xaml;
@@ -49,7 +50,7 @@ public sealed class OutlineService
         {
             Text = "Outline del documento",
             FontSize = 14,
-            Foreground = new SolidColorBrush(Color.FromArgb(255, 229, 226, 225))
+            Foreground = ThemeResources.Brush("FlyoutTextBrush")
         };
 
         var scroll = new ScrollViewer
@@ -62,8 +63,8 @@ public sealed class OutlineService
 
         var border = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(245, 25, 28, 30)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(255, 96, 205, 255)),
+            Background = ThemeResources.Brush("FlyoutBackgroundSurfaceBrush"),
+            BorderBrush = ThemeResources.Brush("FlyoutBorderSurfaceBrush"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(12),
@@ -140,7 +141,7 @@ public sealed class OutlineService
             Text = indent + kindLabel + symbol.Name,
             FontSize = 12.5,
             FontFamily = new FontFamily("Cascadia Code, Cascadia Mono, Consolas, Courier New"),
-            Foreground = new SolidColorBrush(Color.FromArgb(255, 229, 226, 225)),
+            Foreground = ThemeResources.Brush("FlyoutTextBrush"),
             TextWrapping = TextWrapping.NoWrap,
             Margin = new Thickness(0, 2, 0, 2),
         };

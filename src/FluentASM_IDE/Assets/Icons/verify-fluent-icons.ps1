@@ -152,7 +152,8 @@ foreach ($kind in $fieldByName.Keys) {
 # ---------------------------------------------------------------------------
 foreach ($name in $catalog.Keys) {
     $path = $catalog[$name].Path
-    $commands = @([regex]::Matches($path, '[A-Za-z]') | ForEach-Object { $_.Value })
+    # Solo letras que no sean la 'e' de notacion cientifica dentro de un numero (p. ej. 7.02246e-06).
+    $commands = @([regex]::Matches($path, '(?<![0-9.])[A-Za-z]') | ForEach-Object { $_.Value })
     foreach ($command in $commands) {
         if ($supportedCommands -notcontains $command) {
             $errors.Add("Catálogo: '$name' usa el comando «$command», que el interpretador no admite.")

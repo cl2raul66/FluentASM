@@ -1,5 +1,5 @@
+using FluentASM_IDE.Helpers;
 using Microsoft.UI.Xaml.Media;
-using Windows.UI;
 
 namespace FluentASM_IDE.Models;
 
@@ -9,9 +9,9 @@ namespace FluentASM_IDE.Models;
 /// </summary>
 public sealed class DiagnosticItem
 {
-    private static readonly SolidColorBrush ErrorBrush = new(Color.FromArgb(255, 255, 180, 171));
-    private static readonly SolidColorBrush WarningBrush = new(Color.FromArgb(255, 255, 212, 190));
-    private static readonly SolidColorBrush InformationBrush = new(Color.FromArgb(255, 189, 200, 207));
+    private static readonly SolidColorBrush ErrorBrush = ThemeResources.Brush("SeverityErrorBrush");
+    private static readonly SolidColorBrush WarningBrush = ThemeResources.Brush("SeverityWarningBrush");
+    private static readonly SolidColorBrush InformationBrush = ThemeResources.Brush("SeverityInfoBrush");
 
     public required string Code { get; init; }
 

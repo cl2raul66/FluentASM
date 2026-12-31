@@ -23,7 +23,7 @@ public sealed partial class IncidentsPaletteItem : ObservableObject
     public FluentIconKind Icon { get; set; } = FluentIconKind.Error;
 
     /// <summary>Color hexadecimal del icono.</summary>
-    public string IconColorHex { get; set; } = "#FFB4AB";
+    public string IconColorKey { get; set; } = "SeverityErrorBrush";
 
     /// <summary>Indica si la incidencia es un error.</summary>
     public bool IsError { get; set; }
@@ -50,7 +50,7 @@ public sealed partial class IncidentsPaletteItem : ObservableObject
 
     public Visibility QuickFixVisibility => HasQuickFix ? Visibility.Visible : Visibility.Collapsed;
 
-    public SolidColorBrush IconBrush => PaletteItemTheme.IconBrush(IconColorHex);
+    public SolidColorBrush IconBrush => PaletteItemTheme.IconBrush(IconColorKey);
 
     public void RefreshTheme() => OnPropertyChanged(nameof(ItemBackground));
 }
