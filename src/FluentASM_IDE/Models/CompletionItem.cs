@@ -1,17 +1,15 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using FluentASM_IDE.Helpers;
 using FluentASM.Lsp.Protocol;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
-using Windows.UI;
 
 namespace FluentASM_IDE.Models;
 
 public partial class CompletionItem : ObservableObject, ICompletionItem
 {
-    private static readonly Dictionary<string, SolidColorBrush> BrushCache = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly SolidColorBrush SelectedBrushDark = new(Color.FromArgb(50, 0, 157, 216));
-    private static readonly SolidColorBrush SelectedBrushLight = new(Color.FromArgb(50, 0, 103, 192));
-    private static readonly SolidColorBrush TransparentBrush = new(Color.FromArgb(0, 0, 0, 0));
+    private static readonly SolidColorBrush SelectedBrush = ThemeResources.Brush("IntelliSenseSelectedBrush");
+    private static readonly SolidColorBrush TransparentBrush = ThemeResources.Brush("TransparentBrush");
 
     public static bool IsDarkTheme { get; set; } = true;
 
@@ -24,7 +22,8 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
     public string Returns { get; set; } = string.Empty;
     public string FlagsAffected { get; set; } = string.Empty;
     public FluentIconKind Icon { get; set; } = FluentIconKind.Code;
-    public string IconColorHex { get; set; } = "#60CDFF";
+    /// <summary>Clave del recurso de color de categoría en <c>App.xaml</c>.</summary>
+    public string IconColorKey { get; set; } = "CategoryVerbBrush";
     public string Category { get; set; } = "Methods";
     public bool IsVerb { get; set; }
     public bool IsRoutine { get; set; }
@@ -57,19 +56,19 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
         // categoría canónica entregada por el LSP (proposal-0048 §5).
         FluentIconKind icon = CompletionCategory.IconFor(category);
 
-        string colorHex = category switch
+        string colorKey = category switch
         {
-            "Verbos" => "#60CDFF",
-            "Registros" => "#81CFFF",
-            "Banderas" => "#FF9E9E",
-            "Puertos" => "#9EE8C8",
-            "Diagnósticos" => "#FFB454",
-            "Flujo" => "#C4A8FF",
-            "Magnitudes" => "#A4C9DE",
-            "Contexto" => "#BDC8CF",
-            "Directivas" => "#FFD4BE",
-            "Legacy (prohibido)" => "#FF8080",
-            _ => "#60CDFF"
+            "Verbos" => "CategoryVerbBrush",
+            "Registros" => "CategoryRegisterBrush",
+            "Banderas" => "CategoryFlagBrush",
+            "Puertos" => "CategoryPortBrush",
+            "Diagnósticos" => "CategoryDiagnosticBrush",
+            "Flujo" => "CategoryFlowBrush",
+            "Magnitudes" => "CategoryMagnitudeBrush",
+            "Contexto" => "CategoryContextBrush",
+            "Directivas" => "CategoryDirectiveBrush",
+            "Legacy (prohibido)" => "CategoryLegacyBrush",
+            _ => "CategoryVerbBrush"
         };
 
         bool isVerb = lsp.Kind == FluentASM.Lsp.Protocol.CompletionItemKind.Method;
@@ -93,7 +92,7 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
             Returns = lsp.Metadata?.Returns ?? string.Empty,
             FlagsAffected = lsp.Metadata?.FlagsAffected ?? string.Empty,
             Icon = icon,
-            IconColorHex = colorHex,
+            IconColorKey = colorKey,
             Category = category,
             Documentation = lsp.Documentation?.Value ?? string.Empty,
             Fdoc = lsp.Fdoc,
@@ -111,7 +110,7 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
 
     public Thickness SelectedBorderThickness => IsSelected ? new Thickness(3, 0, 0, 0) : new Thickness(0);
 
-    public SolidColorBrush ItemBackground => IsSelected ? (IsDarkTheme ? SelectedBrushDark : SelectedBrushLight) : TransparentBrush;
+    public SolidColorBrush ItemBackground => IsSelected ? SelectedBrush : TransparentBrush;
 
     public bool HasDocumentation =>
         !string.IsNullOrWhiteSpace(Detail) || !string.IsNullOrWhiteSpace(Documentation);
@@ -203,33 +202,8 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
         OnPropertyChanged(nameof(ItemBackground));
     }
 
-    public SolidColorBrush IconBrush
-    {
-        get
-        {
-            
-            if (BrushCache.TryGetValue(IconColorHex, out var cached))
-                return cached;
-
-            var hex = IconColorHex.TrimStart('#');
-            byte a = 255;
-            byte r = 96, g = 205, b = 255;
-            try
-            {
-                if (hex.Length == 6)
-                {
-                    r = Convert.ToByte(hex.Substring(0, 2), 16);
-                    g = Convert.ToByte(hex.Substring(2, 2), 16);
-                    b = Convert.ToByte(hex.Substring(4, 2), 16);
-                }
-            }
-            catch { }
-
-            var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
-            BrushCache[IconColorHex] = brush;
-            return brush;
-        }
-    }
+    /// <summary>Pincel de la categoría, resuelto desde los recursos de tema de <c>App.xaml</c>.</summary>
+    public SolidColorBrush IconBrush => ThemeResources.Brush(IconColorKey);
 }
 
 

@@ -80,6 +80,85 @@
                     <SolidColorBrush x:Key="CardBackgroundBrush" Color="{StaticResource CardBackgroundColor}" />
                     <SolidColorBrush x:Key="CardBorderBrush" Color="{StaticResource CardBorderColor}" />
                     <SolidColorBrush x:Key="AccentFillBrush" Color="{StaticResource AccentFillColor}" />
+
+                    <!-- Estados y superficies adicionales del IDE (unica fuente de verdad). -->
+                    <Color x:Key="TransparentColor">#00000000</Color>
+                    <Color x:Key="IntelliSenseSelectedColor">#32009DC8</Color>
+                    <Color x:Key="PaletteActiveItemColor">#B4E0E2E6</Color>
+                    <Color x:Key="PaletteActiveTabColor">#60CDFF</Color>
+                    <Color x:Key="PaletteInactiveTabColor">#4A4F57</Color>
+                    <Color x:Key="ErrorCountColor">#BA1A1A</Color>
+                    <Color x:Key="WarningCountColor">#A85300</Color>
+                    <Color x:Key="SuccessColor">#0E700E</Color>
+                    <Color x:Key="MutedColor">#4A4F57</Color>
+                    <Color x:Key="AccentColor">#0067C0</Color>
+                    <Color x:Key="OnAccentColor">#FFFFFF</Color>
+                    <Color x:Key="SeverityErrorColor">#FFB4AB</Color>
+                    <Color x:Key="SeverityWarningColor">#FFD4BE</Color>
+                    <Color x:Key="SeverityInfoColor">#BDC8CF</Color>
+                    <Color x:Key="PaletteInfoColor">#B4E4FF</Color>
+                    <Color x:Key="FlyoutBackgroundSurfaceColor">#F0191C1E</Color>
+                    <Color x:Key="FlyoutBorderSurfaceColor">#60CDFF</Color>
+                    <Color x:Key="FlyoutTextColor">#E5E2E1</Color>
+                    <SolidColorBrush x:Key="TransparentBrush" Color="{StaticResource TransparentColor}" />
+                    <SolidColorBrush x:Key="IntelliSenseSelectedBrush" Color="{StaticResource IntelliSenseSelectedColor}" />
+                    <SolidColorBrush x:Key="PaletteActiveItemBrush" Color="{StaticResource PaletteActiveItemColor}" />
+                    <SolidColorBrush x:Key="PaletteActiveTabBrush" Color="{StaticResource PaletteActiveTabColor}" />
+                    <SolidColorBrush x:Key="PaletteInactiveTabBrush" Color="{StaticResource PaletteInactiveTabColor}" />
+                    <SolidColorBrush x:Key="ErrorCountBrush" Color="{StaticResource ErrorCountColor}" />
+                    <SolidColorBrush x:Key="WarningCountBrush" Color="{StaticResource WarningCountColor}" />
+                    <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}" />
+                    <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource MutedColor}" />
+                    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+                    <SolidColorBrush x:Key="OnAccentBrush" Color="{StaticResource OnAccentColor}" />
+                    <SolidColorBrush x:Key="SeverityErrorBrush" Color="{StaticResource SeverityErrorColor}" />
+                    <SolidColorBrush x:Key="SeverityWarningBrush" Color="{StaticResource SeverityWarningColor}" />
+                    <SolidColorBrush x:Key="SeverityInfoBrush" Color="{StaticResource SeverityInfoColor}" />
+                    <SolidColorBrush x:Key="PaletteInfoBrush" Color="{StaticResource PaletteInfoColor}" />
+                    <SolidColorBrush x:Key="FlyoutBackgroundSurfaceBrush" Color="{StaticResource FlyoutBackgroundSurfaceColor}" />
+                    <SolidColorBrush x:Key="FlyoutBorderSurfaceBrush" Color="{StaticResource FlyoutBorderSurfaceColor}" />
+                    <SolidColorBrush x:Key="FlyoutTextBrush" Color="{StaticResource FlyoutTextColor}" />
+
+                    <!-- Colores semanticos de categoria de IntelliSense. -->
+                    <Color x:Key="CategoryVerbColor">#60CDFF</Color>
+                    <Color x:Key="CategoryRegisterColor">#81CFFF</Color>
+                    <Color x:Key="CategoryFlagColor">#FF9E9E</Color>
+                    <Color x:Key="CategoryPortColor">#9EE8C8</Color>
+                    <Color x:Key="CategoryDiagnosticColor">#FFB454</Color>
+                    <Color x:Key="CategoryFlowColor">#C4A8FF</Color>
+                    <Color x:Key="CategoryMagnitudeColor">#A4C9DE</Color>
+                    <Color x:Key="CategoryContextColor">#BDC8CF</Color>
+                    <Color x:Key="CategoryDirectiveColor">#FFD4BE</Color>
+                    <Color x:Key="CategoryLegacyColor">#FF8080</Color>
+                    <SolidColorBrush x:Key="CategoryVerbBrush" Color="{StaticResource CategoryVerbColor}" />
+                    <SolidColorBrush x:Key="CategoryRegisterBrush" Color="{StaticResource CategoryRegisterColor}" />
+                    <SolidColorBrush x:Key="CategoryFlagBrush" Color="{StaticResource CategoryFlagColor}" />
+                    <SolidColorBrush x:Key="CategoryPortBrush" Color="{StaticResource CategoryPortColor}" />
+                    <SolidColorBrush x:Key="CategoryDiagnosticBrush" Color="{StaticResource CategoryDiagnosticColor}" />
+                    <SolidColorBrush x:Key="CategoryFlowBrush" Color="{StaticResource CategoryFlowColor}" />
+                    <SolidColorBrush x:Key="CategoryMagnitudeBrush" Color="{StaticResource CategoryMagnitudeColor}" />
+                    <SolidColorBrush x:Key="CategoryContextBrush" Color="{StaticResource CategoryContextColor}" />
+                    <SolidColorBrush x:Key="CategoryDirectiveBrush" Color="{StaticResource CategoryDirectiveColor}" />
+                    <SolidColorBrush x:Key="CategoryLegacyBrush" Color="{StaticResource CategoryLegacyColor}" />
+
+                    <!-- Colores de resaltado de sintaxis .fasm. -->
+                    <Color x:Key="SyntaxKeywordColor">#A13800</Color>
+                    <Color x:Key="SyntaxSectionColor">#0067C0</Color>
+                    <Color x:Key="SyntaxTypeColor">#004880</Color>
+                    <Color x:Key="SyntaxRegisterColor">#006000</Color>
+                    <Color x:Key="SyntaxNumberColor">#09574F</Color>
+                    <Color x:Key="SyntaxStringColor">#A31515</Color>
+                    <Color x:Key="SyntaxCommentColor">#008000</Color>
+                    <Color x:Key="SyntaxOperatorColor">#191C1E</Color>
+                    <Color x:Key="SyntaxDirectiveColor">#004880</Color>
+                    <Color x:Key="SyntaxDefaultColor">#191C1E</Color>
+
+                    <!-- Colores de botones de la barra de titulo del sistema. -->
+                    <Color x:Key="TitleBarButtonForegroundColor">#191C1E</Color>
+                    <Color x:Key="TitleBarButtonHoverBackgroundColor">#14000000</Color>
+                    <Color x:Key="TitleBarButtonHoverForegroundColor">#000000</Color>
+                    <Color x:Key="TitleBarButtonPressedBackgroundColor">#23000000</Color>
+                    <Color x:Key="TitleBarButtonPressedForegroundColor">#000000</Color>
                 </ResourceDictionary>
 
                 <!--  ==============================================  -->
@@ -149,6 +228,85 @@
                     <SolidColorBrush x:Key="CardBackgroundBrush" Color="{StaticResource CardBackgroundColor}" />
                     <SolidColorBrush x:Key="CardBorderBrush" Color="{StaticResource CardBorderColor}" />
                     <SolidColorBrush x:Key="AccentFillBrush" Color="{StaticResource AccentFillColor}" />
+
+                    <!-- Estados y superficies adicionales del IDE (unica fuente de verdad). -->
+                    <Color x:Key="TransparentColor">#00000000</Color>
+                    <Color x:Key="IntelliSenseSelectedColor">#32009DC8</Color>
+                    <Color x:Key="PaletteActiveItemColor">#B4E0E2E6</Color>
+                    <Color x:Key="PaletteActiveTabColor">#60CDFF</Color>
+                    <Color x:Key="PaletteInactiveTabColor">#4A4F57</Color>
+                    <Color x:Key="ErrorCountColor">#BA1A1A</Color>
+                    <Color x:Key="WarningCountColor">#A85300</Color>
+                    <Color x:Key="SuccessColor">#0E700E</Color>
+                    <Color x:Key="MutedColor">#4A4F57</Color>
+                    <Color x:Key="AccentColor">#0067C0</Color>
+                    <Color x:Key="OnAccentColor">#FFFFFF</Color>
+                    <Color x:Key="SeverityErrorColor">#FFB4AB</Color>
+                    <Color x:Key="SeverityWarningColor">#FFD4BE</Color>
+                    <Color x:Key="SeverityInfoColor">#BDC8CF</Color>
+                    <Color x:Key="PaletteInfoColor">#B4E4FF</Color>
+                    <Color x:Key="FlyoutBackgroundSurfaceColor">#F0191C1E</Color>
+                    <Color x:Key="FlyoutBorderSurfaceColor">#60CDFF</Color>
+                    <Color x:Key="FlyoutTextColor">#E5E2E1</Color>
+                    <SolidColorBrush x:Key="TransparentBrush" Color="{StaticResource TransparentColor}" />
+                    <SolidColorBrush x:Key="IntelliSenseSelectedBrush" Color="{StaticResource IntelliSenseSelectedColor}" />
+                    <SolidColorBrush x:Key="PaletteActiveItemBrush" Color="{StaticResource PaletteActiveItemColor}" />
+                    <SolidColorBrush x:Key="PaletteActiveTabBrush" Color="{StaticResource PaletteActiveTabColor}" />
+                    <SolidColorBrush x:Key="PaletteInactiveTabBrush" Color="{StaticResource PaletteInactiveTabColor}" />
+                    <SolidColorBrush x:Key="ErrorCountBrush" Color="{StaticResource ErrorCountColor}" />
+                    <SolidColorBrush x:Key="WarningCountBrush" Color="{StaticResource WarningCountColor}" />
+                    <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}" />
+                    <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource MutedColor}" />
+                    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+                    <SolidColorBrush x:Key="OnAccentBrush" Color="{StaticResource OnAccentColor}" />
+                    <SolidColorBrush x:Key="SeverityErrorBrush" Color="{StaticResource SeverityErrorColor}" />
+                    <SolidColorBrush x:Key="SeverityWarningBrush" Color="{StaticResource SeverityWarningColor}" />
+                    <SolidColorBrush x:Key="SeverityInfoBrush" Color="{StaticResource SeverityInfoColor}" />
+                    <SolidColorBrush x:Key="PaletteInfoBrush" Color="{StaticResource PaletteInfoColor}" />
+                    <SolidColorBrush x:Key="FlyoutBackgroundSurfaceBrush" Color="{StaticResource FlyoutBackgroundSurfaceColor}" />
+                    <SolidColorBrush x:Key="FlyoutBorderSurfaceBrush" Color="{StaticResource FlyoutBorderSurfaceColor}" />
+                    <SolidColorBrush x:Key="FlyoutTextBrush" Color="{StaticResource FlyoutTextColor}" />
+
+                    <!-- Colores semanticos de categoria de IntelliSense. -->
+                    <Color x:Key="CategoryVerbColor">#60CDFF</Color>
+                    <Color x:Key="CategoryRegisterColor">#81CFFF</Color>
+                    <Color x:Key="CategoryFlagColor">#FF9E9E</Color>
+                    <Color x:Key="CategoryPortColor">#9EE8C8</Color>
+                    <Color x:Key="CategoryDiagnosticColor">#FFB454</Color>
+                    <Color x:Key="CategoryFlowColor">#C4A8FF</Color>
+                    <Color x:Key="CategoryMagnitudeColor">#A4C9DE</Color>
+                    <Color x:Key="CategoryContextColor">#BDC8CF</Color>
+                    <Color x:Key="CategoryDirectiveColor">#FFD4BE</Color>
+                    <Color x:Key="CategoryLegacyColor">#FF8080</Color>
+                    <SolidColorBrush x:Key="CategoryVerbBrush" Color="{StaticResource CategoryVerbColor}" />
+                    <SolidColorBrush x:Key="CategoryRegisterBrush" Color="{StaticResource CategoryRegisterColor}" />
+                    <SolidColorBrush x:Key="CategoryFlagBrush" Color="{StaticResource CategoryFlagColor}" />
+                    <SolidColorBrush x:Key="CategoryPortBrush" Color="{StaticResource CategoryPortColor}" />
+                    <SolidColorBrush x:Key="CategoryDiagnosticBrush" Color="{StaticResource CategoryDiagnosticColor}" />
+                    <SolidColorBrush x:Key="CategoryFlowBrush" Color="{StaticResource CategoryFlowColor}" />
+                    <SolidColorBrush x:Key="CategoryMagnitudeBrush" Color="{StaticResource CategoryMagnitudeColor}" />
+                    <SolidColorBrush x:Key="CategoryContextBrush" Color="{StaticResource CategoryContextColor}" />
+                    <SolidColorBrush x:Key="CategoryDirectiveBrush" Color="{StaticResource CategoryDirectiveColor}" />
+                    <SolidColorBrush x:Key="CategoryLegacyBrush" Color="{StaticResource CategoryLegacyColor}" />
+
+                    <!-- Colores de resaltado de sintaxis .fasm. -->
+                    <Color x:Key="SyntaxKeywordColor">#A13800</Color>
+                    <Color x:Key="SyntaxSectionColor">#0067C0</Color>
+                    <Color x:Key="SyntaxTypeColor">#004880</Color>
+                    <Color x:Key="SyntaxRegisterColor">#006000</Color>
+                    <Color x:Key="SyntaxNumberColor">#09574F</Color>
+                    <Color x:Key="SyntaxStringColor">#A31515</Color>
+                    <Color x:Key="SyntaxCommentColor">#008000</Color>
+                    <Color x:Key="SyntaxOperatorColor">#191C1E</Color>
+                    <Color x:Key="SyntaxDirectiveColor">#004880</Color>
+                    <Color x:Key="SyntaxDefaultColor">#191C1E</Color>
+
+                    <!-- Colores de botones de la barra de titulo del sistema. -->
+                    <Color x:Key="TitleBarButtonForegroundColor">#191C1E</Color>
+                    <Color x:Key="TitleBarButtonHoverBackgroundColor">#14000000</Color>
+                    <Color x:Key="TitleBarButtonHoverForegroundColor">#000000</Color>
+                    <Color x:Key="TitleBarButtonPressedBackgroundColor">#23000000</Color>
+                    <Color x:Key="TitleBarButtonPressedForegroundColor">#000000</Color>
                 </ResourceDictionary>
 
                 <!--  ==============================================  -->
@@ -218,6 +376,85 @@
                     <SolidColorBrush x:Key="CardBackgroundBrush" Color="{StaticResource CardBackgroundColor}" />
                     <SolidColorBrush x:Key="CardBorderBrush" Color="{StaticResource CardBorderColor}" />
                     <SolidColorBrush x:Key="AccentFillBrush" Color="{StaticResource AccentFillColor}" />
+
+                    <!-- Estados y superficies adicionales del IDE (unica fuente de verdad). -->
+                    <Color x:Key="TransparentColor">#00000000</Color>
+                    <Color x:Key="IntelliSenseSelectedColor">#32009DC8</Color>
+                    <Color x:Key="PaletteActiveItemColor">#B4E0E2E6</Color>
+                    <Color x:Key="PaletteActiveTabColor">#60CDFF</Color>
+                    <Color x:Key="PaletteInactiveTabColor">#4A4F57</Color>
+                    <Color x:Key="ErrorCountColor">#BA1A1A</Color>
+                    <Color x:Key="WarningCountColor">#A85300</Color>
+                    <Color x:Key="SuccessColor">#0E700E</Color>
+                    <Color x:Key="MutedColor">#4A4F57</Color>
+                    <Color x:Key="AccentColor">#0067C0</Color>
+                    <Color x:Key="OnAccentColor">#FFFFFF</Color>
+                    <Color x:Key="SeverityErrorColor">#FFB4AB</Color>
+                    <Color x:Key="SeverityWarningColor">#FFD4BE</Color>
+                    <Color x:Key="SeverityInfoColor">#BDC8CF</Color>
+                    <Color x:Key="PaletteInfoColor">#B4E4FF</Color>
+                    <Color x:Key="FlyoutBackgroundSurfaceColor">#F0191C1E</Color>
+                    <Color x:Key="FlyoutBorderSurfaceColor">#60CDFF</Color>
+                    <Color x:Key="FlyoutTextColor">#E5E2E1</Color>
+                    <SolidColorBrush x:Key="TransparentBrush" Color="{StaticResource TransparentColor}" />
+                    <SolidColorBrush x:Key="IntelliSenseSelectedBrush" Color="{StaticResource IntelliSenseSelectedColor}" />
+                    <SolidColorBrush x:Key="PaletteActiveItemBrush" Color="{StaticResource PaletteActiveItemColor}" />
+                    <SolidColorBrush x:Key="PaletteActiveTabBrush" Color="{StaticResource PaletteActiveTabColor}" />
+                    <SolidColorBrush x:Key="PaletteInactiveTabBrush" Color="{StaticResource PaletteInactiveTabColor}" />
+                    <SolidColorBrush x:Key="ErrorCountBrush" Color="{StaticResource ErrorCountColor}" />
+                    <SolidColorBrush x:Key="WarningCountBrush" Color="{StaticResource WarningCountColor}" />
+                    <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}" />
+                    <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource MutedColor}" />
+                    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+                    <SolidColorBrush x:Key="OnAccentBrush" Color="{StaticResource OnAccentColor}" />
+                    <SolidColorBrush x:Key="SeverityErrorBrush" Color="{StaticResource SeverityErrorColor}" />
+                    <SolidColorBrush x:Key="SeverityWarningBrush" Color="{StaticResource SeverityWarningColor}" />
+                    <SolidColorBrush x:Key="SeverityInfoBrush" Color="{StaticResource SeverityInfoColor}" />
+                    <SolidColorBrush x:Key="PaletteInfoBrush" Color="{StaticResource PaletteInfoColor}" />
+                    <SolidColorBrush x:Key="FlyoutBackgroundSurfaceBrush" Color="{StaticResource FlyoutBackgroundSurfaceColor}" />
+                    <SolidColorBrush x:Key="FlyoutBorderSurfaceBrush" Color="{StaticResource FlyoutBorderSurfaceColor}" />
+                    <SolidColorBrush x:Key="FlyoutTextBrush" Color="{StaticResource FlyoutTextColor}" />
+
+                    <!-- Colores semanticos de categoria de IntelliSense. -->
+                    <Color x:Key="CategoryVerbColor">#60CDFF</Color>
+                    <Color x:Key="CategoryRegisterColor">#81CFFF</Color>
+                    <Color x:Key="CategoryFlagColor">#FF9E9E</Color>
+                    <Color x:Key="CategoryPortColor">#9EE8C8</Color>
+                    <Color x:Key="CategoryDiagnosticColor">#FFB454</Color>
+                    <Color x:Key="CategoryFlowColor">#C4A8FF</Color>
+                    <Color x:Key="CategoryMagnitudeColor">#A4C9DE</Color>
+                    <Color x:Key="CategoryContextColor">#BDC8CF</Color>
+                    <Color x:Key="CategoryDirectiveColor">#FFD4BE</Color>
+                    <Color x:Key="CategoryLegacyColor">#FF8080</Color>
+                    <SolidColorBrush x:Key="CategoryVerbBrush" Color="{StaticResource CategoryVerbColor}" />
+                    <SolidColorBrush x:Key="CategoryRegisterBrush" Color="{StaticResource CategoryRegisterColor}" />
+                    <SolidColorBrush x:Key="CategoryFlagBrush" Color="{StaticResource CategoryFlagColor}" />
+                    <SolidColorBrush x:Key="CategoryPortBrush" Color="{StaticResource CategoryPortColor}" />
+                    <SolidColorBrush x:Key="CategoryDiagnosticBrush" Color="{StaticResource CategoryDiagnosticColor}" />
+                    <SolidColorBrush x:Key="CategoryFlowBrush" Color="{StaticResource CategoryFlowColor}" />
+                    <SolidColorBrush x:Key="CategoryMagnitudeBrush" Color="{StaticResource CategoryMagnitudeColor}" />
+                    <SolidColorBrush x:Key="CategoryContextBrush" Color="{StaticResource CategoryContextColor}" />
+                    <SolidColorBrush x:Key="CategoryDirectiveBrush" Color="{StaticResource CategoryDirectiveColor}" />
+                    <SolidColorBrush x:Key="CategoryLegacyBrush" Color="{StaticResource CategoryLegacyColor}" />
+
+                    <!-- Colores de resaltado de sintaxis .fasm. -->
+                    <Color x:Key="SyntaxKeywordColor">#A13800</Color>
+                    <Color x:Key="SyntaxSectionColor">#0067C0</Color>
+                    <Color x:Key="SyntaxTypeColor">#004880</Color>
+                    <Color x:Key="SyntaxRegisterColor">#006000</Color>
+                    <Color x:Key="SyntaxNumberColor">#09574F</Color>
+                    <Color x:Key="SyntaxStringColor">#A31515</Color>
+                    <Color x:Key="SyntaxCommentColor">#008000</Color>
+                    <Color x:Key="SyntaxOperatorColor">#191C1E</Color>
+                    <Color x:Key="SyntaxDirectiveColor">#004880</Color>
+                    <Color x:Key="SyntaxDefaultColor">#191C1E</Color>
+
+                    <!-- Colores de botones de la barra de titulo del sistema. -->
+                    <Color x:Key="TitleBarButtonForegroundColor">#191C1E</Color>
+                    <Color x:Key="TitleBarButtonHoverBackgroundColor">#14000000</Color>
+                    <Color x:Key="TitleBarButtonHoverForegroundColor">#000000</Color>
+                    <Color x:Key="TitleBarButtonPressedBackgroundColor">#23000000</Color>
+                    <Color x:Key="TitleBarButtonPressedForegroundColor">#000000</Color>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using FluentASM_IDE.Helpers;
 using FluentASM_IDE.Messages;
 using FluentASM_IDE.Models;
 using FluentASM_IDE.Services;
@@ -34,19 +35,8 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     IRecipient<ThemeChangedMessage>,
     IRecipient<WorkspaceProjectsChangedMessage>
 {
-    private static readonly SolidColorBrush ErrorCountBrushDark = new(Color.FromArgb(255, 255, 180, 171));
-    private static readonly SolidColorBrush ErrorCountBrushLight = new(Color.FromArgb(255, 186, 26, 26));
-    private static readonly SolidColorBrush WarningCountBrushDark = new(Color.FromArgb(255, 255, 212, 190));
-    private static readonly SolidColorBrush WarningCountBrushLight = new(Color.FromArgb(255, 168, 83, 0));
-    private static readonly SolidColorBrush SuccessBrushDark = new(Color.FromArgb(255, 108, 203, 95));
-    private static readonly SolidColorBrush SuccessBrushLight = new(Color.FromArgb(255, 14, 112, 14));
-    private static readonly SolidColorBrush MutedBrushDark = new(Color.FromArgb(255, 189, 196, 199));
-    private static readonly SolidColorBrush MutedBrushLight = new(Color.FromArgb(255, 74, 79, 87));
-    private static readonly SolidColorBrush AccentBrush = new(Color.FromArgb(255, 0, 103, 192));
-
     private readonly ISettingsService _settingsService;
 
-    private bool _isDarkTheme = true;
     private string? _buildOutputPath;
     private long? _buildOutputSize;
     private string? _imagePath;
@@ -410,13 +400,15 @@ public partial class StatusDockViewModel : UiThreadRecipient,
     /// <summary>ToolTip del fin de línea.</summary>
     public string LineEndingToolTip => "Fin de línea del documento activo";
 
-    public SolidColorBrush DiagnosticErrorBrush => _isDarkTheme ? ErrorCountBrushDark : ErrorCountBrushLight;
+    public SolidColorBrush DiagnosticErrorBrush => ThemeResources.Brush("ErrorCountBrush");
 
-    public SolidColorBrush DiagnosticWarningBrush => _isDarkTheme ? WarningCountBrushDark : WarningCountBrushLight;
+    public SolidColorBrush DiagnosticWarningBrush => ThemeResources.Brush("WarningCountBrush");
 
-    private SolidColorBrush SuccessBrush => _isDarkTheme ? SuccessBrushDark : SuccessBrushLight;
+    private static SolidColorBrush SuccessBrush => ThemeResources.Brush("SuccessBrush");
 
-    private SolidColorBrush MutedBrush => _isDarkTheme ? MutedBrushDark : MutedBrushLight;
+    private static SolidColorBrush MutedBrush => ThemeResources.Brush("MutedBrush");
+
+    private static SolidColorBrush AccentBrush => ThemeResources.Brush("AccentBrush");
 
     public StatusDockViewModel(IMessenger messenger, ISettingsService settingsService)
         : base(messenger)
@@ -555,7 +547,6 @@ public partial class StatusDockViewModel : UiThreadRecipient,
         ArgumentNullException.ThrowIfNull(message);
         RunOnUiThread(() =>
         {
-            _isDarkTheme = message.IsDark;
             OnPropertyChanged(nameof(DiagnosticErrorBrush));
             OnPropertyChanged(nameof(DiagnosticWarningBrush));
             OnPropertyChanged(nameof(EditionBrush));

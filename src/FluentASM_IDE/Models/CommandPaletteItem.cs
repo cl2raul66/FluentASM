@@ -52,7 +52,7 @@ public partial class CommandPaletteItem : ObservableObject, ICommandPaletteItem
     public FluentIconKind Icon { get; set; } = FluentIconKind.Code;
 
     /// <summary>Color hexadecimal del icono.</summary>
-    public string IconColorHex { get; set; } = "#60CDFF";
+    public string IconColorKey { get; set; } = "CategoryVerbBrush";
 
     /// <summary>Indica si el elemento es un comando ejecutable.</summary>
     public bool IsCommand { get; set; } = true;
@@ -93,7 +93,7 @@ public partial class CommandPaletteItem : ObservableObject, ICommandPaletteItem
 
     public Visibility RowVisibility => IsSectionHeader ? Visibility.Collapsed : Visibility.Visible;
 
-    public SolidColorBrush IconBrush => PaletteItemTheme.IconBrush(IconColorHex);
+    public SolidColorBrush IconBrush => PaletteItemTheme.IconBrush(IconColorKey);
 
     public void RefreshTheme() => OnPropertyChanged(nameof(ItemBackground));
 }

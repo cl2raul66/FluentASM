@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using FluentASM_IDE.Common.Services;
 using FluentASM_IDE.Controls;
+using FluentASM_IDE.Helpers;
 using FluentASM_IDE.Models;
 using FluentASM.Lsp.Protocol;
 using Microsoft.UI.Text;
@@ -48,7 +49,7 @@ public sealed class HoverService
             FontFamily = (FontFamily)Application.Current.Resources["CodeFontFamily"],
             FontSize = 12.5,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = (SolidColorBrush)Application.Current.Resources["OnSurfaceBrush"]
+            Foreground = ThemeResources.Brush("OnSurfaceBrush")
         };
 
         _flyoutContent = new StackPanel
@@ -59,8 +60,8 @@ public sealed class HoverService
 
         var background = new Border
         {
-            Background = (SolidColorBrush)Application.Current.Resources["CardBackgroundBrush"],
-            BorderBrush = (SolidColorBrush)Application.Current.Resources["CardBorderBrush"],
+            Background = ThemeResources.Brush("CardBackgroundBrush"),
+            BorderBrush = ThemeResources.Brush("CardBorderBrush"),
             BorderThickness = new Thickness(1, 1, 1, 1),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(14, 12, 14, 12),
@@ -199,10 +200,10 @@ public sealed class HoverService
             return;
         }
 
-        var primaryBrush = (SolidColorBrush)Application.Current.Resources["PrimaryBrush"];
-        var textBrush = (SolidColorBrush)Application.Current.Resources["OnSurfaceBrush"];
-        var mutedBrush = (SolidColorBrush)Application.Current.Resources["OnSurfaceVariantBrush"];
-        var accentBrush = (SolidColorBrush)Application.Current.Resources["AccentFillBrush"];
+        var primaryBrush = ThemeResources.Brush("PrimaryBrush");
+        var textBrush = ThemeResources.Brush("OnSurfaceBrush");
+        var mutedBrush = ThemeResources.Brush("OnSurfaceVariantBrush");
+        var accentBrush = ThemeResources.Brush("AccentFillBrush");
         var codeFont = (FontFamily)Application.Current.Resources["CodeFontFamily"];
         var uiFont = (FontFamily)Application.Current.Resources["UIFontFamily"];
 
@@ -310,8 +311,8 @@ public sealed class HoverService
         {
             section.Children.Add(new Border
             {
-                Background = (SolidColorBrush)Application.Current.Resources["SurfaceContainerLowBrush"],
-                BorderBrush = (SolidColorBrush)Application.Current.Resources["CardBorderBrush"],
+                Background = ThemeResources.Brush("SurfaceContainerLowBrush"),
+                BorderBrush = ThemeResources.Brush("CardBorderBrush"),
                 BorderThickness = new Thickness(1, 1, 1, 1),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(8, 5, 8, 5),
@@ -418,7 +419,7 @@ public sealed class HoverService
             return;
         }
 
-        _flyoutContent.Children.Add(new Border { Height = 1, Background = (SolidColorBrush)Application.Current.Resources["CardBorderBrush"] });
+        _flyoutContent.Children.Add(new Border { Height = 1, Background = ThemeResources.Brush("CardBorderBrush") });
         _flyoutContent.Children.Add(rows);
 
         void AddRow(string label, string? value)

@@ -21,7 +21,7 @@ public interface ICompletionItem
     string Returns { get; set; }
     string FlagsAffected { get; set; }
     FluentIconKind Icon { get; set; }
-    string IconColorHex { get; set; }
+    string IconColorKey { get; set; }
     string Category { get; set; }
     bool HasDocumentation { get; }
     bool HasQuickInfo { get; }

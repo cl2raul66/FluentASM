@@ -231,10 +231,7 @@ public sealed partial class CodeEditorControl : UserControl
     {
         _diagnosticAdorner?.SetLoaded(true);
 
-        // La paleta del resaltado se sincroniza con el tema efectivo para que
-        // el primer análisis use los colores correctos.
         _isDarkTheme = ActualTheme is not ElementTheme.Light;
-        AsmHighlighter.IsCurrentDark = _isDarkTheme;
 
         UpdateEditorMetrics();
         ConfigureEditorParagraphFormat();
@@ -526,7 +523,6 @@ public sealed partial class CodeEditorControl : UserControl
     private void OnThemeChanged(bool isDark)
     {
         _isDarkTheme = isDark;
-        AsmHighlighter.IsCurrentDark = isDark;
 
         // Se reutiliza el último análisis: solo cambian los colores.
         ApplyHighlightAndDiagnostics();
