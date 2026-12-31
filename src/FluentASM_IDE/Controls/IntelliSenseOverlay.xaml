@@ -92,7 +92,7 @@
                                         <controls:FluentIconView
                                             Grid.Column="0"
                                             VerticalAlignment="Center"
-                                            Foreground="{StaticResource PrimaryColor}"
+                                            Foreground="{ThemeResource PrimaryBrush}"
                                             Icon="{Binding Icon}"
                                             Size="16" />
                                         <TextBlock

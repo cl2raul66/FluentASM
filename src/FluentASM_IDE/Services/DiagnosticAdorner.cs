@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FluentASM_IDE.Helpers;
 using FluentASM_IDE.Models;
 using FluentASM_IDE.Common.Services;
 using Microsoft.UI.Text;
@@ -34,9 +35,9 @@ public sealed class DiagnosticAdorner
     // TODO(0034): reactivar solo cuando se cumplan los criterios de plan-0014.
     private static readonly bool FlyoutEnabled = false;
 
-    private static readonly Color ErrorColor = Color.FromArgb(255, 255, 180, 171);
-    private static readonly Color WarningColor = Color.FromArgb(255, 255, 212, 190);
-    private static readonly Color InfoColor = Color.FromArgb(255, 189, 200, 207);
+    private static readonly Color ErrorColor = ThemeResources.Color("SeverityErrorColor");
+    private static readonly Color WarningColor = ThemeResources.Color("SeverityWarningColor");
+    private static readonly Color InfoColor = ThemeResources.Color("SeverityInfoColor");
 
     private readonly RichEditBox _editor;
     private readonly IEditorViewModel _vm;
@@ -67,20 +68,20 @@ public sealed class DiagnosticAdorner
         {
             FontFamily = new FontFamily("Cascadia Code, Cascadia Mono, Consolas, Courier New"),
             FontSize = 13,
-            Foreground = new SolidColorBrush(Color.FromArgb(255, 96, 205, 255))
+            Foreground = ThemeResources.Brush("FlyoutBorderSurfaceBrush")
         };
         _flyoutSeverity = new TextBlock
         {
             FontFamily = new FontFamily("Cascadia Code, Cascadia Mono, Consolas, Courier New"),
             FontSize = 11,
-            Foreground = new SolidColorBrush(Color.FromArgb(255, 229, 226, 225))
+            Foreground = ThemeResources.Brush("FlyoutTextBrush")
         };
         _flyoutMessage = new TextBlock
         {
             FontSize = 12.5,
             MaxWidth = 380,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = new SolidColorBrush(Color.FromArgb(255, 229, 226, 225))
+            Foreground = ThemeResources.Brush("FlyoutTextBrush")
         };
 
         _flyoutQuickFixButton = new Button
@@ -101,8 +102,8 @@ public sealed class DiagnosticAdorner
 
         var border = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(240, 25, 28, 30)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(255, 96, 205, 255)),
+            Background = ThemeResources.Brush("FlyoutBackgroundSurfaceBrush"),
+            BorderBrush = ThemeResources.Brush("FlyoutBorderSurfaceBrush"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(12, 10, 12, 10),

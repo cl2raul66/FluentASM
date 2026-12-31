@@ -1,6 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using FluentASM_IDE.Helpers;
 using Microsoft.UI.Xaml.Media;
-using Windows.UI;
 
 namespace FluentASM_IDE.Models;
 
@@ -10,11 +10,10 @@ namespace FluentASM_IDE.Models;
 /// </summary>
 public partial class CompletionCategory : ObservableObject
 {
-    private static readonly SolidColorBrush ActiveBackground = new(Color.FromArgb(255, 0, 103, 192));
-    private static readonly SolidColorBrush InactiveBackground = new(Color.FromArgb(0, 0, 0, 0));
-    private static readonly SolidColorBrush ActiveForeground = new(Color.FromArgb(255, 255, 255, 255));
-    private static readonly SolidColorBrush InactiveForeground = new(Color.FromArgb(255, 74, 79, 87));
-    private static readonly Dictionary<string, SolidColorBrush> IconBrushCache = new(StringComparer.Ordinal);
+    private static readonly SolidColorBrush ActiveBackground = ThemeResources.Brush("AccentFillBrush");
+    private static readonly SolidColorBrush InactiveBackground = ThemeResources.Brush("TransparentBrush");
+    private static readonly SolidColorBrush ActiveForeground = ThemeResources.Brush("OnAccentBrush");
+    private static readonly SolidColorBrush InactiveForeground = ThemeResources.Brush("MutedBrush");
 
     private bool _isActive;
 
@@ -29,7 +28,7 @@ public partial class CompletionCategory : ObservableObject
     public string Key { get; }
     public string DisplayName { get; }
     public FluentIconKind Icon { get; }
-    public SolidColorBrush IconBrush { get; set; } = (SolidColorBrush)Microsoft.UI.Xaml.Application.Current.Resources["PrimaryBrush"];
+    public SolidColorBrush IconBrush { get; set; } = ThemeResources.Brush("PrimaryBrush");
 
     /// <summary>
     /// Icono oficial de Fluent UI System Icons por categoría canónica del LSP.
@@ -53,33 +52,22 @@ public partial class CompletionCategory : ObservableObject
 
     private static SolidColorBrush BrushForCategory(string category)
     {
-        string hex = category switch
+        string resource = category switch
         {
-            "Verbos" => "#60CDFF",
-            "Registros" or "Registros / unidades" => "#81CFFF",
-            "Banderas" => "#FF9E9E",
-            "Puertos" => "#9EE8C8",
-            "Diagnósticos" => "#FFB454",
-            "Flujo" => "#C4A8FF",
-            "Magnitudes" => "#A4C9DE",
-            "Contexto" => "#BDC8CF",
-            "Directivas" => "#FFD4BE",
-            "Legacy (prohibido)" => "#FF8080",
-            _ => "#60CDFF",
+            "Verbos" => "CategoryVerbBrush",
+            "Registros" or "Registros / unidades" => "CategoryRegisterBrush",
+            "Banderas" => "CategoryFlagBrush",
+            "Puertos" => "CategoryPortBrush",
+            "Diagnósticos" => "CategoryDiagnosticBrush",
+            "Flujo" => "CategoryFlowBrush",
+            "Magnitudes" => "CategoryMagnitudeBrush",
+            "Contexto" => "CategoryContextBrush",
+            "Directivas" => "CategoryDirectiveBrush",
+            "Legacy (prohibido)" => "CategoryLegacyBrush",
+            _ => "CategoryVerbBrush",
         };
 
-        if (IconBrushCache.TryGetValue(hex, out var cached))
-        {
-            return cached;
-        }
-
-        string digits = hex.TrimStart('#');
-        byte r = Convert.ToByte(digits[..2], 16);
-        byte g = Convert.ToByte(digits.Substring(2, 2), 16);
-        byte b = Convert.ToByte(digits.Substring(4, 2), 16);
-        var brush = new SolidColorBrush(Color.FromArgb(255, r, g, b));
-        IconBrushCache[hex] = brush;
-        return brush;
+        return ThemeResources.Brush(resource);
     }
 
     public bool IsActive

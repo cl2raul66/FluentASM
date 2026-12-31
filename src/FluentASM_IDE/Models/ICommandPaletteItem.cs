@@ -16,7 +16,7 @@ public interface ICommandPaletteItem
     string Shortcut { get; set; }
     string Category { get; set; }
     FluentIconKind Icon { get; set; }
-    string IconColorHex { get; set; }
+    string IconColorKey { get; set; }
     bool IsCommand { get; set; }
     bool IsActive { get; set; }
 

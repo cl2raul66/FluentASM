@@ -308,7 +308,6 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
         ArgumentNullException.ThrowIfNull(message);
         RunOnUiThread(() =>
         {
-            PaletteItemTheme.IsDark = message.IsDark;
             OnPropertyChanged(nameof(ErrorsTabForeground));
             OnPropertyChanged(nameof(WarningsTabForeground));
             foreach (IncidentsPaletteItem item in Items)
@@ -400,7 +399,7 @@ public partial class IncidentsPaletteViewModel : UiThreadRecipient,
                 Message = diagnostic.Message,
                 Location = BuildLocation(diagnostic),
                 Icon = diagnostic.IsError ? FluentIconKind.Error : FluentIconKind.Warning,
-                IconColorHex = diagnostic.IsError ? "#FFB4AB" : "#FFD4BE",
+                IconColorKey = diagnostic.IsError ? "SeverityErrorBrush" : "SeverityWarningBrush",
                 IsError = diagnostic.IsError,
                 CanNavigate = diagnostic.CanNavigate && diagnostic.HasLocation,
                 HasQuickFix = quickFix is not null
