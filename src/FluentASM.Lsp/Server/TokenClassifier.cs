@@ -56,7 +56,7 @@ internal static class TokenClassifier
         for (int index = 0; index < tokens.Count; index++)
         {
             var token = tokens[index];
-            if (token.Kind == TokenKind.EndOfFile)
+            if (token.Kind is  TokenKind.EndOfFile)
             {
                 continue;
             }
@@ -141,7 +141,7 @@ internal static class TokenClassifier
     {
         var token = tokens[index];
 
-        if (index > 0 && tokens[index - 1].Kind == TokenKind.Dot)
+        if (index > 0 && tokens[index - 1].Kind is  TokenKind.Dot)
         {
             // El receptor puede ser la unidad `port` (token léxico propio):
             // port.outputIO es verbo y port.com1 es constante del catálogo.

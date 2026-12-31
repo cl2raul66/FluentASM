@@ -277,7 +277,7 @@ public sealed class DocumentStore
     public IReadOnlyList<LspDiagnostic> GetDiagnostics(string uri, CancellationToken cancellationToken = default)
     {
         var snapshot = GetSnapshot(uri, cancellationToken);
-        return snapshot is null ? Array.Empty<LspDiagnostic>() : snapshot.Diagnostics;
+        return snapshot is null ? [] : snapshot.Diagnostics;
     }
 
     /// <summary>Tokens clasificados para el resaltado de la versión vigente.</summary>
