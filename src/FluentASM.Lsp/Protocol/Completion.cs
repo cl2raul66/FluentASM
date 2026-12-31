@@ -33,6 +33,24 @@ public enum CompletionItemKind
 }
 
 /// <summary>
+/// Intención visual declarada en <c>fdoc.json</c> para una entrada canónica.
+/// El IDE la consume y solo la sobrescribe si declara un override explícito.
+/// </summary>
+/// <param name="IconId">Nombre oficial <c>ic_fluent_*_20_regular</c> (string, sin dependencia de FluentASM_IDE).</param>
+/// <param name="ColorKey">Clave de recurso de tema de <c>App.xaml</c>, nunca un literal hexadecimal.</param>
+/// <param name="SizeDip">Tamaño resuelto en DIP.</param>
+/// <param name="MinSizeDip">Cota mínima opcional declarada en <c>fdoc.json</c>.</param>
+/// <param name="MaxSizeDip">Cota máxima opcional declarada en <c>fdoc.json</c>.</param>
+/// <param name="RecommendedSizeDip">Tamaño recomendado opcional declarado en <c>fdoc.json</c>.</param>
+public sealed record LspIconVisual(
+    string IconId,
+    string? ColorKey = null,
+    double? SizeDip = null,
+    double? MinSizeDip = null,
+    double? MaxSizeDip = null,
+    double? RecommendedSizeDip = null);
+
+/// <summary>
 /// Metadatos enriquecidos de FluentASM para el control IntelliSense / IDE.
 /// </summary>
 public sealed record FluentItemMetadata(
@@ -83,7 +101,8 @@ public sealed record LspCompletionItem(
     string? Category = null,
     int? CaretOffset = null,
     InsertTextFormat InsertTextFormat = InsertTextFormat.PlainText,
-    FdocCard? Fdoc = null);
+    FdocCard? Fdoc = null,
+    LspIconVisual? Visual = null);
 
 /// <summary>
 /// Lista de autocompletados devueltos por el Language Server.
@@ -101,5 +120,3 @@ public sealed record CompletionList(
     string? Context = null,
     Position? Caret = null,
     int? Version = null);
-
-

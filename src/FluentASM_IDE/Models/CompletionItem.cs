@@ -24,6 +24,10 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
     public FluentIconKind Icon { get; set; } = FluentIconKind.Code;
     /// <summary>Clave del recurso de color de categoría en <c>App.xaml</c>.</summary>
     public string IconColorKey { get; set; } = "CategoryVerbBrush";
+    /// <summary>Tamaño en DIP resuelto para este ítem (Decisión 0049).</summary>
+    public double IconSize { get; set; }
+    /// <summary>Intención visual declarada en <c>fdoc.json</c> y propagada por el LSP.</summary>
+    public LspIconVisual? Visual { get; set; }
     public string Category { get; set; } = "Methods";
     public bool IsVerb { get; set; }
     public bool IsRoutine { get; set; }
@@ -52,24 +56,13 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
             _ => "Verbos"
         };
 
-        // Un único catálogo de iconos (Fluent UI System Icons) asociado a la
-        // categoría canónica entregada por el LSP (proposal-0048 §5).
-        FluentIconKind icon = CompletionCategory.IconFor(category);
-
-        string colorKey = category switch
-        {
-            "Verbos" => "CategoryVerbBrush",
-            "Registros" => "CategoryRegisterBrush",
-            "Banderas" => "CategoryFlagBrush",
-            "Puertos" => "CategoryPortBrush",
-            "Diagnósticos" => "CategoryDiagnosticBrush",
-            "Flujo" => "CategoryFlowBrush",
-            "Magnitudes" => "CategoryMagnitudeBrush",
-            "Contexto" => "CategoryContextBrush",
-            "Directivas" => "CategoryDirectiveBrush",
-            "Legacy (prohibido)" => "CategoryLegacyBrush",
-            _ => "CategoryVerbBrush"
-        };
+        // Intención visual declarada en fdoc.json y propagada por el LSP.
+        // La IDE no mantiene catálogos visuales: solo aplica o sobrescribe lo
+        // que venga de fdoc.json (Decisión 0049).
+        ResolvedVisual resolved = IntelliSenseVisualPolicy.Instance.Resolve(
+            lsp.Visual,
+            category,
+            VisualSlot.ListItem);
 
         bool isVerb = lsp.Kind == FluentASM.Lsp.Protocol.CompletionItemKind.Method;
         bool isRoutine = lsp.Kind == FluentASM.Lsp.Protocol.CompletionItemKind.Function;
@@ -91,8 +84,10 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
             Modifies = lsp.Metadata?.Modifies ?? string.Empty,
             Returns = lsp.Metadata?.Returns ?? string.Empty,
             FlagsAffected = lsp.Metadata?.FlagsAffected ?? string.Empty,
-            Icon = icon,
-            IconColorKey = colorKey,
+            Icon = resolved.Icon,
+            IconColorKey = resolved.ColorKey,
+            IconSize = resolved.SizeDip,
+            Visual = lsp.Visual,
             Category = category,
             Documentation = lsp.Documentation?.Value ?? string.Empty,
             Fdoc = lsp.Fdoc,
@@ -168,7 +163,11 @@ public partial class CompletionItem : ObservableObject, ICompletionItem
 
     public string SelectedCategory => Fdoc?.Category ?? Category;
 
-    public FluentIconKind SelectedIcon => CompletionCategory.IconFor(SelectedCategory);
+    public FluentIconKind SelectedIcon =>
+        IntelliSenseVisualPolicy.Instance.Resolve(
+            Fdoc?.Visual,
+            SelectedCategory,
+            VisualSlot.QuickInfoHeader).Icon;
 
     public Visibility SummaryVisibility =>
         !string.IsNullOrWhiteSpace(SelectedSummary) ? Visibility.Visible : Visibility.Collapsed;

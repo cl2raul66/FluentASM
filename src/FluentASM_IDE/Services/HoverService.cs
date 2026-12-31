@@ -208,11 +208,15 @@ public sealed class HoverService
         var uiFont = (FontFamily)Application.Current.Resources["UIFontFamily"];
 
         var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        ResolvedVisual resolved = IntelliSenseVisualPolicy.Instance.Resolve(
+            card.Visual,
+            card.Category,
+            VisualSlot.HoverHeader);
         header.Children.Add(new FluentIconView
         {
-            Icon = CompletionCategory.IconFor(card.Category),
-            Size = 16,
-            Foreground = primaryBrush,
+            Icon = resolved.Icon,
+            Size = resolved.SizeDip,
+            Foreground = IntelliSenseVisualPolicy.Instance.Brush(resolved.ColorKey),
             VerticalAlignment = VerticalAlignment.Center
         });
         header.Children.Add(new TextBlock

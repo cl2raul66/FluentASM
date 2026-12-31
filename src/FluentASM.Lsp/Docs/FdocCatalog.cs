@@ -22,7 +22,8 @@ public sealed record FdocEntry(
     string Physics,
     string Syntax,
     IReadOnlyList<string> Examples,
-    IReadOnlyList<string> SeeAlso);
+    IReadOnlyList<string> SeeAlso,
+    LspIconVisual? Visual = null);
 
 /// <summary>
 /// Índice en memoria de la documentación multilingüe del lenguaje.
@@ -198,7 +199,8 @@ public sealed class FdocCatalog
             PhysicsLabel: spanish ? "Física" : "Physics",
             SyntaxLabel: spanish ? "Sintaxis" : "Syntax",
             ExamplesLabel: spanish ? "Ejemplos" : "Examples",
-            SeeAlsoLabel: spanish ? "Ver también" : "See also");
+            SeeAlsoLabel: spanish ? "Ver también" : "See also",
+            Visual: entry.Visual);
         return true;
     }
 
@@ -215,6 +217,13 @@ public sealed class FdocCatalog
             if (!IsKnownKey(key))
             {
                 problems.Add("Clave canónica desconocida en LanguageCatalog: " + key);
+            }
+
+            bool inPrimary = primaryEntries.TryGetValue(key, out FdocEntry? primary);
+            bool inFallback = fallbackEntries.TryGetValue(key, out FdocEntry? fallback);
+            if (inPrimary && inFallback && primary!.Visual != fallback!.Visual)
+            {
+                problems.Add("Visual divergente entre idiomas para la clave: " + key);
             }
         }
 
@@ -374,10 +383,68 @@ public sealed class FdocCatalog
                 Physics: dto.Physics ?? string.Empty,
                 Syntax: dto.Syntax ?? string.Empty,
                 Examples: dto.Examples ?? [],
-                SeeAlso: dto.SeeAlso ?? []);
+                SeeAlso: dto.SeeAlso ?? [],
+                Visual: ToVisual(dto.Visual, key, locale));
         }
 
         return entries;
+    }
+
+    /// <summary>
+    /// Convierte el bloque opcional <c>visual</c> de <c>fdoc.json</c> al contrato del
+    /// protocolo, validando los tamaños y rechazando colores literales.
+    /// </summary>
+    private static LspIconVisual? ToVisual(FdocVisualDto? dto, string key, string locale)
+    {
+        if (dto is null)
+        {
+            return null;
+        }
+
+        string context = "fasm." + locale + ".fdoc.json: '" + key + "'";
+        if (string.IsNullOrWhiteSpace(dto.IconId) ||
+            !dto.IconId.StartsWith("ic_fluent_", StringComparison.Ordinal) ||
+            !dto.IconId.EndsWith("_20_regular", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("iconId inválido (" + dto.IconId + ") en " + context);
+        }
+
+        if (dto.ColorKey is { Length: > 0 } colorKey &&
+            (colorKey.Contains('#') || colorKey.StartsWith("0x", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidDataException("colorKey debe ser una clave de App.xaml, no un hexadecimal, en " + context);
+        }
+
+        double? min = ValidateDip(dto.MinSizeDip, "minSizeDip", context);
+        double? max = ValidateDip(dto.MaxSizeDip, "maxSizeDip", context);
+        if (min is > 0 && max is > 0 && min > max)
+        {
+            throw new InvalidDataException("minSizeDip supera maxSizeDip en " + context);
+        }
+
+        return new LspIconVisual(
+            IconId: dto.IconId,
+            ColorKey: string.IsNullOrWhiteSpace(dto.ColorKey) ? null : dto.ColorKey,
+            SizeDip: ValidateDip(dto.SizeDip, "sizeDip", context)
+                ?? ValidateDip(dto.RecommendedSizeDip, "recommendedSizeDip", context),
+            MinSizeDip: min,
+            MaxSizeDip: max,
+            RecommendedSizeDip: ValidateDip(dto.RecommendedSizeDip, "recommendedSizeDip", context));
+    }
+
+    private static double? ValidateDip(double? value, string field, string context)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (!double.IsFinite(value.Value) || value.Value <= 0)
+        {
+            throw new InvalidDataException(field + " debe ser un número positivo en " + context);
+        }
+
+        return value.Value;
     }
 
     private static bool IsKnownKey(string key)
@@ -467,6 +534,30 @@ public sealed class FdocCatalog
 
         [JsonPropertyName("seeAlso")]
         public List<string>? SeeAlso { get; set; }
+
+        [JsonPropertyName("visual")]
+        public FdocVisualDto? Visual { get; set; }
+    }
+
+    private sealed class FdocVisualDto
+    {
+        [JsonPropertyName("iconId")]
+        public string? IconId { get; set; }
+
+        [JsonPropertyName("colorKey")]
+        public string? ColorKey { get; set; }
+
+        [JsonPropertyName("sizeDip")]
+        public double? SizeDip { get; set; }
+
+        [JsonPropertyName("recommendedSizeDip")]
+        public double? RecommendedSizeDip { get; set; }
+
+        [JsonPropertyName("minSizeDip")]
+        public double? MinSizeDip { get; set; }
+
+        [JsonPropertyName("maxSizeDip")]
+        public double? MaxSizeDip { get; set; }
     }
 }
 

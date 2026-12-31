@@ -22,6 +22,8 @@ public interface ICompletionItem
     string FlagsAffected { get; set; }
     FluentIconKind Icon { get; set; }
     string IconColorKey { get; set; }
+    double IconSize { get; set; }
+    LspIconVisual? Visual { get; set; }
     string Category { get; set; }
     bool HasDocumentation { get; }
     bool HasQuickInfo { get; }

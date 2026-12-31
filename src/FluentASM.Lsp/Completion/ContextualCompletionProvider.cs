@@ -32,11 +32,11 @@ internal static class ContextualCompletionProvider
         var analysis = Analyze(snapshot, offset);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (analysis.Kind == CompletionKind.None)
+        if (analysis.Kind is CompletionKind.None)
         {
             return new CompletionList(
                 IsIncomplete: false,
-                Items: Array.Empty<LspCompletionItem>(),
+                Items: [],
                 ReplaceRange: null,
                 Context: analysis.ContextLabel,
                 Caret: position,
@@ -79,7 +79,8 @@ internal static class ContextualCompletionProvider
                 TextEdit: new LspTextEdit(range, insertion),
                 Category: candidate.Category,
                 CaretOffset: caretOffset,
-                InsertTextFormat: isSnippet ? InsertTextFormat.Snippet : InsertTextFormat.PlainText));
+                InsertTextFormat: isSnippet ? InsertTextFormat.Snippet : InsertTextFormat.PlainText,
+                Visual: candidate.Visual));
         }
 
         return new CompletionList(
@@ -169,7 +170,8 @@ internal static class ContextualCompletionProvider
             prefix,
             offset);
 
-        if (prefix.Text.StartsWith("@", StringComparison.Ordinal))
+        //if (prefix.Text.StartsWith("@", StringComparison.Ordinal))
+        if (prefix.Text is ['@', ..])
         {
             bool isDeclaration = IsLabelDeclarationPosition(snapshot.Text, prefix);
             return CompletionAnalysis.Label(
@@ -210,7 +212,7 @@ internal static class ContextualCompletionProvider
         if (delimiters.Count > 0)
         {
             DelimiterFrame frame = delimiters[^1];
-            if (frame.Kind == TokenKind.OpenBracket)
+            if (frame.Kind is TokenKind.OpenBracket)
             {
                 if (IsPortBracket(tokens, frame.TokenIndex))
                 {
@@ -228,7 +230,7 @@ internal static class ContextualCompletionProvider
                     hasExplicitCapacity);
             }
 
-            if (frame.Kind == TokenKind.OpenAngle)
+            if (frame.Kind is TokenKind.OpenAngle)
             {
                 // Una vez escrito `bit:` o `byte:` el cursor está en el tamaño;
                 // volver a ofrecer unidades produciría `byte:byte:N`.
@@ -241,7 +243,7 @@ internal static class ContextualCompletionProvider
                 return CompletionAnalysis.Magnitude(prefix, scope, "Magnitud", magnitudeKind);
             }
 
-            if (frame.Kind == TokenKind.OpenParen)
+            if (frame.Kind is TokenKind.OpenParen)
             {
                 string? method = GetMethodName(tokens, frame.TokenIndex);
                 if (!string.IsNullOrEmpty(method))
@@ -280,12 +282,12 @@ internal static class ContextualCompletionProvider
             return CompletionAnalysis.Root(prefix, scope, section, hasLeadingDot: false, "Raíz");
         }
 
-        if (section.Kind == SectionKind.Data)
+        if (section.Kind is SectionKind.Data)
         {
             return CompletionAnalysis.Data(prefix, scope, ".data");
         }
 
-        if (section.Kind == SectionKind.Execute)
+        if (section.Kind is SectionKind.Execute)
         {
             return braceDepth >= 2
                 ? CompletionAnalysis.RoutinesBlock(prefix, scope, ".execute · rutinas")
@@ -306,7 +308,7 @@ internal static class ContextualCompletionProvider
         for (int index = 0; index < tokens.Count; index++)
         {
             Token candidate = tokens[index];
-            if (candidate.Kind == TokenKind.EndOfFile || candidate.Span.Start >= offset)
+            if (candidate.Kind is TokenKind.EndOfFile || candidate.Span.Start >= offset)
             {
                 break;
             }
@@ -322,12 +324,12 @@ internal static class ContextualCompletionProvider
         Token token = tokens[last];
         int colonIndex;
         PrefixInfo prefix;
-        if (token.Kind == TokenKind.Colon)
+        if (token.Kind is TokenKind.Colon)
         {
             colonIndex = last;
             prefix = new PrefixInfo(string.Empty, offset, offset);
         }
-        else if (token.Kind == TokenKind.Integer && tokens[last - 1].Kind == TokenKind.Colon)
+        else if (token.Kind is TokenKind.Integer && tokens[last - 1].Kind is TokenKind.Colon)
         {
             colonIndex = last - 1;
             int length = Math.Clamp(offset - token.Span.Start, 0, token.Text.Length);
@@ -360,7 +362,7 @@ internal static class ContextualCompletionProvider
 
         GprDescriptor descriptor = LanguageCatalog.Gprs[gprIndex];
         SectionInfo section = GetSectionInfo(tokens, offset);
-        var path = new ReceiverPath(descriptor.Name, Array.Empty<string>());
+        var path = new ReceiverPath(descriptor.Name, []);
         analysis = CompletionAnalysis.Member(
             prefix,
             scope,
@@ -393,7 +395,7 @@ internal static class ContextualCompletionProvider
         bool routineDescriptor = IsRoutineDescriptorContext(section, scope);
         bool flowCall = IsFlowCallContext(scope, tokens, delimiters);
 
-        if (path.Shape == ReceiverShape.Memory)
+        if (path.Shape is ReceiverShape.Memory)
         {
             if (!scope.IsInBody)
             {
@@ -413,7 +415,7 @@ internal static class ContextualCompletionProvider
                     memory);
         }
 
-        if (path.Shape == ReceiverShape.Port)
+        if (path.Shape is ReceiverShape.Port)
         {
             return scope.IsInBody
                 ? CompletionAnalysis.Member(
@@ -427,7 +429,7 @@ internal static class ContextualCompletionProvider
                 : null;
         }
 
-        if (path.Shape == ReceiverShape.Pair)
+        if (path.Shape is ReceiverShape.Pair)
         {
             // El par canónico de multiplicación/división es (gpr2;gpr0); la tupla
             // de efectos de flowLoop es (ipr; gpr1.decrement).
@@ -509,15 +511,15 @@ internal static class ContextualCompletionProvider
                     return scope.IsInBody
                         ? CompletionAnalysis.Member(prefix, scope, receiver, "cpu", "cpu", section, path)
                         : null;
-                case "dt" when section.Kind == SectionKind.Data &&
+                case "dt" when section.Kind is SectionKind.Data &&
                     scope.Definition is null &&
                     braceDepth == 1:
                     return CompletionAnalysis.Member(prefix, scope, receiver, "Directive", ".data · dt", section, path);
-                case "ex" when section.Kind == SectionKind.Execute &&
+                case "ex" when section.Kind is SectionKind.Execute &&
                     scope.Definition is null &&
                     braceDepth == 1:
                     return CompletionAnalysis.Member(prefix, scope, receiver, "Directive", ".execute · ex", section, path);
-                case "rt" when section.Kind == SectionKind.Execute &&
+                case "rt" when section.Kind is SectionKind.Execute &&
                     scope.Definition is null &&
                     braceDepth == 2:
                     return CompletionAnalysis.Member(prefix, scope, receiver, "Directive", ".execute · rt", section, path);
@@ -548,7 +550,7 @@ internal static class ContextualCompletionProvider
         // llamada se está escribiendo ahora y cuáles ya se consumieron.
         if (receiver == "d" && dataDescriptor)
         {
-            return path.Members.SequenceEqual(new[] { "id" })
+            return path.Members.SequenceEqual(["id"])
                 ? CompletionAnalysis.Member(prefix, scope, "d.id", "Directive", "Descriptor · d", section, path)
                 : null;
         }
@@ -567,8 +569,8 @@ internal static class ContextualCompletionProvider
                     path);
             }
 
-            if (path.Members.SequenceEqual(new[] { "id" }) ||
-                path.Members.SequenceEqual(new[] { "id", "returns" }))
+            if (path.Members.SequenceEqual(["id"]) ||
+                path.Members.SequenceEqual(["id", "returns"]))
             {
                 return CompletionAnalysis.Member(
                     prefix,
@@ -659,14 +661,14 @@ internal static class ContextualCompletionProvider
         int braceDepth,
         IReadOnlyList<Token> tokens,
         IReadOnlyList<DelimiterFrame> delimiters) =>
-        section.Kind == SectionKind.Data &&
+        section.Kind is SectionKind.Data &&
         scope.Definition is null &&
         HasMethodCall(tokens, delimiters, "define", "dt");
 
     private static bool IsRoutineDescriptorContext(
         SectionInfo section,
         RoutineScope scope) =>
-        section.Kind == SectionKind.Execute &&
+        section.Kind is SectionKind.Execute &&
         scope.Definition is not null &&
         !scope.IsInBody;
 
@@ -687,7 +689,7 @@ internal static class ContextualCompletionProvider
         foreach (DelimiterFrame frame in delimiters)
         {
             ReceiverPath? methodReceiver = GetMethodReceiver(tokens, frame.TokenIndex);
-            if (frame.Kind != TokenKind.OpenParen ||
+            if (frame.Kind is not TokenKind.OpenParen ||
                 !string.Equals(GetMethodName(tokens, frame.TokenIndex), method, StringComparison.Ordinal) ||
                 !string.Equals(methodReceiver?.Base, receiver, StringComparison.Ordinal))
             {
@@ -737,7 +739,7 @@ internal static class ContextualCompletionProvider
         }
 
         if (!RegisterModel.TryParseView(start, end, out view) ||
-            view == RegisterView.Invalid)
+            view is RegisterView.Invalid)
         {
             view = RegisterView.Invalid;
             return false;
@@ -1098,10 +1100,9 @@ internal static class ContextualCompletionProvider
 
         candidates.AddRange(CreateStatementSnippets(snapshot, analysis.Prefix.EndOffset));
 
-        return candidates
+        return [.. candidates
             .GroupBy(candidate => candidate.Label, StringComparer.Ordinal)
-            .Select(group => group.First())
-            .ToArray();
+            .Select(group => group.First())];
     }
 
     /// <summary>
@@ -1137,7 +1138,7 @@ internal static class ContextualCompletionProvider
         // bits distintos; si el contexto no ofrece dos, conserva el predeterminado.
         string compareFirst = PickLoaded(loaded, "gpr1", fullOnly: true);
         string compareSecond = PickLoaded(
-            loaded.Where(candidate => !string.Equals(candidate, compareFirst, StringComparison.Ordinal)).ToList(),
+            [.. loaded.Where(candidate => !string.Equals(candidate, compareFirst, StringComparison.Ordinal))],
             "gpr2",
             fullOnly: true);
         string compare = LanguageCatalog.SnippetsByKey["compare"].Template
@@ -1149,7 +1150,7 @@ internal static class ContextualCompletionProvider
         // cargados del mismo ancho cuando el contexto los ofrece.
         string addFirst = PickLoaded(loaded, "gpr0", fullOnly: true);
         string addSecond = PickLoaded(
-            loaded.Where(candidate => !string.Equals(candidate, addFirst, StringComparison.Ordinal)).ToList(),
+            [.. loaded.Where(candidate => !string.Equals(candidate, addFirst, StringComparison.Ordinal))],
             "gpr1",
             fullOnly: true);
         string add = LanguageCatalog.SnippetsByKey["add"].Template
@@ -1286,7 +1287,7 @@ internal static class ContextualCompletionProvider
 
                 if (RegisterModel.TryResolve(action.Receiver, out RegisterReference reference)
                     && reference.IsGpr
-                    && reference.View != RegisterView.Invalid
+                    && reference.View is not RegisterView.Invalid
                     && seen.Add(reference.Index))
                 {
                     loaded.Add(reference.Display);
@@ -1543,7 +1544,7 @@ internal static class ContextualCompletionProvider
                 insertion,
                 verb.Name,
                 "Verbos",
-                (receiverShape == ReceiverShape.Register ? "10_" : "01_") + verb.Name,
+                (receiverShape is ReceiverShape.Register ? "10_" : "01_") + verb.Name,
                 source.Metadata?.Category ?? "Verbos"));
         }
 
@@ -1588,10 +1589,10 @@ internal static class ContextualCompletionProvider
                     + "cuerpo; los parámetros de entrada se tipan con byte:N (arg1<byte:N>… en gpr1, gpr2, "
                     + "gpr8 y gpr9).");
                 break;
-            case "d" when analysis.Section.Kind == SectionKind.Data && members.Count == 0:
+            case "d" when analysis.Section.Kind is SectionKind.Data && members.Count == 0:
                 AddDirective(candidates, "id", "id", "id", "01_id");
                 break;
-            case "d" when analysis.Section.Kind == SectionKind.Data &&
+            case "d" when analysis.Section.Kind is SectionKind.Data &&
                 members.SequenceEqual(new[] { "id" }):
                 AddDirective(candidates, "value", "value", "value", "01_value");
                 break;
@@ -1601,23 +1602,23 @@ internal static class ContextualCompletionProvider
                 AddDirective(candidates, "run", "run", "run", "03_run");
                 break;
             case "d" when analysis.Section.Kind != SectionKind.Data &&
-                members.SequenceEqual(new[] { "id" }):
+                members.SequenceEqual(["id"]):
                 AddDirective(candidates, "returns", "returns", "returns", "01_returns");
                 AddDirective(candidates, "run", "run", "run", "02_run");
                 break;
             case "d" when analysis.Section.Kind != SectionKind.Data &&
-                members.SequenceEqual(new[] { "id", "returns" }):
+                members.SequenceEqual(["id", "returns"]):
                 AddDirective(candidates, "run", "run", "run", "01_run");
                 break;
             case "c" when members.Count == 0:
                 AddDirective(candidates, "target", "target", "target", "01_target");
                 break;
-            case "c" when members.SequenceEqual(new[] { "target" }):
+            case "c" when members.SequenceEqual(["target"]):
                 AddFlowContractMembers(candidates, snapshot, analysis.TargetName);
                 break;
-            case "c" when members.SequenceEqual(new[] { "target", "inputs" }):
+            case "c" when members.SequenceEqual(["target", "inputs"]):
                 LocalRoutine? target = FindLocalRoutine(snapshot, analysis.TargetName);
-                if (target?.HasReturn == true)
+                if (target?.HasReturn is true)
                 {
                     AddDirective(candidates, "output", "output", "output", "01_output");
                 }
@@ -1810,8 +1811,8 @@ internal static class ContextualCompletionProvider
             return Array.Empty<Candidate>();
         }
 
-        return new[]
-        {
+        return
+        [
             FromCatalog(
                 source,
                 "gpr2:16",
@@ -1820,7 +1821,7 @@ internal static class ContextualCompletionProvider
                 "Registros",
                 "00_gpr2:16",
                 source.Metadata?.Category ?? "Registros"),
-        };
+        ];
     }
 
     // ────────────────── E/S por puertos (port.outputIO/inputIO) ──────────────────
@@ -1881,7 +1882,7 @@ internal static class ContextualCompletionProvider
         for (int index = openerIndex + 1; index < tokens.Count; index++)
         {
             Token token = tokens[index];
-            if (token.Span.End > boundary || token.Kind == TokenKind.CloseParen)
+            if (token.Span.End > boundary || token.Kind is TokenKind.CloseParen)
             {
                 break;
             }
@@ -1912,7 +1913,7 @@ internal static class ContextualCompletionProvider
             for (int index = dataClauseIndex + 1; index < tokens.Count; index++)
             {
                 Token token = tokens[index];
-                if (token.Span.End > boundary || token.Kind == TokenKind.CloseParen)
+                if (token.Span.End > boundary || token.Kind is TokenKind.CloseParen)
                 {
                     break;
                 }
@@ -1932,15 +1933,15 @@ internal static class ContextualCompletionProvider
         if (last > addressIndex)
         {
             Token token = tokens[last];
-            bool dotAfterPort = token.Kind == TokenKind.Dot
+            bool dotAfterPort = token.Kind is TokenKind.Dot
                 && last > 0
-                && tokens[last - 1].Kind == TokenKind.Port;
-            bool colonAfterGpr = token.Kind == TokenKind.Colon
+                && tokens[last - 1].Kind is TokenKind.Port;
+            bool colonAfterGpr = token.Kind is TokenKind.Colon
                 && last > 0
                 && IsIdentifierToken(tokens[last - 1].Kind)
                 && RegisterModel.TryGetGprIndex(tokens[last - 1].Text, out _);
 
-            if (token.Kind == TokenKind.Port || dotAfterPort || colonAfterGpr)
+            if (token.Kind is TokenKind.Port || dotAfterPort || colonAfterGpr)
             {
                 return PortIoClause.AddressOperand;
             }
@@ -1956,7 +1957,7 @@ internal static class ContextualCompletionProvider
         for (int index = 0; index < tokens.Count; index++)
         {
             Token token = tokens[index];
-            if (token.Kind == TokenKind.EndOfFile || token.Span.End > boundary)
+            if (token.Kind is TokenKind.EndOfFile || token.Span.End > boundary)
             {
                 break;
             }
@@ -1975,7 +1976,7 @@ internal static class ContextualCompletionProvider
     {
         for (int index = delimiters.Count - 1; index >= 0; index--)
         {
-            if (delimiters[index].Kind == TokenKind.OpenParen
+            if (delimiters[index].Kind is TokenKind.OpenParen
                 && delimiters[index].TokenIndex < beforeIndex)
             {
                 return delimiters[index].TokenIndex;
@@ -2007,8 +2008,8 @@ internal static class ContextualCompletionProvider
             return Array.Empty<Candidate>();
         }
 
-        return new[]
-        {
+        return
+        [
             FromCatalog(
                 source,
                 keyword,
@@ -2017,7 +2018,7 @@ internal static class ContextualCompletionProvider
                 "Contexto",
                 "00_" + keyword,
                 "Contexto"),
-        };
+        ];
     }
 
     /// <summary>
@@ -2347,8 +2348,8 @@ internal static class ContextualCompletionProvider
             Inputs: display,
             Modifies: "Ninguno",
             Returns: display);
-        return new[]
-        {
+        return
+        [
             new Candidate(
                 display,
                 CompletionItemKind.Field,
@@ -2359,7 +2360,7 @@ internal static class ContextualCompletionProvider
                 "Entradas",
                 "00_" + argumentIndex.ToString("D2"),
                 metadata),
-        };
+        ];
     }
 
     private static IReadOnlyList<Candidate> CreateFlowOutputCandidates(
@@ -2385,8 +2386,8 @@ internal static class ContextualCompletionProvider
             Inputs: display,
             Modifies: "Ninguno",
             Returns: display);
-        return new[]
-        {
+        return
+        [
             new Candidate(
                 display,
                 CompletionItemKind.Field,
@@ -2397,7 +2398,7 @@ internal static class ContextualCompletionProvider
                 "Salidas",
                 "00_output",
                 metadata),
-        };
+        ];
     }
 
     private static int FindFlowInputsArgumentIndex(
@@ -2413,7 +2414,7 @@ internal static class ContextualCompletionProvider
                 break;
             }
 
-            if (token.Kind == TokenKind.OpenParen &&
+            if (token.Kind is TokenKind.OpenParen &&
                 index > 0 &&
                 IsIdentifierToken(tokens[index - 1].Kind) &&
                 string.Equals(tokens[index - 1].Text, "inputs", StringComparison.Ordinal))
@@ -2436,7 +2437,7 @@ internal static class ContextualCompletionProvider
                 break;
             }
 
-            if (token.Kind == TokenKind.Comma)
+            if (token.Kind is TokenKind.Comma)
             {
                 argumentIndex++;
             }
@@ -2622,7 +2623,7 @@ internal static class ContextualCompletionProvider
             int maskIndex = Array.FindIndex(written, token => string.Equals(token.Text, "mask", StringComparison.Ordinal));
             if (maskIndex == written.Length - 1)
             {
-                bool valueHigh8 = written.Any(token => token.Kind == TokenKind.DotDot)
+                bool valueHigh8 = written.Any(token => token.Kind is TokenKind.DotDot)
                     && written.Any(token => string.Equals(token.Text, "8", StringComparison.Ordinal));
                 return CreateTestRegisterCandidates(valueWidth > 0 ? valueWidth : null, written.Skip(1).FirstOrDefault(), valueWidth, valueHigh8);
             }
@@ -2643,7 +2644,7 @@ internal static class ContextualCompletionProvider
         {
             if (tokens[index].Span.Start >= offset
                 || !string.Equals(tokens[index].Text, "compare", StringComparison.Ordinal)
-                || tokens[index + 1].Kind != TokenKind.OpenParen)
+                || tokens[index + 1].Kind is not TokenKind.OpenParen)
             {
                 continue;
             }
@@ -2659,8 +2660,8 @@ internal static class ContextualCompletionProvider
         int methodIndex = argumentOpener - 1;
         if (methodIndex < 3
             || !string.Equals(tokens[methodIndex].Text, "compare", StringComparison.Ordinal)
-            || tokens[methodIndex - 1].Kind != TokenKind.Dot
-            || tokens[methodIndex - 2].Kind != TokenKind.CloseParen)
+            || tokens[methodIndex - 1].Kind is not TokenKind.Dot
+            || tokens[methodIndex - 2].Kind is not TokenKind.CloseParen)
         {
             return false;
         }
@@ -2743,15 +2744,15 @@ internal static class ContextualCompletionProvider
             return (0, -1, false);
         }
 
-        if (operandTokens.Count < 3 || operandTokens[1].Kind != TokenKind.Colon
-            || operandTokens[2].Kind != TokenKind.Integer)
+        if (operandTokens.Count < 3 || operandTokens[1].Kind is not TokenKind.Colon
+            || operandTokens[2].Kind is not TokenKind.Integer)
         {
             return (64, index, false);
         }
 
         if (operandTokens[2].IntegerValue == 8
             && operandTokens.Count >= 5
-            && operandTokens[3].Kind == TokenKind.DotDot
+            && operandTokens[3].Kind is TokenKind.DotDot
             && operandTokens[4].IntegerValue == 15)
         {
             return (8, index, true);
@@ -2828,7 +2829,7 @@ internal static class ContextualCompletionProvider
         {
             if (tokens[index].Span.Start >= offset
                 || !string.Equals(tokens[index].Text, "add", StringComparison.Ordinal)
-                || tokens[index + 1].Kind != TokenKind.OpenParen)
+                || tokens[index + 1].Kind is not TokenKind.OpenParen)
             {
                 continue;
             }
@@ -2844,8 +2845,8 @@ internal static class ContextualCompletionProvider
         int methodIndex = argumentOpener - 1;
         if (methodIndex < 3
             || !string.Equals(tokens[methodIndex].Text, "add", StringComparison.Ordinal)
-            || tokens[methodIndex - 1].Kind != TokenKind.Dot
-            || tokens[methodIndex - 2].Kind != TokenKind.CloseParen)
+            || tokens[methodIndex - 1].Kind is not TokenKind.Dot
+            || tokens[methodIndex - 2].Kind is not TokenKind.CloseParen)
         {
             return false;
         }
@@ -2943,7 +2944,7 @@ internal static class ContextualCompletionProvider
         var dstTokens = new List<Token>();
         for (int index = tupleOpener + 1; index < methodIndex - 2; index++)
         {
-            if (tokens[index].Kind == TokenKind.Semicolon)
+            if (tokens[index].Kind is TokenKind.Semicolon)
             {
                 break;
             }
@@ -3020,10 +3021,9 @@ internal static class ContextualCompletionProvider
         }
 
         candidates.AddRange(CreateContextualKeywordCandidates("defaultValue"));
-        return candidates
+        return [.. candidates
             .GroupBy(candidate => candidate.Label, StringComparer.Ordinal)
-            .Select(group => group.First())
-            .ToArray();
+            .Select(group => group.First())];
     }
 
     private static Candidate CreateAddPlusKeywordCandidate()
@@ -3076,7 +3076,7 @@ internal static class ContextualCompletionProvider
         {
             if (tokens[index].Span.Start >= offset
                 || !string.Equals(tokens[index].Text, "test", StringComparison.Ordinal)
-                || tokens[index + 1].Kind != TokenKind.OpenParen)
+                || tokens[index + 1].Kind is not TokenKind.OpenParen)
             {
                 continue;
             }
@@ -3092,8 +3092,8 @@ internal static class ContextualCompletionProvider
         int methodIndex = argumentOpener - 1;
         if (methodIndex < 2
             || !string.Equals(tokens[methodIndex].Text, "test", StringComparison.Ordinal)
-            || tokens[methodIndex - 1].Kind != TokenKind.Dot
-            || tokens[methodIndex - 2].Kind != TokenKind.CloseParen)
+            || tokens[methodIndex - 1].Kind is not TokenKind.Dot
+            || tokens[methodIndex - 2].Kind is not TokenKind.CloseParen)
         {
             return false;
         }
@@ -3122,15 +3122,15 @@ internal static class ContextualCompletionProvider
             return 0;
         }
 
-        if (written.Count < 4 || written[2].Kind != TokenKind.Colon
-            || written[3].Kind != TokenKind.Integer)
+        if (written.Count < 4 || written[2].Kind is not TokenKind.Colon
+            || written[3].Kind is not TokenKind.Integer)
         {
             return 64;
         }
 
         if (written[3].IntegerValue == 8
             && written.Count >= 6
-            && written[4].Kind == TokenKind.DotDot
+            && written[4].Kind is TokenKind.DotDot
             && written[5].IntegerValue == 15)
         {
             return 8;
@@ -3236,7 +3236,7 @@ internal static class ContextualCompletionProvider
         DocumentSnapshot snapshot,
         CompletionAnalysis analysis)
     {
-        if (analysis.ReceiverPath.Shape == ReceiverShape.Port)
+        if (analysis.ReceiverPath.Shape is ReceiverShape.Port)
         {
             return CreatePortCopyArgumentCandidates();
         }
@@ -3246,13 +3246,11 @@ internal static class ContextualCompletionProvider
             analysis.ReceiverPath,
             analysis.Scope,
             out ReceiverShape receiverShape) &&
-            receiverShape == ReceiverShape.Register;
-        if (analysis.ReceiverPath.Shape == ReceiverShape.Memory)
+            receiverShape is ReceiverShape.Register;
+        if (analysis.ReceiverPath.Shape is ReceiverShape.Memory)
         {
             // Core no admite copia directa memoria → memoria.
-            candidates = candidates
-                .Where(candidate => !candidate.InsertText.StartsWith("[", StringComparison.Ordinal))
-                .ToList();
+            candidates = [.. candidates.Where(candidate => !candidate.InsertText.StartsWith("[", StringComparison.Ordinal))];
         }
         else if (isRegisterReceiver &&
             TryGetReceiverBits(analysis) == 64 &&
@@ -3283,8 +3281,8 @@ internal static class ContextualCompletionProvider
             return Array.Empty<Candidate>();
         }
 
-        return new[]
-        {
+        return
+        [
             FromCatalog(
                 source,
                 "gpr0:8",
@@ -3293,7 +3291,7 @@ internal static class ContextualCompletionProvider
                 "Registros",
                 "00_gpr0:8",
                 source.Metadata?.Category ?? "Registros"),
-        };
+        ];
     }
 
     private static IReadOnlyList<Candidate> CreateCopyBlockArgumentCandidates(
@@ -3308,8 +3306,8 @@ internal static class ContextualCompletionProvider
 
         long bytes = bits / 8;
         string label = $"byte:{bytes} [gpr6]";
-        return new[]
-        {
+        return
+        [
             new Candidate(
                 label,
                 CompletionItemKind.Field,
@@ -3326,7 +3324,7 @@ internal static class ContextualCompletionProvider
                     Inputs: label,
                     Modifies: "gpr1, gpr6, gpr7",
                     Returns: "void")),
-        };
+        ];
     }
 
     private static IReadOnlyList<Candidate> CreateFillBlockArgumentCandidates()
@@ -3336,8 +3334,8 @@ internal static class ContextualCompletionProvider
             return Array.Empty<Candidate>();
         }
 
-        return new[]
-        {
+        return
+        [
             FromCatalog(
                 source,
                 "gpr0:8",
@@ -3346,7 +3344,7 @@ internal static class ContextualCompletionProvider
                 "Registros",
                 "00_gpr0:8",
                 source.Metadata?.Category ?? "Registros"),
-        };
+        ];
     }
 
     private static IReadOnlyList<Candidate> CreatePairOperandCandidates()
@@ -3542,9 +3540,7 @@ internal static class ContextualCompletionProvider
             });
         }
 
-        return candidates
-            .Where(candidate => IsHigh8Low8Compatible(analysis.ReceiverPath, candidate))
-            .ToArray();
+        return [.. candidates.Where(candidate => IsHigh8Low8Compatible(analysis.ReceiverPath, candidate))];
     }
 
     private static IReadOnlyList<Candidate> CreateConditionalCopyArgumentCandidates(
@@ -3695,8 +3691,8 @@ internal static class ContextualCompletionProvider
             return Array.Empty<Candidate>();
         }
 
-        return new[]
-        {
+        return
+        [
             FromCatalog(
                 stack,
                 "Stack",
@@ -3705,7 +3701,7 @@ internal static class ContextualCompletionProvider
                 "Registros",
                 "00_Stack",
                 stack.Metadata?.Category ?? "Registros"),
-        };
+        ];
     }
 
     private static IReadOnlyList<Candidate> CreateFlagStateArgumentCandidates()
@@ -3788,9 +3784,7 @@ internal static class ContextualCompletionProvider
             existingRoutines.Add(currentName);
         }
 
-        return CreateRoutineCandidates(snapshot, analysis, shortFormOnly: false)
-            .Where(candidate => !existingRoutines.Contains(candidate.InsertText))
-            .ToArray();
+        return [.. CreateRoutineCandidates(snapshot, analysis, shortFormOnly: false).Where(candidate => !existingRoutines.Contains(candidate.InsertText))];
     }
 
     private static IReadOnlyList<Candidate> CreateContextualKeywordCandidates(string keyword)
@@ -3800,8 +3794,8 @@ internal static class ContextualCompletionProvider
             return Array.Empty<Candidate>();
         }
 
-        return new[]
-        {
+        return
+        [
             FromCatalog(
                 source,
                 keyword,
@@ -3810,7 +3804,7 @@ internal static class ContextualCompletionProvider
                 "Contexto",
                 "00_" + keyword,
                 source.Metadata?.Category ?? "Contexto"),
-        };
+        ];
     }
 
     private static IReadOnlyList<Candidate> CreateReturnRegisterCandidates()
@@ -3955,7 +3949,8 @@ internal static class ContextualCompletionProvider
             filter,
             category,
             sortText,
-            metadata);
+            metadata,
+            source.Visual);
     }
 
     private static int MatchScore(Candidate candidate, string prefix)
@@ -4003,11 +3998,10 @@ internal static class ContextualCompletionProvider
                     name,
                     routine.Parameters.Count,
                     routine.Returns is not null,
-                    routine.Parameters
+                    [.. routine.Parameters
                         .Select(parameter => new LocalRoutineParameter(
                             parameter.RegisterIndex,
-                            checked((int)parameter.Magnitude.Bits)))
-                        .ToArray(),
+                            checked((int)parameter.Magnitude.Bits)))],
                     routine.Returns?.Display));
             }
         }
@@ -4080,7 +4074,7 @@ internal static class ContextualCompletionProvider
         {
             if (!RegisterModel.TryResolve(returns, out RegisterReference reference) ||
                 !reference.IsGpr ||
-                reference.View == RegisterView.Invalid)
+                reference.View is RegisterView.Invalid)
             {
                 return false;
             }
@@ -4287,7 +4281,7 @@ internal static class ContextualCompletionProvider
     {
         foreach (Token token in snapshot.LexResult.Tokens)
         {
-            if (token.Kind == TokenKind.Integer &&
+            if (token.Kind is TokenKind.Integer &&
                 offset >= token.Span.Start &&
                 offset <= token.Span.End)
             {
@@ -4307,7 +4301,7 @@ internal static class ContextualCompletionProvider
 
         foreach (Token token in snapshot.LexResult.Tokens)
         {
-            if (token.Kind != TokenKind.String ||
+            if (token.Kind is not TokenKind.String ||
                 offset < token.Span.Start ||
                 offset > token.Span.End)
             {
@@ -4372,7 +4366,7 @@ internal static class ContextualCompletionProvider
     }
 
     private static bool IsPortBracket(IReadOnlyList<Token> tokens, int openerIndex) =>
-        openerIndex > 0 && tokens[openerIndex - 1].Kind == TokenKind.Port;
+        openerIndex > 0 && tokens[openerIndex - 1].Kind is TokenKind.Port;
 
     private static bool IsWordToken(TokenKind kind) => kind is
         TokenKind.Identifier
@@ -4392,16 +4386,16 @@ internal static class ContextualCompletionProvider
         int depth = 0;
         foreach (Token token in tokens)
         {
-            if (token.Span.Start >= offset || token.Kind == TokenKind.EndOfFile)
+            if (token.Span.Start >= offset || token.Kind is TokenKind.EndOfFile)
             {
                 break;
             }
 
-            if (token.Kind == TokenKind.OpenBrace)
+            if (token.Kind is TokenKind.OpenBrace)
             {
                 depth++;
             }
-            else if (token.Kind == TokenKind.CloseBrace)
+            else if (token.Kind is TokenKind.CloseBrace)
             {
                 depth = Math.Max(0, depth - 1);
             }
@@ -4423,12 +4417,12 @@ internal static class ContextualCompletionProvider
                 return false;
             }
 
-            if (token.Kind == TokenKind.Colon)
+            if (token.Kind is TokenKind.Colon)
             {
                 return true;
             }
 
-            if (token.Kind == TokenKind.CloseAngle)
+            if (token.Kind is TokenKind.CloseAngle)
             {
                 return false;
             }
@@ -4449,7 +4443,7 @@ internal static class ContextualCompletionProvider
         string owner = tokens[openerIndex - 1].Text;
         if (!string.Equals(owner, "define", StringComparison.Ordinal) ||
             openerIndex < 3 ||
-            tokens[openerIndex - 2].Kind != TokenKind.Dot ||
+            tokens[openerIndex - 2].Kind is not TokenKind.Dot ||
             !IsIdentifierToken(tokens[openerIndex - 3].Kind) ||
             !string.Equals(tokens[openerIndex - 3].Text, "dt", StringComparison.Ordinal))
         {
@@ -4466,7 +4460,7 @@ internal static class ContextualCompletionProvider
         for (int index = 0; index < tokens.Count; index++)
         {
             Token token = tokens[index];
-            if (token.Span.Start >= offset || token.Kind == TokenKind.EndOfFile)
+            if (token.Span.Start >= offset || token.Kind is TokenKind.EndOfFile)
             {
                 break;
             }
@@ -4505,7 +4499,7 @@ internal static class ContextualCompletionProvider
         for (int index = tokens.Count - 1; index >= 0; index--)
         {
             Token token = tokens[index];
-            if (token.Kind != TokenKind.Dot || token.Span.End > boundary)
+            if (token.Kind is not TokenKind.Dot || token.Span.End > boundary)
             {
                 continue;
             }
@@ -4574,21 +4568,21 @@ internal static class ContextualCompletionProvider
 
         if (IsIdentifierToken(token.Kind))
         {
-            if (index > 0 && tokens[index - 1].Kind == TokenKind.Dot)
+            if (index > 0 && tokens[index - 1].Kind is TokenKind.Dot)
             {
                 ReceiverPath? basePath = ParseReceiverPath(tokens, index - 1, depth + 1);
                 return basePath?.Append(token.Text);
             }
 
-            return new ReceiverPath(token.Text, Array.Empty<string>());
+            return new ReceiverPath(token.Text, []);
         }
 
-        if (token.Kind == TokenKind.CloseBracket)
+        if (token.Kind is TokenKind.CloseBracket)
         {
             return ParseMemoryOrPortReceiver(tokens, index);
         }
 
-        if (token.Kind != TokenKind.CloseParen)
+        if (token.Kind is not TokenKind.CloseParen)
         {
             return null;
         }
@@ -4610,7 +4604,7 @@ internal static class ContextualCompletionProvider
         }
 
         int methodDot = opener - 2;
-        if (methodDot < 0 || tokens[methodDot].Kind != TokenKind.Dot)
+        if (methodDot < 0 || tokens[methodDot].Kind is not TokenKind.Dot)
         {
             return null;
         }
@@ -4625,34 +4619,34 @@ internal static class ContextualCompletionProvider
         out ReceiverPath? pair)
     {
         pair = null;
-        if (tokens[endIndex].Kind != TokenKind.Integer)
+        if (tokens[endIndex].Kind is not TokenKind.Integer)
         {
             return false;
         }
 
         if (endIndex >= 4 &&
-            tokens[endIndex - 1].Kind == TokenKind.DotDot &&
-            tokens[endIndex - 2].Kind == TokenKind.Integer &&
-            tokens[endIndex - 3].Kind == TokenKind.Colon &&
+            tokens[endIndex - 1].Kind is TokenKind.DotDot &&
+            tokens[endIndex - 2].Kind is TokenKind.Integer &&
+            tokens[endIndex - 3].Kind is TokenKind.Colon &&
             IsIdentifierToken(tokens[endIndex - 4].Kind) &&
             RegisterModel.TryGetGprIndex(tokens[endIndex - 4].Text, out _))
         {
             string suffix = ":" + tokens[endIndex - 2].Text + ".." + tokens[endIndex].Text;
             pair = new ReceiverPath(
                 tokens[endIndex - 4].Text,
-                new[] { suffix });
+                [suffix]);
             return true;
         }
 
         if (endIndex >= 2 &&
-            tokens[endIndex - 1].Kind == TokenKind.Colon &&
+            tokens[endIndex - 1].Kind is TokenKind.Colon &&
             IsIdentifierToken(tokens[endIndex - 2].Kind) &&
             RegisterModel.TryGetGprIndex(tokens[endIndex - 2].Text, out _))
         {
             string suffix = ":" + tokens[endIndex].Text;
             pair = new ReceiverPath(
                 tokens[endIndex - 2].Text,
-                new[] { suffix });
+                [suffix]);
             return true;
         }
 
@@ -4673,12 +4667,12 @@ internal static class ContextualCompletionProvider
             return null;
         }
 
-        if (opener > 0 && tokens[opener - 1].Kind == TokenKind.Port)
+        if (opener > 0 && tokens[opener - 1].Kind is TokenKind.Port)
         {
             return TryParsePortAddress(tokens, opener, closerIndex)
                 ? new ReceiverPath(
                     "port",
-                    Array.Empty<string>(),
+                    [],
                     ReceiverShape.Port,
                     Bits: 16)
                 : null;
@@ -4692,7 +4686,7 @@ internal static class ContextualCompletionProvider
 
         return new ReceiverPath(
             string.Empty,
-            Array.Empty<string>(),
+            [],
             ReceiverShape.Memory,
             capacityBits,
             hasExplicitCapacity,
@@ -4706,9 +4700,9 @@ internal static class ContextualCompletionProvider
     {
         bits = null;
         if (openerIndex < 3 ||
-            tokens[openerIndex - 1].Kind != TokenKind.Integer ||
-            tokens[openerIndex - 2].Kind != TokenKind.Colon ||
-            tokens[openerIndex - 3].Kind != TokenKind.Magnitude)
+            tokens[openerIndex - 1].Kind is not TokenKind.Integer ||
+            tokens[openerIndex - 2].Kind is not TokenKind.Colon ||
+            tokens[openerIndex - 3].Kind is not TokenKind.Magnitude)
         {
             return false;
         }
@@ -4739,15 +4733,15 @@ internal static class ContextualCompletionProvider
         if (count == 1)
         {
             Token token = tokens[openerIndex + 1];
-            return token.Kind == TokenKind.Integer &&
+            return token.Kind is TokenKind.Integer &&
                 token.IntegerValue is >= 0 and <= 0xFFFF;
         }
 
         return count == 3 &&
-            tokens[openerIndex + 1].Kind == TokenKind.Identifier &&
+            tokens[openerIndex + 1].Kind is TokenKind.Identifier &&
             tokens[openerIndex + 1].Text == "gpr2" &&
-            tokens[openerIndex + 2].Kind == TokenKind.Colon &&
-            tokens[openerIndex + 3].Kind == TokenKind.Integer &&
+            tokens[openerIndex + 2].Kind is TokenKind.Colon &&
+            tokens[openerIndex + 3].Kind is TokenKind.Integer &&
             tokens[openerIndex + 3].IntegerValue == 16;
     }
 
@@ -4780,15 +4774,15 @@ internal static class ContextualCompletionProvider
         for (int index = openerIndex + 1; index < closerIndex; index++)
         {
             Token token = tokens[index];
-            if (token.Kind == TokenKind.OpenParen)
+            if (token.Kind is TokenKind.OpenParen)
             {
                 depth++;
             }
-            else if (token.Kind == TokenKind.CloseParen)
+            else if (token.Kind is TokenKind.CloseParen)
             {
                 depth--;
             }
-            else if (token.Kind == TokenKind.Semicolon && depth == 0)
+            else if (token.Kind is TokenKind.Semicolon && depth == 0)
             {
                 semicolon = index;
                 break;
@@ -4806,7 +4800,7 @@ internal static class ContextualCompletionProvider
         // se captura junto al registro para reconocer la tupla de flowLoop.
         string low = tokens[semicolon + 1].Text;
         if (semicolon + 3 < closerIndex &&
-            tokens[semicolon + 2].Kind == TokenKind.Dot &&
+            tokens[semicolon + 2].Kind is TokenKind.Dot &&
             IsIdentifierToken(tokens[semicolon + 3].Kind))
         {
             low += "." + tokens[semicolon + 3].Text;
@@ -4888,7 +4882,7 @@ internal static class ContextualCompletionProvider
 
         // El primer constructor sigue al nombre del programa. Los siguientes
         // encadenan después de la llamada cerrada de la sección anterior.
-        if (dotIndex > 0 && tokens[dotIndex - 1].Kind == TokenKind.CloseParen)
+        if (dotIndex > 0 && tokens[dotIndex - 1].Kind is TokenKind.CloseParen)
         {
             return true;
         }
@@ -4907,12 +4901,12 @@ internal static class ContextualCompletionProvider
         for (int index = 0; index < tokens.Count; index++)
         {
             Token token = tokens[index];
-            if (token.Span.Start >= offset || token.Kind == TokenKind.EndOfFile)
+            if (token.Span.Start >= offset || token.Kind is TokenKind.EndOfFile)
             {
                 break;
             }
 
-            if (token.Kind == TokenKind.Dot &&
+            if (token.Kind is TokenKind.Dot &&
                 parentheses == 0 && brackets == 0 && braces == 0 && angles == 0 &&
                 index + 1 < tokens.Count && tokens[index + 1].Span.Start < offset)
             {
@@ -4960,7 +4954,7 @@ internal static class ContextualCompletionProvider
                 return false;
             }
 
-            if (token.Kind == TokenKind.Arrow &&
+            if (token.Kind is TokenKind.Arrow &&
                 index > openerIndex + 1 &&
                 IsIdentifierToken(tokens[index - 1].Kind) &&
                 string.Equals(tokens[index - 1].Text, "c", StringComparison.Ordinal))
@@ -4976,7 +4970,7 @@ internal static class ContextualCompletionProvider
     {
         int methodIndex = GetMethodNameIndex(tokens, openerIndex);
         if (methodIndex < 2 ||
-            tokens[methodIndex - 1].Kind != TokenKind.Dot)
+            tokens[methodIndex - 1].Kind is not TokenKind.Dot)
         {
             return null;
         }
@@ -5003,7 +4997,7 @@ internal static class ContextualCompletionProvider
 
         // Los constructores de datos aceptan una magnitud genérica:
         // `dt.define<byte:8>(...)`.
-        if (tokens[methodIndex].Kind != TokenKind.CloseAngle)
+        if (tokens[methodIndex].Kind is not TokenKind.CloseAngle)
         {
             return -1;
         }
@@ -5033,7 +5027,7 @@ internal static class ContextualCompletionProvider
             return true;
         }
 
-        if (path.Shape == ReceiverShape.Pair)
+        if (path.Shape is ReceiverShape.Pair)
         {
             shape = ReceiverShape.Pair;
             return IsCanonicalPair(path) || IsFlowLoopPair(path);
@@ -5104,7 +5098,7 @@ internal static class ContextualCompletionProvider
     /// no es un par y el compilador la rechaza con <c>FASM4001</c>.
     /// </summary>
     private static bool IsFlowLoopPair(ReceiverPath path) =>
-        path.Shape == ReceiverShape.Pair &&
+        path.Shape is ReceiverShape.Pair &&
         path.Base == "ipr" &&
         path.Members.Count == 1 &&
         path.Members[0] == "gpr1.decrement";
@@ -5115,7 +5109,7 @@ internal static class ContextualCompletionProvider
         int chainStart = -1;
         for (int index = limit; index >= 0; index--)
         {
-            if (tokens[index].Kind == TokenKind.Arrow)
+            if (tokens[index].Kind is TokenKind.Arrow)
             {
                 chainStart = index + 1;
                 break;
@@ -5136,13 +5130,13 @@ internal static class ContextualCompletionProvider
             if (!IsIdentifierToken(token.Kind) ||
                 !string.Equals(token.Text, "target", StringComparison.Ordinal) ||
                 index == 0 ||
-                tokens[index - 1].Kind != TokenKind.Dot)
+                tokens[index - 1].Kind is not TokenKind.Dot)
             {
                 continue;
             }
 
             int argument = index + 1;
-            if (argument < tokens.Count && tokens[argument].Kind == TokenKind.OpenParen)
+            if (argument < tokens.Count && tokens[argument].Kind is TokenKind.OpenParen)
             {
                 argument++;
             }
@@ -5164,7 +5158,8 @@ internal static class ContextualCompletionProvider
         string FilterText,
         string Category,
         string SortText,
-        FluentItemMetadata Metadata);
+        FluentItemMetadata Metadata,
+        LspIconVisual? Visual = null);
 
     private sealed record PrefixInfo(string Text, int StartOffset, int EndOffset);
 
@@ -5178,12 +5173,12 @@ internal static class ContextualCompletionProvider
     {
         public static ReceiverPath Empty { get; } = new(
             string.Empty,
-            Array.Empty<string>());
+            []);
 
         public ReceiverPath Append(string member) =>
             new(
                 Base,
-                Members.Append(member).ToArray(),
+                [.. Members, member],
                 Shape,
                 Bits,
                 HasExplicitCapacity,
