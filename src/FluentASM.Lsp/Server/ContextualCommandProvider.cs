@@ -18,7 +18,7 @@ internal static class ContextualCommandProvider
         if (snapshot.SemanticResult is not { } semantic
             || !TryGetNamedRoutinesBody(snapshot, out var body))
         {
-            return Array.Empty<ContextualCommand>();
+            return [];
         }
 
         int caret = snapshot.Lines.ToOffset(position);
@@ -51,7 +51,7 @@ internal static class ContextualCommandProvider
             }
         }
 
-        return Array.Empty<ContextualCommand>();
+        return [];
     }
 
     private static bool HasMissingRoutineDiagnostic(DocumentSnapshot snapshot, Token target)
@@ -102,7 +102,7 @@ internal static class ContextualCommandProvider
         {
             if (!RegisterModel.TryResolve(inputs[index], out RegisterReference register)
                 || !register.IsGpr
-                || register.View == RegisterView.Invalid
+                || register.View is RegisterView.Invalid
                 || register.Index != RegisterModel.InputRegister(index)
                 || !TryGetByteMagnitude(register.Bits, out string magnitude))
             {
@@ -117,7 +117,7 @@ internal static class ContextualCommandProvider
         {
             if (!RegisterModel.TryResolve(output, out RegisterReference register)
                 || !register.IsGpr
-                || register.View == RegisterView.Invalid)
+                || register.View is RegisterView.Invalid)
             {
                 return false;
             }
@@ -218,11 +218,11 @@ internal static class ContextualCommandProvider
                 continue;
             }
 
-            if (token.Kind == TokenKind.OpenBrace)
+            if (token.Kind is  TokenKind.OpenBrace)
             {
                 depth++;
             }
-            else if (token.Kind == TokenKind.CloseBrace && --depth == 0)
+            else if (token.Kind is  TokenKind.CloseBrace && --depth == 0)
             {
                 closeBrace = token;
                 break;

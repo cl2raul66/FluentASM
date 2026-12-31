@@ -36,7 +36,29 @@
         "seeAlso": {
           "type": "array",
           "items": { "type": "string" }
-        }
+        },
+        "visual": { "$ref": "#/$defs/visual" }
+      }
+    },
+    "visual": {
+      "type": "object",
+      "description": "Intención visual de la entrada canónica: fuente de verdad de icono, color y dimensiones para IntelliSense (Decisión 0049). No varía por idioma.",
+      "additionalProperties": false,
+      "required": ["iconId"],
+      "properties": {
+        "iconId": {
+          "type": "string",
+          "pattern": "^ic_fluent_[a-z0-9_]+_20_regular$"
+        },
+        "colorKey": {
+          "type": "string",
+          "description": "Clave de recurso de tema de App.xaml (p. ej. CategoryVerbBrush). Nunca un hexadecimal literal.",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+        },
+        "sizeDip": { "type": "number", "exclusiveMinimum": 0 },
+        "recommendedSizeDip": { "type": "number", "exclusiveMinimum": 0 },
+        "minSizeDip": { "type": "number", "exclusiveMinimum": 0 },
+        "maxSizeDip": { "type": "number", "exclusiveMinimum": 0 }
       }
     }
   }

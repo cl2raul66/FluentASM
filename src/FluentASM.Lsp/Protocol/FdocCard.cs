@@ -18,4 +18,5 @@ public sealed record FdocCard(
     string? PhysicsLabel = null,
     string? SyntaxLabel = null,
     string? ExamplesLabel = null,
-    string? SeeAlsoLabel = null);
+    string? SeeAlsoLabel = null,
+    LspIconVisual? Visual = null);

@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
 using FluentASM_IDE.Models;
+using FluentASM.Lsp.Protocol;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -432,9 +433,13 @@ public sealed partial class IntelliSenseOverlay : UserControl
         {
             IsActive = CurrentCategory == AllCategoryKey,
         });
+        ILookup<string, CompletionItem> itemsByCategory = source.ToLookup(
+            item => item.Category,
+            StringComparer.Ordinal);
         foreach (string category in categoryNames)
         {
-            Categories.Add(new CompletionCategory(category, category)
+            LspIconVisual? visual = itemsByCategory[category].FirstOrDefault()?.Visual;
+            Categories.Add(new CompletionCategory(category, category, visual)
             {
                 IsActive = CurrentCategory == category,
             });

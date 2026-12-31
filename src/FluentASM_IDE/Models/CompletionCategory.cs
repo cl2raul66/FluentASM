@@ -1,12 +1,15 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using FluentASM_IDE.Helpers;
+using FluentASM.Lsp.Protocol;
 using Microsoft.UI.Xaml.Media;
 
 namespace FluentASM_IDE.Models;
 
 /// <summary>
 /// Categoría dinámica del overlay. Sus categorías proceden de los metadatos
-/// del LSP; la IDE no mantiene catálogos del lenguaje.
+/// del LSP; la IDE no mantiene catálogos del lenguaje. El ícono, el color y
+/// el tamaño se resuelven a través de <see cref="IntelliSenseVisualPolicy"/>
+/// a partir del <c>Visual</c> declarado en <c>fdoc.json</c> (Decisión 0049).
 /// </summary>
 public partial class CompletionCategory : ObservableObject
 {
@@ -17,58 +20,25 @@ public partial class CompletionCategory : ObservableObject
 
     private bool _isActive;
 
-    public CompletionCategory(string key, string displayName)
+    public CompletionCategory(string key, string displayName, LspIconVisual? visual = null)
     {
         Key = key;
         DisplayName = displayName;
-        Icon = IconFor(key);
-        //IconBrush = BrushForCategory(key);
+        ResolvedVisual resolved = IntelliSenseVisualPolicy.Instance.Resolve(
+            visual, key, VisualSlot.CategoryChip);
+        Icon = resolved.Icon;
+        IconColorKey = resolved.ColorKey;
+        IconSize = resolved.SizeDip;
     }
 
     public string Key { get; }
     public string DisplayName { get; }
     public FluentIconKind Icon { get; }
-    public SolidColorBrush IconBrush { get; set; } = ThemeResources.Brush("PrimaryBrush");
-
-    /// <summary>
-    /// Icono oficial de Fluent UI System Icons por categoría canónica del LSP.
-    /// La IDE no define catálogos del lenguaje: solo asocia cada categoría a un glifo.
-    /// </summary>
-    public static FluentIconKind IconFor(string category) => category switch
-    {
-        "Todos" => FluentIconKind.Outline,
-        "Verbos" => FluentIconKind.Code,
-        "Registros" or "Registros / unidades" => FluentIconKind.Variable,
-        "Banderas" => FluentIconKind.Flag,
-        "Puertos" => FluentIconKind.Plug,
-        "Diagnósticos" => FluentIconKind.Error,
-        "Flujo" => FluentIconKind.Flow,
-        "Magnitudes" => FluentIconKind.NumberSymbol,
-        "Contexto" => FluentIconKind.Field,
-        "Directivas" => FluentIconKind.Settings,
-        "Legacy (prohibido)" => FluentIconKind.Blocked,
-        _ => FluentIconKind.Code,
-    };
-
-    private static SolidColorBrush BrushForCategory(string category)
-    {
-        string resource = category switch
-        {
-            "Verbos" => "CategoryVerbBrush",
-            "Registros" or "Registros / unidades" => "CategoryRegisterBrush",
-            "Banderas" => "CategoryFlagBrush",
-            "Puertos" => "CategoryPortBrush",
-            "Diagnósticos" => "CategoryDiagnosticBrush",
-            "Flujo" => "CategoryFlowBrush",
-            "Magnitudes" => "CategoryMagnitudeBrush",
-            "Contexto" => "CategoryContextBrush",
-            "Directivas" => "CategoryDirectiveBrush",
-            "Legacy (prohibido)" => "CategoryLegacyBrush",
-            _ => "CategoryVerbBrush",
-        };
-
-        return ThemeResources.Brush(resource);
-    }
+    /// <summary>Clave del recurso de tema de <c>App.xaml</c> para el color del ícono.</summary>
+    public string IconColorKey { get; }
+    /// <summary>Tamaño en DIP resuelto para el chip de esta categoría.</summary>
+    public double IconSize { get; }
+    public SolidColorBrush IconBrush => ThemeResources.Brush(IconColorKey);
 
     public bool IsActive
     {

@@ -92,9 +92,9 @@
                                         <controls:FluentIconView
                                             Grid.Column="0"
                                             VerticalAlignment="Center"
-                                            Foreground="{ThemeResource PrimaryBrush}"
+                                            Foreground="{Binding IconBrush, Mode=OneWay}"
                                             Icon="{Binding Icon}"
-                                            Size="16" />
+                                            Size="{Binding IconSize}" />
                                         <TextBlock
                                             Grid.Column="1"
                                             MinWidth="100"
@@ -153,7 +153,7 @@
                                                     VerticalAlignment="Center"
                                                     Foreground="{Binding DisplayIconBrush, Mode=OneWay}"
                                                     Icon="{Binding Icon}"
-                                                    Size="12" />
+                                                    Size="{Binding IconSize}" />
                                                 <!--<TextBlock
                                                     FontFamily="{ThemeResource UIFontFamily}"
                                                     FontSize="11"
@@ -191,9 +191,9 @@
                             Spacing="8">
                             <controls:FluentIconView
                                 VerticalAlignment="Center"
-                                Foreground="{ThemeResource PrimaryBrush}"
+                                Foreground="{x:Bind SelectedItem.IconBrush, Mode=OneWay}"
                                 Icon="{x:Bind SelectedIcon, Mode=OneWay}"
-                                Size="16" />
+                                Size="{x:Bind SelectedItem.IconSize, Mode=OneWay}" />
                             <TextBlock
                                 VerticalAlignment="Center"
                                 FontFamily="{ThemeResource UIFontFamily}"

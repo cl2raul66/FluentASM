@@ -59,7 +59,7 @@ public sealed class FasmFormatter
     {
         if (string.IsNullOrEmpty(text))
         {
-            return Array.Empty<TextEdit>();
+            return [];
         }
 
         try
@@ -84,7 +84,7 @@ public sealed class FasmFormatter
         catch (Exception ex)
         {
             ReportException(ex, "FormatDocument", filePath);
-            return Array.Empty<TextEdit>();
+            return [];
         }
     }
 
@@ -97,7 +97,7 @@ public sealed class FasmFormatter
     {
         if (string.IsNullOrEmpty(text))
         {
-            return Array.Empty<TextEdit>();
+            return [];
         }
 
         try
@@ -130,7 +130,7 @@ public sealed class FasmFormatter
         catch (Exception ex)
         {
             ReportException(ex, "FormatRange", filePath);
-            return Array.Empty<TextEdit>();
+            return [];
         }
     }
 
@@ -147,7 +147,7 @@ public sealed class FasmFormatter
     {
         if (string.IsNullOrEmpty(text) || (trigger != '}' && trigger != '>'))
         {
-            return Array.Empty<TextEdit>();
+            return [];
         }
 
         try
@@ -158,7 +158,7 @@ public sealed class FasmFormatter
 
             if (trigger == '}' && !lineText.Contains('}'))
             {
-                return Array.Empty<TextEdit>();
+                return [];
             }
 
             if (trigger == '>' &&
@@ -166,7 +166,7 @@ public sealed class FasmFormatter
             {
                 // Un '>' que no completa '->' (por ejemplo, el cierre de un
                 // genérico) no dispara formateo.
-                return Array.Empty<TextEdit>();
+                return [];
             }
 
             FormattingOptions options = ResolveOptions(filePath);
@@ -187,7 +187,7 @@ public sealed class FasmFormatter
         catch (Exception ex)
         {
             ReportException(ex, "FormatOnType", filePath);
-            return Array.Empty<TextEdit>();
+            return [];
         }
     }
 

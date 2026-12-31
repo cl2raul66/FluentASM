@@ -141,6 +141,12 @@
                     <SolidColorBrush x:Key="CategoryDirectiveBrush" Color="{StaticResource CategoryDirectiveColor}" />
                     <SolidColorBrush x:Key="CategoryLegacyBrush" Color="{StaticResource CategoryLegacyColor}" />
 
+                    <!-- Dimensiones por slot para iconos de IntelliSense (fallback y manual de identidad, Decisión 0049). -->
+                    <x:Double x:Key="IntelliSenseItemIconSize">16</x:Double>
+                    <x:Double x:Key="IntelliSenseChipIconSize">12</x:Double>
+                    <x:Double x:Key="IntelliSenseQuickInfoIconSize">16</x:Double>
+                    <x:Double x:Key="HoverHeaderIconSize">13</x:Double>
+
                     <!-- Colores de resaltado de sintaxis .fasm. -->
                     <Color x:Key="SyntaxKeywordColor">#A13800</Color>
                     <Color x:Key="SyntaxSectionColor">#0067C0</Color>
@@ -289,6 +295,12 @@
                     <SolidColorBrush x:Key="CategoryDirectiveBrush" Color="{StaticResource CategoryDirectiveColor}" />
                     <SolidColorBrush x:Key="CategoryLegacyBrush" Color="{StaticResource CategoryLegacyColor}" />
 
+                    <!-- Dimensiones por slot para iconos de IntelliSense (fallback y manual de identidad, Decisión 0049). -->
+                    <x:Double x:Key="IntelliSenseItemIconSize">16</x:Double>
+                    <x:Double x:Key="IntelliSenseChipIconSize">12</x:Double>
+                    <x:Double x:Key="IntelliSenseQuickInfoIconSize">16</x:Double>
+                    <x:Double x:Key="HoverHeaderIconSize">13</x:Double>
+
                     <!-- Colores de resaltado de sintaxis .fasm. -->
                     <Color x:Key="SyntaxKeywordColor">#A13800</Color>
                     <Color x:Key="SyntaxSectionColor">#0067C0</Color>
@@ -436,6 +448,12 @@
                     <SolidColorBrush x:Key="CategoryContextBrush" Color="{StaticResource CategoryContextColor}" />
                     <SolidColorBrush x:Key="CategoryDirectiveBrush" Color="{StaticResource CategoryDirectiveColor}" />
                     <SolidColorBrush x:Key="CategoryLegacyBrush" Color="{StaticResource CategoryLegacyColor}" />
+
+                    <!-- Dimensiones por slot para iconos de IntelliSense (fallback y manual de identidad, Decisión 0049). -->
+                    <x:Double x:Key="IntelliSenseItemIconSize">16</x:Double>
+                    <x:Double x:Key="IntelliSenseChipIconSize">12</x:Double>
+                    <x:Double x:Key="IntelliSenseQuickInfoIconSize">16</x:Double>
+                    <x:Double x:Key="HoverHeaderIconSize">13</x:Double>
 
                     <!-- Colores de resaltado de sintaxis .fasm. -->
                     <Color x:Key="SyntaxKeywordColor">#A13800</Color>
