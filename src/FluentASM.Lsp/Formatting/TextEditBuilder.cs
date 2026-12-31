@@ -34,7 +34,7 @@ public sealed class TextEditBuilder
     {
         if (edits.Count == 0)
         {
-            return Array.Empty<TextEdit>();
+            return [];
         }
 
         edits.Sort(CompareEdits);

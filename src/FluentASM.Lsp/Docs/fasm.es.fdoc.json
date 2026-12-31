@@ -6,6 +6,12 @@
   "entries": {
     "verb.copy": {
       "summary": "Copia el valor de la fuente al destino. Si la fuente es más angosta que un registro destino, extiende con ceros.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "En x64 emite MOV, MOVZX (8/16→64) o MOV r32 (32→64). No modifica frf salvo copy(defaultValue) (XOR r32, r32).",
       "syntax": "destino.copy(fuente)",
       "examples": [
@@ -20,6 +26,12 @@
     },
     "verb.add": {
       "summary": "Suma aritmética explícita (ADD) o con acarreo (ADC) declarando el destino y las cinco banderas afectadas.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Actualiza CF, OF, SF, ZF, AF y PF. En x64 op1 debe coincidir con dst. Con 'plus frf.carry' exige CF definida.",
       "syntax": "(dst; frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).add(op1 plus op2 [plus frf.carry])",
       "examples": [
@@ -33,6 +45,12 @@
     },
     "verb.compare": {
       "summary": "Compara dos registros calculando op1 - op2 y descartando el resultado numérico.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "No escribe ningún GPR. Define ZF, CF, OF, PF y AF (SF se actualiza físicamente pero no se expone).",
       "syntax": "(frf.zero; frf.carry; frf.overflow; frf.parity; frf.adjust).compare(op1 with op2)",
       "examples": [
@@ -45,11 +63,23 @@
     },
     "verb.exchange": {
       "summary": "Intercambia los valores de dos operandos (XCHG).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "No modifica frf; en x64 con memoria emite bus bloqueado implícito.",
       "syntax": "destino.exchange(fuente)"
     },
     "verb.conditionalCopy": {
       "summary": "Copia la fuente al destino solo si se cumple la condición de bandera indicada (CMOVcc).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Lee las banderas sin modificarlas; la condición debe estar definida.",
       "syntax": "destino.conditionalCopy(fuente if frf.cond)",
       "seeAlso": [
@@ -59,6 +89,12 @@
     },
     "verb.copyBlock": {
       "summary": "Copia de bloque de memoria (REP MOVSB), retirada en Fase 1 junto con la sintaxis de corchetes.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Se rechaza con FASM3026; use copias explícitas con verb.copy.",
       "syntax": "",
       "seeAlso": [
@@ -68,6 +104,12 @@
     },
     "verb.fillBlock": {
       "summary": "Relleno de bloque de memoria (REP STOSB), retirada en Fase 1 junto con la sintaxis de corchetes.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Se rechaza con FASM3026; use asignaciones explícitas con verb.copy.",
       "syntax": "",
       "seeAlso": [
@@ -77,6 +119,12 @@
     },
     "verb.sub": {
       "summary": "Resta aritmética sin acarreo (SUB).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Define las banderas aritméticas de la ALU y actualiza el destino.",
       "syntax": "destino.sub(fuente)",
       "seeAlso": [
@@ -86,6 +134,12 @@
     },
     "verb.subWithBorrow": {
       "summary": "Resta con préstamo (SBB), que descuenta frf.carry además de la fuente.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Exige que frf.carry esté definida; actualiza el destino y las banderas aritméticas.",
       "syntax": "destino.subWithBorrow(fuente)",
       "seeAlso": [
@@ -95,46 +149,100 @@
     },
     "verb.increment": {
       "summary": "Incrementa en uno el operando (INC).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Actualiza banderas aritméticas excepto CF, que conserva.",
       "syntax": "destino.increment()"
     },
     "verb.decrement": {
       "summary": "Decrementa en uno el operando (DEC).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Actualiza banderas aritméticas excepto CF, que conserva.",
       "syntax": "destino.decrement()"
     },
     "verb.negate": {
       "summary": "Calcula el complemento a dos del operando (NEG).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "CF = 1 salvo cuando el operando es cero; actualiza las banderas aritméticas.",
       "syntax": "destino.negate()"
     },
     "verb.multiply": {
       "summary": "Multiplicación ancha sin signo (MUL) con resultado repartido entre dos registros.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "En x64 usa la pareja (gpr2;gpr0) y define CF y OF; los demás bits de frf quedan indefinidos.",
       "syntax": "(gpr2;gpr0).multiply(fuente)"
     },
     "verb.divide": {
       "summary": "División sin signo (DIV) con dividendo ancho repartido entre dos registros.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Define el cociente y el resto en la pareja (gpr2;gpr0); todas las banderas quedan indefinidas.",
       "syntax": "(gpr2;gpr0).divide(fuente)"
     },
     "verb.and": {
       "summary": "AND bit a bit entre destino y fuente.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Define ZF, SF y PF; limpia CF y OF y deja AF indefinida.",
       "syntax": "destino.and(fuente)"
     },
     "verb.or": {
       "summary": "OR bit a bit entre destino y fuente.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Define ZF, SF y PF; limpia CF y OF y deja AF indefinida.",
       "syntax": "destino.or(fuente)"
     },
     "verb.xor": {
       "summary": "XOR bit a bit entre destino y fuente.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Define ZF, SF y PF; limpia CF y OF y deja AF indefinida.",
       "syntax": "destino.xor(fuente)"
     },
     "verb.test": {
       "summary": "AND lógico sin escritura en destino: actualiza ZF y PF, limpia CF y OF a 0 y deja AF indefinida.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "No modifica ningún GPR. La tupla receptora declara frf.zero, frf.parity, frf.carry(0) y frf.overflow(0).",
       "syntax": "(frf.zero; frf.parity; frf.carry(0); frf.overflow(0)).test(value <gpr> mask <gpr|bit:N>)",
       "examples": [
@@ -147,51 +255,111 @@
     },
     "verb.not": {
       "summary": "Invierte todos los bits del operando (NOT).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "No modifica frf.",
       "syntax": "destino.not()"
     },
     "verb.shiftLeft": {
       "summary": "Desplaza los bits del operando a la izquierda (SHL/SAL).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "CF recibe el último bit desplazado; define ZF, SF y PF.",
       "syntax": "destino.shiftLeft(bit:N)"
     },
     "verb.shiftRightLogical": {
       "summary": "Desplaza los bits del operando a la derecha con entradas de cero (SHR).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "CF recibe el último bit desplazado; define ZF, SF y PF.",
       "syntax": "destino.shiftRightLogical(bit:N)"
     },
     "verb.rotateLeft": {
       "summary": "Rota los bits del operando a la izquierda (ROL).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Actualiza CF; OF queda definida para rotaciones de un bit.",
       "syntax": "destino.rotateLeft(bit:N)"
     },
     "verb.rotateRight": {
       "summary": "Rota los bits del operando a la derecha (ROR).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Actualiza CF; OF queda definida para rotaciones de un bit.",
       "syntax": "destino.rotateRight(bit:N)"
     },
     "verb.testBit": {
       "summary": "Comprueba el bit de la posición indicada (BT) y lo refleja en CF.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "No modifica el operando; CF recibe el bit seleccionado.",
       "syntax": "destino.testBit(bit:N)"
     },
     "verb.setBit": {
       "summary": "Pone a 1 el bit de la posición indicada (BTS) y guarda su valor previo en CF.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Escribe un bit en el operando y actualiza CF.",
       "syntax": "destino.setBit(bit:N)"
     },
     "verb.clearBit": {
       "summary": "Pone a 0 el bit de la posición indicada (BTR) y guarda su valor previo en CF.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Escribe un bit en el operando y actualiza CF.",
       "syntax": "destino.clearBit(bit:N)"
     },
     "verb.toggleBit": {
       "summary": "Invierte el bit de la posición indicada (BTC) y guarda su valor previo en CF.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Escribe un bit en el operando y actualiza CF.",
       "syntax": "destino.toggleBit(bit:N)"
     },
     "verb.bitExtract": {
       "summary": "Extrae un campo de N bits desde una posición dinámica (SHRX + MOVZX, BMI2).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Emite SHRX siempre disponible en el target estándar; el destino se extiende con ceros.",
       "syntax": "destino.bitExtract<bit:N>(from origen control posicion)",
       "examples": [
@@ -200,6 +368,12 @@
     },
     "verb.push": {
       "summary": "Apila un operando en la pila (PUSH), decrementando gpr4 (RSP).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Modifica gpr4; no modifica frf. Debe equilibrarse con verb.pop antes del retorno.",
       "syntax": "Stack.push(operando)",
       "seeAlso": [
@@ -209,6 +383,12 @@
     },
     "verb.pop": {
       "summary": "Desapila un valor hacia un registro o frf (POP), incrementando gpr4 (RSP).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Modifica gpr4 y el destino; no modifica banderas salvo que el destino sea frf.",
       "syntax": "destino.pop(Stack)",
       "seeAlso": [
@@ -218,16 +398,34 @@
     },
     "verb.reserve": {
       "summary": "Reserva espacio en la pila restando del puntero gpr4 (SUB RSP).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Modifica gpr4 y deja las banderas aritméticas indefinidas; la pila debe quedar alineada a 16 bytes.",
       "syntax": "Stack.reserve(byte:N)"
     },
     "verb.release": {
       "summary": "Libera espacio en la pila sumando al puntero gpr4 (ADD RSP).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Modifica gpr4 y deja las banderas aritméticas indefinidas.",
       "syntax": "Stack.release(byte:N)"
     },
     "verb.flowJump": {
       "summary": "Salto de flujo incondicional o condicional a una etiqueta local (JMP/Jcc).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Modifica ipr; con 'if' exige una condición de bandera definida.",
       "syntax": "ipr.flowJump(@etiqueta [if frf.cond])",
       "seeAlso": [
@@ -237,6 +435,12 @@
     },
     "verb.flowCall": {
       "summary": "Llama a una rutina declarando entradas y salida (CALL).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Modifica ipr y gpr4; invalida los registros volátiles y deja todas las banderas indefinidas.",
       "syntax": "ipr.flowCall(c -> c.target(...).inputs(...).output(...))",
       "seeAlso": [
@@ -246,11 +450,23 @@
     },
     "verb.flowStackJump": {
       "summary": "Retorna de la rutina actual (RET) usando la dirección apilada.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Modifica ipr y gpr4; cierra explícitamente la rutina.",
       "syntax": "ipr.flowStackJump()"
     },
     "verb.flowLoop": {
       "summary": "Bucle con contador completo gpr1 (LOOP) que exige la tupla de efectos (ipr; gpr1.decrement).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Decrementa gpr1 de 64 bits (REX.W) y salta mientras no sea cero; no modifica frf. Requiere gpr1 cargado (FASM5006).",
       "syntax": "(ipr; gpr1.decrement).flowLoop(@etiqueta)",
       "seeAlso": [
@@ -260,21 +476,45 @@
     },
     "verb.noOperation": {
       "summary": "Operación nula (NOP), sin efectos sobre registros ni banderas.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "No modifica ningún estado de la CPU.",
       "syntax": "cpu.noOperation()"
     },
     "verb.pause": {
       "summary": "Pausa eficiente para bucles de espera (PAUSE / F3 90).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "No modifica registros ni banderas; reduce el consumo en spin-locks.",
       "syntax": "cpu.pause()"
     },
     "verb.halt": {
       "summary": "Detiene la CPU hasta la siguiente interrupción (HLT).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "No modifica registros ni banderas.",
       "syntax": "cpu.halt()"
     },
     "verb.outputIO": {
       "summary": "Escribe un valor en un puerto de E/S (OUT) declarando dirección y dato sin MOV DX oculto.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "La dirección admite gpr2:16 (DX) o un puerto de 1 byte en inmediato imm8; el dato admite gpr0:8/16/32. No modifica frf ni gpr2.",
       "syntax": "port.outputIO(address gpr2:16 | port.<1B> value gpr0:8|16|32)",
       "examples": [
@@ -287,6 +527,12 @@
     },
     "verb.inputIO": {
       "summary": "Lee un valor desde un puerto de E/S (IN) declarando dirección y acumulador sin MOV DX oculto.",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "La dirección admite gpr2:16 (DX) o un puerto de 1 byte en inmediato imm8; el destino es gpr0:8/16/32. No modifica frf ni gpr2.",
       "syntax": "port.inputIO(address gpr2:16 | port.<1B> into gpr0:8|16|32)",
       "seeAlso": [
@@ -296,6 +542,12 @@
     },
     "verb.carry": {
       "summary": "Fija, limpia o invierte frf.carry (STC/CLC/CMC).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Modifica únicamente CF.",
       "syntax": "frf.carry(1 | 0 | not)",
       "seeAlso": [
@@ -304,6 +556,12 @@
     },
     "verb.interrupt": {
       "summary": "Habilita o deshabilita interrupciones modificando frf.interrupt (CLI/STI).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Modifica únicamente IF.",
       "syntax": "frf.interrupt(1 | 0)",
       "seeAlso": [
@@ -312,6 +570,12 @@
     },
     "verb.direction": {
       "summary": "Fija el sentido de los bloques modificando frf.direction (CLD/STD).",
+      "visual": {
+        "iconId": "ic_fluent_code_20_regular",
+        "colorKey": "CategoryVerbBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Modifica únicamente DF (0=adelante, 1=atrás).",
       "syntax": "frf.direction(1 | 0)",
       "seeAlso": [
@@ -320,6 +584,12 @@
     },
     "reg.gpr0": {
       "summary": "Registro general 0 (RAX): retorno principal y acumulador en multiply/divide; volátil.",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64 reemplaza los 64 bits; :32 pone a cero bits 32-63 (zero-extend); :16, :8 y :8..15 conservan los bits superiores (merge).",
       "syntax": "gpr0 | gpr0:32 | gpr0:16 | gpr0:8 | gpr0:8..15",
       "seeAlso": [
@@ -329,6 +599,12 @@
     },
     "reg.gpr1": {
       "summary": "Registro general 1 (RCX): entrada 1 y contador de flowLoop (gpr1 completo, 64 bits); volátil.",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64 reemplaza los 64 bits; :32 zero-extend; :16, :8 y :8..15 merge. Debe cargarse antes de flowLoop (FASM5006).",
       "syntax": "gpr1 | gpr1:32 | gpr1:16 | gpr1:8 | gpr1:8..15",
       "seeAlso": [
@@ -338,6 +614,12 @@
     },
     "reg.gpr2": {
       "summary": "Registro general 2 (RDX): entrada 2, parte alta en multiply/divide y registro de dirección (DX) para puertos de 2 bytes; volátil.",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64 reemplaza los 64 bits; :32 zero-extend; :16, :8 y :8..15 merge. Cargar la dirección con gpr2.copy(port.X).",
       "syntax": "gpr2 | gpr2:32 | gpr2:16 | gpr2:8 | gpr2:8..15",
       "seeAlso": [
@@ -347,11 +629,23 @@
     },
     "reg.gpr3": {
       "summary": "Registro general 3 (RBX): preservado por el llamado (callee-saved).",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64 reemplaza los 64 bits; :32 zero-extend; :16, :8 y :8..15 merge.",
       "syntax": "gpr3 | gpr3:32 | gpr3:16 | gpr3:8 | gpr3:8..15"
     },
     "reg.gpr4": {
       "summary": "Registro general 4 (RSP): puntero de pila (Stack); no usable como índice SIB.",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64, :32, :16 y :8; no admite :8..15. Se manipula mediante Stack.push/pop/reserve/release.",
       "syntax": "gpr4 | gpr4:32 | gpr4:16 | gpr4:8",
       "seeAlso": [
@@ -361,26 +655,56 @@
     },
     "reg.gpr5": {
       "summary": "Registro general 5 (RBP): puntero de marco, preservado (callee-saved).",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64, :32, :16 y :8; no admite :8..15.",
       "syntax": "gpr5 | gpr5:32 | gpr5:16 | gpr5:8"
     },
     "reg.gpr6": {
       "summary": "Registro general 6 (RSI): preservado por el llamado (callee-saved).",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64, :32, :16 y :8; no admite :8..15.",
       "syntax": "gpr6 | gpr6:32 | gpr6:16 | gpr6:8"
     },
     "reg.gpr7": {
       "summary": "Registro general 7 (RDI): preservado por el llamado (callee-saved).",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64, :32, :16 y :8; no admite :8..15.",
       "syntax": "gpr7 | gpr7:32 | gpr7:16 | gpr7:8"
     },
     "reg.gpr8": {
       "summary": "Registro general 8 (R8): entrada 3; volátil.",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64, :32, :16 y :8; no admite :8..15.",
       "syntax": "gpr8 | gpr8:32 | gpr8:16 | gpr8:8"
     },
     "reg.gpr9": {
       "summary": "Registro general 9 (R9): entrada 4; volátil.",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64, :32, :16 y :8; no admite :8..15.",
       "syntax": "gpr9 | gpr9:32 | gpr9:16 | gpr9:8",
       "seeAlso": [
@@ -389,36 +713,78 @@
     },
     "reg.gpr10": {
       "summary": "Registro general 10 (R10): volátil.",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64, :32, :16 y :8; no admite :8..15.",
       "syntax": "gpr10 | gpr10:32 | gpr10:16 | gpr10:8"
     },
     "reg.gpr11": {
       "summary": "Registro general 11 (R11): volátil.",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64, :32, :16 y :8; no admite :8..15.",
       "syntax": "gpr11 | gpr11:32 | gpr11:16 | gpr11:8"
     },
     "reg.gpr12": {
       "summary": "Registro general 12 (R12): preservado por el llamado (callee-saved).",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64, :32, :16 y :8; no admite :8..15.",
       "syntax": "gpr12 | gpr12:32 | gpr12:16 | gpr12:8"
     },
     "reg.gpr13": {
       "summary": "Registro general 13 (R13): preservado por el llamado (callee-saved).",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64, :32, :16 y :8; no admite :8..15.",
       "syntax": "gpr13 | gpr13:32 | gpr13:16 | gpr13:8"
     },
     "reg.gpr14": {
       "summary": "Registro general 14 (R14): preservado por el llamado (callee-saved).",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64, :32, :16 y :8; no admite :8..15.",
       "syntax": "gpr14 | gpr14:32 | gpr14:16 | gpr14:8"
     },
     "reg.gpr15": {
       "summary": "Registro general 15 (R15): preservado por el llamado (callee-saved).",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "64 bits. Porciones: :64, :32, :16 y :8; no admite :8..15.",
       "syntax": "gpr15 | gpr15:32 | gpr15:16 | gpr15:8"
     },
     "unit.frf": {
       "summary": "Registro de banderas (RFLAGS): estado de la ALU y control de CPU.",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Sus miembros (frf.zero, frf.carry, frf.overflow, frf.parity, frf.adjust, frf.interrupt, frf.direction) se declaran explícitamente como receptores o condiciones.",
       "syntax": "frf.<bandera>",
       "seeAlso": [
@@ -429,6 +795,12 @@
     },
     "unit.ipr": {
       "summary": "Puntero de instrucción (RIP): controla el flujo del programa.",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Se modifica con verbos de flujo (flowJump, flowCall, flowStackJump, flowLoop); el acceso directo con copy está prohibido (FASM3060).",
       "syntax": "ipr.flowJump(@etiqueta) | ipr.current",
       "seeAlso": [
@@ -439,6 +811,12 @@
     },
     "unit.Stack": {
       "summary": "Pila sobre gpr4 (RSP), con operaciones explícitas de apilado y reserva.",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Los desplazamientos de gpr4 deben equilibrarse dentro de cada rutina y mantenerse alineados a 16 bytes en las llamadas.",
       "syntax": "Stack.push(...) | Stack.pop(...) | Stack.reserve(byte:N) | Stack.release(byte:N)",
       "seeAlso": [
@@ -449,6 +827,12 @@
     },
     "unit.cpu": {
       "summary": "Unidad de control de máquina: operaciones sin estado del programa.",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Agrupa noOperation, pause y halt; ninguna modifica registros generales ni frf.",
       "syntax": "cpu.noOperation() | cpu.pause() | cpu.halt()",
       "seeAlso": [
@@ -458,6 +842,12 @@
     },
     "unit.port": {
       "summary": "Espacio de E/S de 16 bits con catálogo tipado por ancho.",
+      "visual": {
+        "iconId": "ic_fluent_braces_variable_20_regular",
+        "colorKey": "CategoryRegisterBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Los puertos de 1 byte (0x00-0xFF) admiten dirección inmediata imm8; los de 2 bytes solo se direccionan con gpr2:16 (DX) previa carga con copy.",
       "syntax": "port.<nombre> | port.outputIO(...) | port.inputIO(...)",
       "seeAlso": [
@@ -468,6 +858,12 @@
     },
     "flag.frf.zero": {
       "summary": "Resultado igual a cero (ZF).",
+      "visual": {
+        "iconId": "ic_fluent_flag_20_regular",
+        "colorKey": "CategoryFlagBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Bit 6 de RFLAGS. Definida por la mayoría de operaciones ALU, compare y test.",
       "seeAlso": [
         "unit.frf",
@@ -476,6 +872,12 @@
     },
     "flag.frf.carry": {
       "summary": "Acarreo / préstamo sin signo (CF).",
+      "visual": {
+        "iconId": "ic_fluent_flag_20_regular",
+        "colorKey": "CategoryFlagBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Bit 0 de RFLAGS. Actualizada por add, sub, compare, desplazamientos, rotaciones, operaciones de bit y frf.carry(...).",
       "seeAlso": [
         "unit.frf",
@@ -484,6 +886,12 @@
     },
     "flag.frf.parity": {
       "summary": "Paridad par del byte bajo (PF).",
+      "visual": {
+        "iconId": "ic_fluent_flag_20_regular",
+        "colorKey": "CategoryFlagBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Bit 2 de RFLAGS. Definida por las operaciones ALU estándar y test.",
       "seeAlso": [
         "unit.frf"
@@ -491,6 +899,12 @@
     },
     "flag.frf.adjust": {
       "summary": "Acarreo auxiliar BCD (AF).",
+      "visual": {
+        "iconId": "ic_fluent_flag_20_regular",
+        "colorKey": "CategoryFlagBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Bit 4 de RFLAGS. Definida por add, sub y compare; test la deja indefinida.",
       "seeAlso": [
         "unit.frf",
@@ -499,6 +913,12 @@
     },
     "flag.frf.interrupt": {
       "summary": "Habilitación de interrupciones (IF).",
+      "visual": {
+        "iconId": "ic_fluent_flag_20_regular",
+        "colorKey": "CategoryFlagBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Bit 9 de RFLAGS. Modificada únicamente por frf.interrupt(1 | 0).",
       "seeAlso": [
         "verb.interrupt"
@@ -506,6 +926,12 @@
     },
     "flag.frf.direction": {
       "summary": "Dirección de bloques (DF: 0=adelante, 1=atrás).",
+      "visual": {
+        "iconId": "ic_fluent_flag_20_regular",
+        "colorKey": "CategoryFlagBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Bit 10 de RFLAGS. Modificada únicamente por frf.direction(1 | 0).",
       "seeAlso": [
         "verb.direction"
@@ -513,6 +939,12 @@
     },
     "flag.frf.overflow": {
       "summary": "Desbordamiento con signo (OF).",
+      "visual": {
+        "iconId": "ic_fluent_flag_20_regular",
+        "colorKey": "CategoryFlagBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Bit 11 de RFLAGS. Definida por add, sub, compare y multiply*; limpiada a 0 por test.",
       "seeAlso": [
         "unit.frf",
@@ -521,6 +953,12 @@
     },
     "flag.frf.below": {
       "summary": "Alias legible para frf.carry (CF = 1): destino por debajo en comparación sin signo.",
+      "visual": {
+        "iconId": "ic_fluent_flag_20_regular",
+        "colorKey": "CategoryFlagBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Evalúa CF = 1.",
       "seeAlso": [
         "flag.frf.carry",
@@ -529,6 +967,12 @@
     },
     "flag.frf.aboveOrEqual": {
       "summary": "Alias legible para not frf.carry (CF = 0): destino por encima o igual sin signo.",
+      "visual": {
+        "iconId": "ic_fluent_flag_20_regular",
+        "colorKey": "CategoryFlagBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Evalúa CF = 0.",
       "seeAlso": [
         "flag.frf.carry"
@@ -536,6 +980,12 @@
     },
     "flag.frf.equal": {
       "summary": "Alias legible para frf.zero (ZF = 1).",
+      "visual": {
+        "iconId": "ic_fluent_flag_20_regular",
+        "colorKey": "CategoryFlagBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Evalúa ZF = 1.",
       "seeAlso": [
         "flag.frf.zero"
@@ -543,6 +993,12 @@
     },
     "flag.frf.notEqual": {
       "summary": "Alias legible para not frf.zero (ZF = 0).",
+      "visual": {
+        "iconId": "ic_fluent_flag_20_regular",
+        "colorKey": "CategoryFlagBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Evalúa ZF = 0.",
       "seeAlso": [
         "flag.frf.zero"
@@ -550,6 +1006,12 @@
     },
     "flag.frf.belowOrEqual": {
       "summary": "Alias legible para frf.carry or frf.zero (CF = 1 o ZF = 1).",
+      "visual": {
+        "iconId": "ic_fluent_flag_20_regular",
+        "colorKey": "CategoryFlagBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Evalúa CF = 1 o ZF = 1.",
       "seeAlso": [
         "flag.frf.carry",
@@ -558,6 +1020,12 @@
     },
     "flag.frf.above": {
       "summary": "Alias legible para not frf.carry and not frf.zero (CF = 0 y ZF = 0).",
+      "visual": {
+        "iconId": "ic_fluent_flag_20_regular",
+        "colorKey": "CategoryFlagBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Evalúa CF = 0 y ZF = 0.",
       "seeAlso": [
         "flag.frf.carry",
@@ -566,6 +1034,12 @@
     },
     "port.com1": {
       "summary": "Puerto serie COM1 (0x03F8), de 2 bytes de dirección.",
+      "visual": {
+        "iconId": "ic_fluent_plug_disconnected_20_regular",
+        "colorKey": "CategoryPortBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Requiere cargarse previamente en gpr2 (DX) y usarse con port.outputIO o port.inputIO.",
       "syntax": "gpr2.copy(port.com1)",
       "examples": [
@@ -578,6 +1052,12 @@
     },
     "port.com2": {
       "summary": "Puerto serie COM2 (0x02F8), de 2 bytes de dirección.",
+      "visual": {
+        "iconId": "ic_fluent_plug_disconnected_20_regular",
+        "colorKey": "CategoryPortBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Requiere cargarse previamente en gpr2 (DX) y usarse con port.outputIO o port.inputIO.",
       "syntax": "gpr2.copy(port.com2)",
       "seeAlso": [
@@ -586,197 +1066,473 @@
     },
     "port.pic1": {
       "summary": "PIC maestro (0x0020), comando/estado de interrupciones, de 1 byte.",
+      "visual": {
+        "iconId": "ic_fluent_plug_disconnected_20_regular",
+        "colorKey": "CategoryPortBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cabe en el inmediato imm8: admite address directo en port.outputIO/port.inputIO.",
       "syntax": "port.outputIO(address port.pic1 value gpr0:8)"
     },
     "port.pic1Data": {
       "summary": "PIC maestro (0x0021), dato de interrupciones, de 1 byte.",
+      "visual": {
+        "iconId": "ic_fluent_plug_disconnected_20_regular",
+        "colorKey": "CategoryPortBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cabe en el inmediato imm8: admite address directo.",
       "syntax": "port.outputIO(address port.pic1Data value gpr0:8)"
     },
     "port.pitChannel0": {
       "summary": "PIT contador 0 (0x0040), dato del temporizador, de 1 byte.",
+      "visual": {
+        "iconId": "ic_fluent_plug_disconnected_20_regular",
+        "colorKey": "CategoryPortBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cabe en el inmediato imm8: admite address directo.",
       "syntax": "port.outputIO(address port.pitChannel0 value gpr0:8)"
     },
     "port.pitCommand": {
       "summary": "PIT (0x0043), comando de modo de contador, de 1 byte.",
+      "visual": {
+        "iconId": "ic_fluent_plug_disconnected_20_regular",
+        "colorKey": "CategoryPortBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cabe en el inmediato imm8: admite address directo.",
       "syntax": "port.outputIO(address port.pitCommand value gpr0:8)"
     },
     "port.ps2Data": {
       "summary": "Controladora PS/2 (0x0060), dato de teclado, de 1 byte.",
+      "visual": {
+        "iconId": "ic_fluent_plug_disconnected_20_regular",
+        "colorKey": "CategoryPortBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cabe en el inmediato imm8: admite address directo.",
       "syntax": "port.inputIO(address port.ps2Data into gpr0:8)"
     },
     "port.ps2Status": {
       "summary": "Controladora PS/2 (0x0064), estado/entrada, de 1 byte.",
+      "visual": {
+        "iconId": "ic_fluent_plug_disconnected_20_regular",
+        "colorKey": "CategoryPortBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cabe en el inmediato imm8: admite address directo.",
       "syntax": "port.inputIO(address port.ps2Status into gpr0:8)"
     },
     "port.cmosAddr": {
       "summary": "CMOS/RTC (0x0070), índice de registro, de 1 byte.",
+      "visual": {
+        "iconId": "ic_fluent_plug_disconnected_20_regular",
+        "colorKey": "CategoryPortBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cabe en el inmediato imm8: admite address directo.",
       "syntax": "port.outputIO(address port.cmosAddr value gpr0:8)"
     },
     "port.cmosData": {
       "summary": "CMOS/RTC (0x0071), dato de registro, de 1 byte.",
+      "visual": {
+        "iconId": "ic_fluent_plug_disconnected_20_regular",
+        "colorKey": "CategoryPortBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cabe en el inmediato imm8: admite address directo.",
       "syntax": "port.inputIO(address port.cmosData into gpr0:8)"
     },
     "port.postDebug": {
       "summary": "Puerto de depuración POST (0x0080), código de arranque, de 1 byte.",
+      "visual": {
+        "iconId": "ic_fluent_plug_disconnected_20_regular",
+        "colorKey": "CategoryPortBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cabe en el inmediato imm8: admite address directo.",
       "syntax": "port.outputIO(address port.postDebug value gpr0:8)"
     },
     "port.pic2": {
       "summary": "PIC esclavo (0x00A0), comando/estado de interrupciones, de 1 byte.",
+      "visual": {
+        "iconId": "ic_fluent_plug_disconnected_20_regular",
+        "colorKey": "CategoryPortBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cabe en el inmediato imm8: admite address directo.",
       "syntax": "port.outputIO(address port.pic2 value gpr0:8)"
     },
     "port.pic2Data": {
       "summary": "PIC esclavo (0x00A1), dato de interrupciones, de 1 byte.",
+      "visual": {
+        "iconId": "ic_fluent_plug_disconnected_20_regular",
+        "colorKey": "CategoryPortBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cabe en el inmediato imm8: admite address directo.",
       "syntax": "port.outputIO(address port.pic2Data value gpr0:8)"
     },
     "diag.FASM1001": {
       "summary": "Carácter que no pertenece al lenguaje.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Elimine el carácter o utilice un comentario o cadena válida."
     },
     "diag.FASM1002": {
       "summary": "Comentario de bloque /* ... */ sin cerrar.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cierre el bloque con */ antes del final del archivo."
     },
     "diag.FASM1003": {
       "summary": "Cadena de texto sin comilla de cierre.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cierre la cadena con la comilla correspondiente."
     },
     "diag.FASM1004": {
       "summary": "Secuencia de escape desconocida o incompleta dentro de una cadena.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use una secuencia de escape válida."
     },
     "diag.FASM1005": {
       "summary": "Literal numérico mal formado o fuera de rango.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Revise separadores y el rango representable de la magnitud."
     },
     "diag.FASM1006": {
       "summary": "Etiqueta local @nombre sin un nombre válido.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Escriba @ seguido de un identificador válido."
     },
     "diag.FASM1101": {
       "summary": "Token inesperado o ausente en una construcción fluida.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Complete la construcción siguiendo la sintaxis canónica."
     },
     "diag.FASM1102": {
       "summary": "Flujo type-state incompleto o fuera de orden.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Respete el orden de secciones y constructores del flujo fluido."
     },
     "diag.FASM1103": {
       "summary": "Definición de datos inválida dentro de .data(...).",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use dt.define<byte:N>(d -> d.id(nombre)...) con capacidad explícita."
     },
     "diag.FASM1104": {
       "summary": "Definición de rutina inválida dentro de .execute(...).",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use ex.routines(rt -> { rt.define(...) })."
     },
     "diag.FASM1105": {
       "summary": "Sentencia o expresión fluida no reconocida.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Revise el receptor, el verbo y los argumentos."
     },
     "diag.FASM1106": {
       "summary": "Firma de d.run(...) o lista de parámetros inválida.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Declare hasta cuatro entradas tipadas con magnitud física."
     },
     "diag.FASM1107": {
       "summary": "Operando de memoria o expresión de dirección inválida.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use las formas de dirección admitidas por el lenguaje."
     },
     "diag.FASM1108": {
       "summary": "Condición de if inválida.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use una bandera o combinación de banderas de frf definida."
     },
     "diag.FASM2001": {
       "summary": "El archivo .fproj indicado no existe en disco.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Compruebe la ruta del manifiesto de proyecto."
     },
     "diag.FASM2002": {
       "summary": "Línea de .fproj con sintaxis inválida, valor vacío o clave desconocida.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use claves y valores válidos según el formato .fproj v1."
     },
     "diag.FASM2003": {
       "summary": "Falta un campo obligatorio en el .fproj.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Declaración todos los campos requeridos del manifiesto."
     },
     "diag.FASM2004": {
       "summary": "Campo de valor único repetido en el .fproj o archivo fuente duplicado.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cada clave y cada fuente deben aparecer una sola vez."
     },
     "diag.FASM2005": {
       "summary": "Arquitectura destino no soportada en Fase 1 (solo x64).",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Declare target x64."
     },
     "diag.FASM2006": {
       "summary": "Identificador de proyecto o punto de entrada inválido.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use un identificador válido y coherente con el nombre del proyecto."
     },
     "diag.FASM2007": {
       "summary": "Dato literal prohibido escrito dentro de .execute(...).",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Los datos duros pertenecen a .data; en .execute use símbolos declarados."
     },
     "diag.FASM2008": {
       "summary": "Un archivo fuente declarado en el .fproj no existe en disco.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Compruebe las rutas de source declaradas en el manifiesto."
     },
     "diag.FASM2009": {
       "summary": "El nombre del proyecto no coincide con el nombre del archivo .fproj.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Renombre el archivo o ajuste la clave name del manifiesto."
     },
     "diag.FASM2010": {
       "summary": "Símbolo, rutina, parámetro o etiqueta duplicado.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cada nombre debe ser único en su ámbito."
     },
     "diag.FASM2011": {
       "summary": "El payload declarado en .value(...) no cabe en la capacidad del símbolo.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Aumente la magnitud de dt.define<byte:N> o acorte el dato."
     },
     "diag.FASM2013": {
       "summary": "Referencia a un símbolo o etiqueta que no existe en su ámbito.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Declare el símbolo o corrija el nombre."
     },
     "diag.FASM2015": {
       "summary": "Una rutina declara más de cuatro parámetros de entrada.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Reduzca los parámetros o agrúpelos en un símbolo de datos."
     },
     "diag.FASM2016": {
       "summary": "Parámetro de d.run(...) sin capacidad física declarada.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Declare cada entrada con su magnitud, por ejemplo arg1<byte:8>."
     },
     "diag.FASM2017": {
       "summary": "Valor desconocido en la clave kind del .fproj.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use un valor kind admitido por el manifiesto."
     },
     "diag.FASM2018": {
       "summary": "Valor de datos con forma no admitida (solo entero, cadena o defaultValue).",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use un entero, una cadena o defaultValue en d.value(...)."
     },
     "diag.FASM2019": {
       "summary": "Identificador reservado por el modelo físico usado como símbolo de usuario.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Elija otro nombre para el símbolo o la etiqueta."
     },
     "diag.FASM2020": {
       "summary": "Una parte declara entryPoint u output propios.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "El punto de entrada y la salida pertenecen al manifiesto del proyecto, no a las partes."
     },
     "diag.FASM2021": {
       "summary": "Miembro no admitido sobre un símbolo de .data o forma incorrecta de .address/.value/.value.length.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use .address o .value.length solo como fuente admitida de copy y .value para el dato declarado."
     },
     "diag.FASM3002": {
       "summary": "Conflicto entre gprN:8..15 y gprM:8 con prefijo REX en la misma instrucción.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "REX desactiva los registros de byte alto AH/CH/DH/BH; no mezcle :8..15 con operandos que exijan REX."
     },
     "diag.FASM3012": {
       "summary": "Uso de un nombre o verbo legacy prohibido.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Usa siempre los nombres canónicos en minúsculas/camelCase y las tuplas explícitas de frf cuando correspondan.",
       "syntax": "",
       "examples": [],
@@ -787,106 +1543,262 @@
     },
     "diag.FASM3013": {
       "summary": "Índice de gpr fuera del rango 0–15.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Los registros generales van de gpr0 a gpr15."
     },
     "diag.FASM3014": {
       "summary": "Porción de registro desconocida.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use :64, :32, :16, :8 o :8..15 según el registro."
     },
     "diag.FASM3015": {
       "summary": "Porción :8..15 usada en un registro que no la posee (gpr4–gpr15).",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": ":8..15 solo existe en gpr0–gpr3."
     },
     "diag.FASM3020": {
       "summary": "Se esperaba una magnitud en bytes y se recibió una en bits.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use byte:N para memoria, pila y alineaciones."
     },
     "diag.FASM3021": {
       "summary": "Se esperaba una magnitud en bits y se recibió una en bytes.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use bit:N para anchos, inmediatos y desplazamientos."
     },
     "diag.FASM3022": {
       "summary": "Ancho incompatible entre receptor, fuente y capacidad de memoria.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Ajuste las porciones y la capacidad byte:N para que coincidan."
     },
     "diag.FASM3023": {
       "summary": "Falta la capacidad explícita byte:N en un acceso a memoria por registro.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Sintaxis retirada con corchetes; use los miembros declarados del símbolo."
     },
     "diag.FASM3024": {
       "summary": "Magnitud mal formada, vacía o fuera de rango.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Revise el valor N y el rango de la unidad bit/byte."
     },
     "diag.FASM3025": {
       "summary": "Receptor de retorno de rutina inválido.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Declare d.returns(gprN) con un registro general válido."
     },
     "diag.FASM3026": {
       "summary": "Sintaxis retirada con corchetes ([operando] o Port[...]).",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use la sintaxis canónica sin corchetes del lenguaje."
     },
     "diag.FASM3027": {
       "summary": "Posición o rango sobre un símbolo de .data fuera de su capacidad declarada.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Respete la capacidad byte:N del símbolo."
     },
     "diag.FASM3060": {
       "summary": "Acceso directo inválido a ipr con .copy.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "El puntero de instrucción solo cambia mediante verbos de flujo."
     },
     "diag.FASM4001": {
       "summary": "Verbo no válido para el tipo de receptor o tupla de efectos.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use el receptor canónico y la tupla exacta que exige cada verbo (por ejemplo add, compare, test, flowLoop)."
     },
     "diag.FASM4002": {
       "summary": "Escala de direccionamiento inválida (solo 1, 2, 4 u 8).",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Use una escala de memoria de 1, 2, 4 u 8 bytes."
     },
     "diag.FASM4003": {
       "summary": "gpr4 usado como índice en direccionamiento SIB.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "gpr4 es el puntero de pila (Stack) y no puede usarse como índice SIB."
     },
     "diag.FASM4005": {
       "summary": "Número de argumentos incorrecto para el verbo.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Respete la aridad declarada en la firma del verbo."
     },
     "diag.FASM4012": {
       "summary": "Lectura de una bandera de frf dejada indefinida por la instrucción previa.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Defina la bandera antes de leerla o use un verbo que la declare explícitamente en tupla."
     },
     "diag.FASM4022": {
       "summary": "Referencia relativa (rel8/rel32) cuyo destino no cabe en su hueco.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Acorte la distancia al destino o restructure el salto."
     },
     "diag.FASM4026": {
       "summary": "Copia directa memoria → memoria con .copy(...).",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cargue el dato en un registro y escríbalo después con otra copia."
     },
     "diag.FASM5001": {
       "summary": "El destino de ipr.flowCall(...) no existe.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Declare la rutina o corrija el objetivo de la llamada."
     },
     "diag.FASM5002": {
       "summary": "Contrato de ipr.flowCall(...) desajustado con la rutina destino.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Haga coincidir entradas, magnitudes y retorno con la firma de la rutina."
     },
     "diag.FASM5003": {
       "summary": "Lectura de un registro invalidado lógicamente tras ipr.flowCall(...).",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Recargue el registro después de la llamada o use un registro preservado."
     },
     "diag.FASM5004": {
       "summary": "Balance de pila incorrecto (push/pop/reserve/release).",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Compense cada apilado y reserva antes de retornar."
     },
     "diag.FASM5005": {
       "summary": "La rutina no cierra explícitamente con ipr.flowStackJump() o cpu.halt().",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cierre la rutina con un retorno o una detención explícita."
     },
     "diag.FASM5006": {
       "summary": "Entrada de ipr.flowCall(...) o contador de flowLoop usada antes de ser cargada.",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Cargue la entrada en el registro físico asignado antes de usarla o llamar."
     },
     "diag.FASM5007": {
       "summary": "Pila desalineada a 16 bytes en el momento de ipr.flowCall(...).",
+      "visual": {
+        "iconId": "ic_fluent_error_circle_20_regular",
+        "colorKey": "CategoryDiagnosticBrush",
+        "recommendedSizeDip": 16,
+        "minSizeDip": 12
+      },
       "physics": "Ajuste reserve/release para mantener RSP alineado a 16 bytes antes de la llamada."
     }
   }

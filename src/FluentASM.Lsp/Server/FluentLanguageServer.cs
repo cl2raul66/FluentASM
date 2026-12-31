@@ -128,7 +128,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         }
         catch (OperationCanceledException)
         {
-            return Array.Empty<LspDiagnostic>();
+            return [];
         }
     }
 
@@ -141,7 +141,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         }
         catch (OperationCanceledException)
         {
-            return Array.Empty<HighlightToken>();
+            return [];
         }
     }
 
@@ -152,17 +152,17 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         {
             DocumentSnapshot? snapshot = store.GetSnapshot(uri);
             return snapshot is null
-                ? Array.Empty<TextEdit>()
+                ? []
                 : formatter.FormatDocument(snapshot.Text, ResolveFormattingPath(uri));
         }
         catch (OperationCanceledException)
         {
-            return Array.Empty<TextEdit>();
+            return [];
         }
         catch (Exception ex)
         {
             incidents?.RecordException(ex, "FluentLanguageServer.FormatDocument", uri);
-            return Array.Empty<TextEdit>();
+            return [];
         }
     }
 
@@ -173,17 +173,17 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         {
             DocumentSnapshot? snapshot = store.GetSnapshot(uri);
             return snapshot is null
-                ? Array.Empty<TextEdit>()
+                ? []
                 : formatter.FormatRange(snapshot.Text, ResolveFormattingPath(uri), range);
         }
         catch (OperationCanceledException)
         {
-            return Array.Empty<TextEdit>();
+            return [];
         }
         catch (Exception ex)
         {
             incidents?.RecordException(ex, "FluentLanguageServer.FormatRange", uri);
-            return Array.Empty<TextEdit>();
+            return [];
         }
     }
 
@@ -194,17 +194,17 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         {
             DocumentSnapshot? snapshot = store.GetSnapshot(uri);
             return snapshot is null
-                ? Array.Empty<TextEdit>()
+                ? []
                 : formatter.FormatOnType(snapshot.Text, ResolveFormattingPath(uri), position, trigger);
         }
         catch (OperationCanceledException)
         {
-            return Array.Empty<TextEdit>();
+            return [];
         }
         catch (Exception ex)
         {
             incidents?.RecordException(ex, "FluentLanguageServer.FormatOnType", uri);
-            return Array.Empty<TextEdit>();
+            return [];
         }
     }
 
@@ -245,7 +245,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
     /// <inheritdoc />
     public LanguageCapabilities GetCapabilities() =>
-        new([ '.', '@', '[', '<' ]);
+        new(['.', '@', '[', '<']);
 
     /// <inheritdoc />
     public CompletionList GetCompletions(string uri, Position position, CancellationToken cancellationToken = default)
@@ -274,7 +274,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
     private static CompletionList CreateEmptyCompletionList(Position position) =>
         new(
             IsIncomplete: false,
-            Items: Array.Empty<LspCompletionItem>(),
+            Items: [],
             ReplaceRange: null,
             Context: "Raíz",
             Caret: position,
@@ -307,6 +307,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             Detail = summary ?? item.Detail,
             Documentation = MarkupContent.Markdown(docs.Format(key)),
             Fdoc = docs.GetCard(key),
+            Visual = docs.Get(key)?.Visual,
             Metadata = item.Metadata is { } metadata
                 ? metadata with { Description = summary ?? metadata.Description }
                 : null,
@@ -347,23 +348,23 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         }
 
         // 0b. Tupla de efectos como receptor: (ipr; gpr1.decrement).flowLoop
-        if (token.Kind == TokenKind.Identifier &&
+        if (token.Kind is TokenKind.Identifier &&
             index >= 2 &&
-            tokens[index - 1].Kind == TokenKind.Dot &&
-            tokens[index - 2].Kind == TokenKind.CloseParen)
+            tokens[index - 1].Kind is TokenKind.Dot &&
+            tokens[index - 2].Kind is TokenKind.CloseParen)
         {
             var hover = GetEffectTupleHover(snapshot, tokens, index - 2, token, offset, docs);
-            if (hover != null)
+            if (hover is not null)
             {
                 return hover;
             }
         }
 
         // 0c. Puerto con nombre del catálogo: port.<nombre>
-        if (token.Kind == TokenKind.Identifier &&
+        if (token.Kind is TokenKind.Identifier &&
             index >= 2 &&
-            tokens[index - 1].Kind == TokenKind.Dot &&
-            tokens[index - 2].Kind == TokenKind.Port)
+            tokens[index - 1].Kind is TokenKind.Dot &&
+            tokens[index - 2].Kind is TokenKind.Port)
         {
             var portHover = GetNamedPortHover(snapshot, tokens[index - 2], token, offset, docs);
             if (portHover is not null)
@@ -373,10 +374,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         }
 
         // 1. Member access: caret en el miembro (ej. copy en gpr1.copy)
-        if (token.Kind == TokenKind.Identifier &&
+        if (token.Kind is TokenKind.Identifier &&
             index >= 2 &&
-            tokens[index - 1].Kind == TokenKind.Dot &&
-            tokens[index - 2].Kind == TokenKind.Identifier)
+            tokens[index - 1].Kind is TokenKind.Dot &&
+            tokens[index - 2].Kind is TokenKind.Identifier)
         {
             var receiverToken = tokens[index - 2];
             var memberToken = token;
@@ -385,10 +386,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
         // 1b. Member access: caret en el receptor (ej. gpr1 en gpr1.copy)
         // Buscar hacia adelante: receptor . miembro
-        if (token.Kind == TokenKind.Identifier &&
+        if (token.Kind is TokenKind.Identifier &&
             index + 2 < tokens.Count &&
-            tokens[index + 1].Kind == TokenKind.Dot &&
-            tokens[index + 2].Kind == TokenKind.Identifier)
+            tokens[index + 1].Kind is TokenKind.Dot &&
+            tokens[index + 2].Kind is TokenKind.Identifier)
         {
             var receiverToken = token;
             var memberToken = tokens[index + 2];
@@ -400,22 +401,22 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         }
 
         // 2. Identifier o palabra contextual simple: gpr0, frf, ipr, Stack, cpu, port, bit, byte, etc.
-        if (token.Kind == TokenKind.Identifier ||
-            token.Kind == TokenKind.Magnitude ||
-            token.Kind == TokenKind.Port ||
-            token.Kind == TokenKind.DefaultValue ||
-            token.Kind == TokenKind.If ||
-            token.Kind == TokenKind.Not ||
-            token.Kind == TokenKind.And ||
-            token.Kind == TokenKind.Or ||
-            token.Kind == TokenKind.Equal ||
-            token.Kind == TokenKind.Unequal)
+        if (token.Kind is TokenKind.Identifier ||
+            token.Kind is TokenKind.Magnitude ||
+            token.Kind is TokenKind.Port ||
+            token.Kind is TokenKind.DefaultValue ||
+            token.Kind is TokenKind.If ||
+            token.Kind is TokenKind.Not ||
+            token.Kind is TokenKind.And ||
+            token.Kind is TokenKind.Or ||
+            token.Kind is TokenKind.Equal ||
+            token.Kind is TokenKind.Unequal)
         {
             return GetIdentifierHover(snapshot, token, offset, docs);
         }
 
         // 3. Label @etiqueta
-        if (token.Kind == TokenKind.Label)
+        if (token.Kind is TokenKind.Label)
         {
             return GetLabelHover(snapshot, token, offset);
         }
@@ -437,7 +438,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
         foreach (var token in snapshot.LexResult.Tokens)
         {
-            if (token.Kind == TokenKind.String &&
+            if (token.Kind is TokenKind.String &&
                 offset >= token.Span.Start &&
                 offset <= token.Span.End)
             {
@@ -676,15 +677,15 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         for (int index = openerIndex + 1; index < closerIndex; index++)
         {
             Token token = tokens[index];
-            if (token.Kind == TokenKind.OpenParen)
+            if (token.Kind is TokenKind.OpenParen)
             {
                 depth++;
             }
-            else if (token.Kind == TokenKind.CloseParen)
+            else if (token.Kind is TokenKind.CloseParen)
             {
                 depth--;
             }
-            else if (token.Kind == TokenKind.Semicolon && depth == 0)
+            else if (token.Kind is TokenKind.Semicolon && depth == 0)
             {
                 semicolon = index;
                 break;
@@ -692,8 +693,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         }
 
         if (semicolon <= openerIndex || semicolon + 1 >= closerIndex ||
-            tokens[semicolon - 1].Kind != TokenKind.Identifier ||
-            tokens[semicolon + 1].Kind != TokenKind.Identifier)
+            tokens[semicolon - 1].Kind is not TokenKind.Identifier ||
+            tokens[semicolon + 1].Kind is not TokenKind.Identifier)
         {
             return false;
         }
@@ -701,8 +702,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         high = tokens[semicolon - 1].Text;
         low = tokens[semicolon + 1].Text;
         if (semicolon + 3 < closerIndex &&
-            tokens[semicolon + 2].Kind == TokenKind.Dot &&
-            tokens[semicolon + 3].Kind == TokenKind.Identifier)
+            tokens[semicolon + 2].Kind is TokenKind.Dot &&
+            tokens[semicolon + 3].Kind is TokenKind.Identifier)
         {
             low += "." + tokens[semicolon + 3].Text;
         }
@@ -716,11 +717,11 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         for (int index = closerIndex; index >= 0; index--)
         {
             Token token = tokens[index];
-            if (token.Kind == TokenKind.CloseParen)
+            if (token.Kind is TokenKind.CloseParen)
             {
                 depth++;
             }
-            else if (token.Kind == TokenKind.OpenParen)
+            else if (token.Kind is TokenKind.OpenParen)
             {
                 depth--;
                 if (depth == 0)
@@ -771,79 +772,79 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         if (RegisterModel.TryResolveName(receiverToken, out var receiverRef))
         {
             // gprN
-            if (receiverRef.Unit == RegisterUnit.Gpr)
+            if (receiverRef.Unit is RegisterUnit.Gpr)
             {
                 // Primero verbos válidos para el registro
                 var verbHover = GetVerbForReceiverHover("gpr", receiverRef.Index, member, range, docs);
-                if (verbHover != null)
+                if (verbHover is not null)
                 {
                     return verbHover;
                 }
             }
 
             // Frf
-            if (receiverRef.Unit == RegisterUnit.Frf)
+            if (receiverRef.Unit is RegisterUnit.Frf)
             {
                 // Primero intentar como bandera/miembro de Frf
                 var flagHover = GetFlagMemberHover(member, range, docs);
-                if (flagHover != null)
+                if (flagHover is not null)
                 {
                     return flagHover;
                 }
 
                 // Luego intentar como verbo de frf
                 var verbHover = GetVerbForReceiverHover("frf", -1, member, range, docs);
-                if (verbHover != null)
+                if (verbHover is not null)
                 {
                     return verbHover;
                 }
             }
 
             // ipr
-            if (receiverRef.Unit == RegisterUnit.Ipr)
+            if (receiverRef.Unit is RegisterUnit.Ipr)
             {
                 // Miembros directos de ipr
                 var iprHover = GetIprMemberHover(member, range, docs);
-                if (iprHover != null)
+                if (iprHover is not null)
                 {
                     return iprHover;
                 }
 
                 // Verbos de ipr
                 var verbHover = GetVerbForReceiverHover("ipr", -1, member, range, docs);
-                if (verbHover != null)
+                if (verbHover is not null)
                 {
                     return verbHover;
                 }
             }
 
             // Stack
-            if (receiverRef.Unit == RegisterUnit.Stack)
+            if (receiverRef.Unit is RegisterUnit.Stack)
             {
                 var stackHover = GetStackMemberHover(member, range, docs);
-                if (stackHover != null)
+                if (stackHover is not null)
                 {
                     return stackHover;
                 }
 
                 var verbHover = GetVerbForReceiverHover("Stack", -1, member, range, docs);
-                if (verbHover != null)
+                if (verbHover is not null)
                 {
                     return verbHover;
                 }
             }
 
             // cpu
-            if (receiverRef.Unit == RegisterUnit.Cpu)
+            if (receiverRef.Unit is RegisterUnit.Cpu)
             {
                 var cpuHover = GetCpuMemberHover(member, range, docs);
-                if (cpuHover != null)
+                if (cpuHover is not null)
                 {
                     return cpuHover;
                 }
 
                 var verbHover = GetVerbForReceiverHover("cpu", -1, member, range, docs);
-                if (verbHover != null)
+                if (verbHover is not null)
                 {
                     return verbHover;
                 }
@@ -854,7 +855,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         // ex.routines, rt.define, d.id, d.value, d.returns, d.run, c.target,
         // c.inputs, c.output): Quick Info con firma única según el contexto.
         var directiveHover = GetDirectiveMemberHover(receiver, member, range, docs);
-        if (directiveHover != null)
+        if (directiveHover is not null)
         {
             return directiveHover;
         }
@@ -871,7 +872,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             foreach (var routine in semantic.Symbols.Routines)
             {
                 var param = routine.Parameters.FirstOrDefault(p => p.Name == receiver);
-                if (param != null)
+                if (param is not null)
                 {
                     return GetParameterHover(param, member, range);
                 }
@@ -902,12 +903,12 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         for (int start = Math.Max(0, index - 4); start <= index; start++)
         {
             if (start + 2 >= tokens.Count ||
-                tokens[start].Kind != TokenKind.Identifier ||
+                tokens[start].Kind is not TokenKind.Identifier ||
                 !RegisterModel.TryGetGprIndex(tokens[start].Text, out int gprIndex) ||
                 gprIndex < 0 ||
                 gprIndex >= LanguageCatalog.Gprs.Count ||
-                tokens[start + 1].Kind != TokenKind.Colon ||
-                tokens[start + 2].Kind != TokenKind.Integer)
+                tokens[start + 1].Kind is not TokenKind.Colon ||
+                tokens[start + 2].Kind is not TokenKind.Integer)
             {
                 continue;
             }
@@ -915,8 +916,8 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             int last = start + 2;
             string? endText = null;
             if (last + 2 < tokens.Count &&
-                tokens[last + 1].Kind == TokenKind.DotDot &&
-                tokens[last + 2].Kind == TokenKind.Integer)
+                tokens[last + 1].Kind is TokenKind.DotDot &&
+                tokens[last + 2].Kind is TokenKind.Integer)
             {
                 last += 2;
                 endText = tokens[last].Text;
@@ -952,7 +953,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 return null;
             }
 
-            string label = view == RegisterView.Full
+            string label = view is RegisterView.Full
                 ? tokens[start].Text
                 : tokens[start].Text + ":" + tokens[start + 2].Text +
                     (endText is null ? "" : ".." + endText);
@@ -1181,7 +1182,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             _ => null,
         };
 
-        if (markdown != null)
+        if (markdown is not null)
         {
             return new Hover(MarkupContent.Markdown(markdown), range);
         }
@@ -1281,10 +1282,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
             // 5. Parámetros de la rutina actual (aliases arg1..arg4)
             var currentScope = FindRoutineScopeForOffset(semantic, offset);
-            if (currentScope != null)
+            if (currentScope is not null)
             {
                 var param = currentScope.Parameters.FirstOrDefault(p => p.Name == name);
-                if (param != null)
+                if (param is not null)
                 {
                     string gprName = $"gpr{param.RegisterIndex}";
                     string markdown = $"**{param.Name}** (parámetro de entrada)\n\n---\n- **Categoría:** Parámetros\n- **Alias:** {param.Name}\n- **Registro físico asignado:** {gprName} ({GetGprHardwareRef(param.RegisterIndex)})\n- **Magnitud:** {param.Magnitude.Display}";
@@ -1340,9 +1341,23 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
     private static string GetGprHardwareRef(int index) => index switch
     {
-        0 => "RAX", 1 => "RCX", 2 => "RDX", 3 => "RBX", 4 => "RSP", 5 => "RBP",
-        6 => "RSI", 7 => "RDI", 8 => "R8", 9 => "R9", 10 => "R10", 11 => "R11",
-        12 => "R12", 13 => "R13", 14 => "R14", 15 => "R15", _ => "?"
+        0 => "RAX",
+        1 => "RCX",
+        2 => "RDX",
+        3 => "RBX",
+        4 => "RSP",
+        5 => "RBP",
+        6 => "RSI",
+        7 => "RDI",
+        8 => "R8",
+        9 => "R9",
+        10 => "R10",
+        11 => "R11",
+        12 => "R12",
+        13 => "R13",
+        14 => "R14",
+        15 => "R15",
+        _ => "?"
     };
 
     private static string GetPhysicalMeaning(string name) => name switch
@@ -1375,7 +1390,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         var snapshot = store.GetSnapshot(uri);
         if (snapshot is null || string.IsNullOrEmpty(snapshot.Text))
         {
-            return Array.Empty<DocumentSymbol>();
+            return [];
         }
 
         var dataSymbols = new List<DocumentSymbol>();
@@ -1499,7 +1514,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
         if (sections.Count == 0)
         {
-            return Array.Empty<DocumentSymbol>();
+            return [];
         }
 
         var projectName = snapshot.ParseResult.Root.ProjectName;
@@ -1516,7 +1531,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             Detail: "Proyecto",
             Children: sections);
 
-        return new[] { projectSymbol };
+        return [projectSymbol];
     }
 
     private static DocumentSymbol CreateSectionSymbol(
@@ -1548,7 +1563,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         catch (OperationCanceledException)
         {
             // El usuario sigue escribiendo: no hay acciones que ofrecer.
-            return Array.Empty<LspCodeAction>();
+            return [];
         }
     }
 
@@ -1559,7 +1574,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         var snapshot = store.GetSnapshot(uri, cancellationToken);
         if (snapshot is null)
         {
-            return Array.Empty<LspCodeAction>();
+            return [];
         }
 
         var actions = new List<LspCodeAction>();
@@ -1587,7 +1602,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 suggestion);
             actions.Add(new LspCodeAction(
                 $"Reemplazar '{token.Text}' por '{suggestion}'",
-                new[] { edit },
+                [edit],
                 diagnostic.Code));
         }
 
@@ -1611,12 +1626,12 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             DocumentSnapshot? snapshot = store.GetSnapshot(uri, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             return snapshot is null
-                ? Array.Empty<ContextualCommand>()
+                ? []
                 : ContextualCommandProvider.GetCommands(snapshot, position);
         }
         catch (OperationCanceledException)
         {
-            return Array.Empty<ContextualCommand>();
+            return [];
         }
     }
 
@@ -1651,7 +1666,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
                 yield return new LspCodeAction(
                     "Migrar 'test' a la tupla explícita de frf",
-                    new[] { new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement) },
+                    [new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement)],
                     DiagnosticIds.LegacyName);
             }
         }
@@ -1691,7 +1706,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
                 yield return new LspCodeAction(
                     "Migrar 'compare' a la tupla explícita de frf",
-                    new[] { new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement) },
+                    [new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement)],
                     DiagnosticIds.LegacyName);
             }
         }
@@ -1738,7 +1753,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                     action.Verb.Text == "addWithCarry"
                         ? "Migrar 'addWithCarry' a la tupla explícita de frf"
                         : "Migrar 'add' a la tupla explícita de frf",
-                    new[] { new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement) },
+                    [new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement)],
                     DiagnosticIds.LegacyName);
             }
         }
@@ -1773,7 +1788,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
                 string replacement = registerText + $".testBit(bit:{bit.Size.IntegerValue})";
                 yield return new LspCodeAction(
                     $"Convertir a testBit(bit:{bit.Size.IntegerValue}) (el resultado pasa a frf.carry)",
-                    new[] { new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement) },
+                    [new LspTextEdit(ToRange(snapshot.Lines, action.Span), replacement)],
                     DiagnosticIds.InvalidMagnitude);
             }
         }
@@ -1875,10 +1890,9 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
             writing
                 ? $"Reescribir a port.outputIO(address {address} value …)"
                 : $"Reescribir a port.inputIO(address {address} into …)",
-            new[]
-            {
+            [
                 new LspTextEdit(ToRange(snapshot.Lines, action.Span), statement),
-            },
+            ],
             DiagnosticIds.LegacyName);
     }
 
@@ -1912,7 +1926,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
 
         return new LspCodeAction(
             $"Cargar {entry.QualifiedName} en gpr2 y usar address gpr2:16",
-            new[] { new LspTextEdit(range, replacement) },
+            [new LspTextEdit(range, replacement)],
             DiagnosticIds.InvalidVerb);
     }
 
@@ -2054,7 +2068,7 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
         for (int index = 0; index < tokens.Count; index++)
         {
             var token = tokens[index];
-            if (token.Kind == TokenKind.EndOfFile)
+            if (token.Kind is TokenKind.EndOfFile)
             {
                 break;
             }
@@ -2077,10 +2091,10 @@ public sealed class FluentLanguageServer : ILanguageService, IFormattingService
     {
         var token = tokens[index];
 
-        if (token.Kind == TokenKind.Identifier &&
+        if (token.Kind is TokenKind.Identifier &&
             index >= 2 &&
-            tokens[index - 1].Kind == TokenKind.Dot &&
-            tokens[index - 2].Kind == TokenKind.Identifier)
+            tokens[index - 1].Kind is TokenKind.Dot &&
+            tokens[index - 2].Kind is TokenKind.Identifier)
         {
             return tokens[index - 2].Text + "." + token.Text;
         }
